@@ -1,0 +1,25 @@
+{
+	"results": [
+		{
+			"id": "00000000-0000-4000-8000-000000000011",
+			"identifier": "WEB",
+			"name": "Website",
+			"archived_at": null
+		},
+		{
+			"id": "00000000-0000-4000-8000-000000000012",
+			"identifier": "API",
+			"name": "Public API",
+			"archived_at": null
+		},
+		{
+			"id": "00000000-0000-4000-8000-000000000013",
+			"identifier": "OLD",
+			"name": "Retired Site",
+			"archived_at": "2026-10-01T09:00:00Z"
+		}
+	],
+	"next_cursor": "20:1:0",
+	"next_page_results": false,
+	"total_results": 3
+}

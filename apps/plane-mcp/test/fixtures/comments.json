@@ -1,0 +1,19 @@
+{
+	"results": [
+		{
+			"id": "00000000-0000-4000-8000-000000000041",
+			"comment_html": "<p>Looks stretched on mobile.</p>",
+			"actor": "00000000-0000-4000-8000-000000000005",
+			"created_at": "2026-12-01T10:00:00Z"
+		},
+		{
+			"id": "00000000-0000-4000-8000-000000000042",
+			"comment_html": "<p>Imported note.</p>",
+			"actor": null,
+			"created_at": "2026-12-01T11:00:00Z"
+		}
+	],
+	"next_cursor": "20:1:0",
+	"next_page_results": false,
+	"total_results": 2
+}

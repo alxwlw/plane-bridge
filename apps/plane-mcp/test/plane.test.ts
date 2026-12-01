@@ -1,0 +1,216 @@
+import { readFileSync } from 'node:fs';
+
+import type { PlaneAuth } from '@alxwlw/plane-app';
+import { planeHttp } from '@alxwlw/plane-app/http';
+import { describe, expect, test } from 'bun:test';
+
+import { planeMcpClient } from '../src/plane.ts';
+
+const fixture = (name: string): unknown =>
+	JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
+
+const USER = '00000000-0000-4000-8000-000000000004';
+const PROJECT = '00000000-0000-4000-8000-000000000011';
+const ITEM = '00000000-0000-4000-8000-000000000021';
+
+type Call = { url: string; method: string; body: unknown };
+type Reply = { status?: number; body: unknown };
+
+function setup(replies: Reply[], opts: { cacheMs?: number; now?: () => number } = {}) {
+	const calls: Call[] = [];
+	const auth: PlaneAuth = {
+		headers: () => Promise.resolve({ Authorization: 'Bearer tok' }),
+		invalidate: () => {},
+	};
+	const http = planeHttp({
+		planeUrl: 'https://plane.example.com',
+		workspace: 'example-ws',
+		auth,
+		limiter: { acquire: () => Promise.resolve() },
+		fetch: (url, init) => {
+			calls.push({
+				url: String(url),
+				method: init?.method ?? 'GET',
+				body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+			});
+			const reply = replies.shift();
+			if (reply === undefined) throw new Error('no reply left');
+			return Promise.resolve(
+				new Response(JSON.stringify(reply.body), { status: reply.status ?? 200 }),
+			);
+		},
+	});
+	return { calls, api: planeMcpClient(http, opts) };
+}
+
+describe('planeMcpClient', () => {
+	test('openItemsOf sends the PQL, expand and fields, and reads both pages', async () => {
+		const { calls, api } = setup([
+			{ body: fixture('my-items-page-1') },
+			{ body: fixture('my-items-page-2') },
+		]);
+		const rows = await api.openItemsOf(USER);
+		const first = new URL(calls[0]?.url ?? '');
+		expect(first.pathname).toBe('/api/v1/workspaces/example-ws/work-items/');
+		expect(first.search).toContain(
+			`pql=assignee+%3D+%22${USER}%22+AND+stateGroup+IN+openStates%28%29`,
+		);
+		expect(first.searchParams.get('expand')).toBe('state,project');
+		expect(first.searchParams.get('fields')).toBe(
+			'id,name,sequence_id,project,state,priority,target_date',
+		);
+		expect(new URL(calls[1]?.url ?? '').searchParams.get('cursor')).toBe('20:1:0');
+		expect(rows).toHaveLength(3);
+		expect(rows[0]).toEqual({
+			id: '00000000-0000-4000-8000-000000000021',
+			projectId: PROJECT,
+			projectIdentifier: 'WEB',
+			sequenceId: 31,
+			name: 'Fix the landing page',
+			stateName: 'Todo',
+			stateGroup: 'unstarted',
+			priority: 'high',
+			targetDate: '2026-12-10',
+		});
+		expect(rows[2]?.sequenceId).toBe(32);
+	});
+
+	test('openItemsOf refuses a user id that is not a UUID', async () => {
+		const { calls, api } = setup([]);
+		await expect(api.openItemsOf('x" OR true')).rejects.toThrow('not a UUID');
+		expect(calls).toEqual([]);
+	});
+
+	test('itemByKey maps the card and returns null on 404', async () => {
+		const { calls, api } = setup([{ body: fixture('work-item') }, { status: 404, body: {} }]);
+		const card = await api.itemByKey('WEB-31');
+		expect(new URL(calls[0]?.url ?? '').pathname).toBe(
+			'/api/v1/workspaces/example-ws/work-items/WEB-31/',
+		);
+		expect(new URL(calls[0]?.url ?? '').searchParams.get('expand')).toBe('state,project');
+		expect(card).toEqual({
+			id: ITEM,
+			projectId: PROJECT,
+			projectIdentifier: 'WEB',
+			sequenceId: 31,
+			name: 'Fix the landing page',
+			stateName: 'Todo',
+			stateGroup: 'unstarted',
+			priority: 'high',
+			targetDate: '2026-12-10',
+			assignees: ['00000000-0000-4000-8000-000000000004', '00000000-0000-4000-8000-000000000005'],
+			descriptionHtml: '<p>The hero image is <b>stretched</b>.</p>',
+		});
+		expect(await api.itemByKey('WEB-999')).toBeNull();
+	});
+
+	test('projects drops archived ones and is cached', async () => {
+		let t = 1_000;
+		const { calls, api } = setup([{ body: fixture('projects') }, { body: fixture('projects') }], {
+			cacheMs: 5_000,
+			now: () => t,
+		});
+		const first = await api.projects();
+		expect(first.map((p) => p.identifier)).toEqual(['WEB', 'API']);
+		expect(first[1]).toEqual({
+			id: '00000000-0000-4000-8000-000000000012',
+			identifier: 'API',
+			name: 'Public API',
+		});
+		await api.projects();
+		expect(calls).toHaveLength(1);
+		t += 5_000;
+		await api.projects();
+		expect(calls).toHaveLength(2);
+	});
+
+	test('members maps display names and is cached', async () => {
+		const { calls, api } = setup([{ body: fixture('members') }]);
+		expect(await api.members()).toEqual([
+			{ id: '00000000-0000-4000-8000-000000000004', displayName: 'alice' },
+			{ id: '00000000-0000-4000-8000-000000000005', displayName: 'bob' },
+		]);
+		await api.members();
+		expect(calls).toHaveLength(1);
+	});
+
+	test('comments reads the list and keeps a null actor', async () => {
+		const { calls, api } = setup([{ body: fixture('comments') }]);
+		const rows = await api.comments(PROJECT, ITEM);
+		expect(new URL(calls[0]?.url ?? '').pathname).toBe(
+			`/api/v1/workspaces/example-ws/projects/${PROJECT}/work-items/${ITEM}/comments/`,
+		);
+		expect(rows).toEqual([
+			{
+				id: '00000000-0000-4000-8000-000000000041',
+				html: '<p>Looks stretched on mobile.</p>',
+				actorId: '00000000-0000-4000-8000-000000000005',
+				createdAt: '2026-12-01T10:00:00Z',
+			},
+			{
+				id: '00000000-0000-4000-8000-000000000042',
+				html: '<p>Imported note.</p>',
+				actorId: null,
+				createdAt: '2026-12-01T11:00:00Z',
+			},
+		]);
+	});
+
+	test('createItem sends target_date only when set', async () => {
+		const { calls, api } = setup([
+			{ status: 201, body: fixture('created-item') },
+			{ status: 201, body: fixture('created-item') },
+		]);
+		const item = {
+			name: 'Check the footer',
+			descriptionHtml: '<p>x</p>',
+			priority: 'medium' as const,
+			assignees: [USER],
+		};
+		const made = await api.createItem(PROJECT, { ...item, targetDate: null });
+		expect(made).toEqual({ id: '00000000-0000-4000-8000-000000000024', sequenceId: 33 });
+		expect(calls[0]?.method).toBe('POST');
+		expect(new URL(calls[0]?.url ?? '').pathname).toBe(
+			`/api/v1/workspaces/example-ws/projects/${PROJECT}/work-items/`,
+		);
+		expect(calls[0]?.body).toEqual({
+			name: 'Check the footer',
+			description_html: '<p>x</p>',
+			priority: 'medium',
+			assignees: [USER],
+		});
+		await api.createItem(PROJECT, { ...item, targetDate: '2026-12-24' });
+		expect(calls[1]?.body).toEqual({
+			name: 'Check the footer',
+			description_html: '<p>x</p>',
+			priority: 'medium',
+			assignees: [USER],
+			target_date: '2026-12-24',
+		});
+	});
+
+	test('createComment posts comment_html and returns the id', async () => {
+		const { calls, api } = setup([{ status: 201, body: fixture('created-comment') }]);
+		expect(await api.createComment(PROJECT, ITEM, '<p>Done.</p>')).toEqual({
+			id: '00000000-0000-4000-8000-000000000043',
+		});
+		expect(calls[0]?.method).toBe('POST');
+		expect(new URL(calls[0]?.url ?? '').pathname).toBe(
+			`/api/v1/workspaces/example-ws/projects/${PROJECT}/work-items/${ITEM}/comments/`,
+		);
+		expect(calls[0]?.body).toEqual({ comment_html: '<p>Done.</p>' });
+	});
+
+	test('a response without sequence_id throws', async () => {
+		const { api } = setup([{ status: 201, body: { id: '00000000-0000-4000-8000-000000000024' } }]);
+		await expect(
+			api.createItem(PROJECT, {
+				name: 'n',
+				descriptionHtml: '',
+				priority: 'none',
+				targetDate: null,
+				assignees: [],
+			}),
+		).rejects.toThrow('Plane response: no number field "sequence_id"');
+	});
+});
