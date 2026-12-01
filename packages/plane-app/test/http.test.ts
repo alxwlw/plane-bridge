@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { PlaneAuth } from '../src/auth.ts';
-import { optStr, PlaneApiError, planeHttp, str } from '../src/http.ts';
+import { isRow, optStr, PlaneApiError, planeHttp, str } from '../src/http.ts';
 
 type Call = { url: string; init: RequestInit };
 type Reply = { status: number; body?: unknown; text?: string };
@@ -180,8 +180,15 @@ describe('listAll', () => {
 	});
 
 	test('an unexpected shape throws', async () => {
-		const s = setup([{ status: 200, body: { nope: 1 } }]);
-		await expect(s.make().listAll('/projects/')).rejects.toThrow('unexpected list shape');
+		for (const body of [{ nope: 1 }, null, 'text']) {
+			const s = setup([{ status: 200, body }]);
+			await expect(s.make().listAll('/projects/')).rejects.toThrow('unexpected list shape');
+		}
+	});
+
+	test('keeps rows of earlier pages when a bare array ends the list; drops non-rows', async () => {
+		const s = setup([page([{ id: 'a' }, 7, [1]], 'c1'), { status: 200, body: [{ id: 'b' }] }]);
+		expect(await s.make().listAll('/projects/')).toEqual([{ id: 'a' }, { id: 'b' }]);
 	});
 
 	test('more than maxPages throws', async () => {
@@ -215,6 +222,35 @@ describe('listAll', () => {
 		const s = setup([page([], 'c1'), page([], 'c1')]);
 		await expect(s.make().listAll('/projects/')).rejects.toThrow('pagination does not advance');
 	});
+});
+
+test('the global fetch is the default', async () => {
+	const real = globalThis.fetch;
+	const urls: string[] = [];
+	globalThis.fetch = ((url: string) => {
+		urls.push(url);
+		return Promise.resolve(new Response('{}'));
+	}) as unknown as typeof fetch;
+	try {
+		const auth: PlaneAuth = { headers: () => Promise.resolve({}), invalidate: () => {} };
+		const http = planeHttp({
+			planeUrl: 'https://plane.example.com',
+			workspace: 'example-ws',
+			auth,
+			limiter: { acquire: () => Promise.resolve() },
+		});
+		await http.request('GET', '/projects/');
+	} finally {
+		globalThis.fetch = real;
+	}
+	expect(urls).toEqual([`${BASE}/projects/`]);
+});
+
+test('isRow accepts objects only', () => {
+	expect(isRow({})).toBe(true);
+	expect(isRow([])).toBe(false);
+	expect(isRow(null)).toBe(false);
+	expect(isRow('x')).toBe(false);
 });
 
 test('str and optStr', () => {
