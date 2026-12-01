@@ -247,6 +247,17 @@ describe('addComment', () => {
 			error: 'PlaneApiError: Plane POST /c/ → 403',
 		});
 	});
+	test('an error that is not a PlaneApiError gets no hint', async () => {
+		const { deps } = setup({
+			items: [existing],
+			errors: { createComment: Object.assign(new Error('boom'), { status: 0 }) },
+		});
+		expect(await addComment(deps, { key: 'WEB-7', text: 'hi' })).toEqual({
+			ok: false,
+			error: 'Error: boom',
+		});
+	});
+
 	test('a comment that got no response says it may have gone through', async () => {
 		const { deps } = setup({
 			items: [existing],
