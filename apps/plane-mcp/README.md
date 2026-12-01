@@ -103,11 +103,14 @@ Below, `acme` is the tenant id and `example-ws` the Plane workspace slug.
    }
    ```
 
-5. **Start the service** in the network of the agent. The file is read only at start: after a change of it or of env,
+5. **Start the service** on a Docker network the agent is also on (`docker network create agent-net`, and the agent's
+   container joins it). A plain `docker run` without `--network` lands on the default bridge, where the agent cannot
+   reach it by name. The file is read only at start: after a change of it or of env,
    remove the container and run the command again.
 
    ```bash
    docker run -d --name plane-mcp --restart unless-stopped \
+     --network agent-net \
      -v "$PWD/config:/config:ro" \
      -e PLANE_MCP_PLANE_URL=https://api.plane.so \
      -e PLANE_MCP_PLANE_WEB_URL=https://app.plane.so \
@@ -116,8 +119,10 @@ Below, `acme` is the tenant id and `example-ws` the Plane workspace slug.
      ghcr.io/alxwlw/plane-mcp:0.1.0-rc.1
    ```
 
-   The same as a compose service on an internal network, with no published port (the agent reaches
-   `http://plane-mcp:8080/mcp`):
+   The same as a compose service, with no published port: it is on an internal network shared with the agent (the
+   agent reaches `http://plane-mcp:8080/mcp`, nothing outside can) and on the default network, which gives it DNS and
+   a way out to Plane. A Docker `internal` network alone has neither, so the service could not reach Plane (unless
+   `HTTPS_PROXY` points at a proxy on that network):
 
    ```yaml
    services:
@@ -125,7 +130,7 @@ Below, `acme` is the tenant id and `example-ws` the Plane workspace slug.
        image: ghcr.io/alxwlw/plane-mcp:0.1.0-rc.1
        container_name: plane-mcp
        restart: unless-stopped
-       networks: [agent-net]
+       networks: [agent-net, default]
        volumes:
          - ./config:/config:ro
        environment:
