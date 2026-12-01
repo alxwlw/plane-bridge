@@ -167,6 +167,8 @@ describe('listAll', () => {
 		const rows = await s.make().listAll('/work-items/', { pql: 'x' });
 		expect(rows).toEqual([{ id: 'a' }, { id: 'b' }]);
 		const q = (i: number) => new URL(s.calls[i]?.url ?? '').searchParams;
+		expect(s.calls[0]?.init.method).toBe('GET');
+		expect(s.calls[0]?.url.startsWith(`${BASE}/work-items/?`)).toBe(true);
 		expect(q(0).get('per_page')).toBe('100');
 		expect(q(0).get('cursor')).toBeNull();
 		expect(q(1).get('per_page')).toBe('100');
@@ -180,8 +182,8 @@ describe('listAll', () => {
 	});
 
 	test('an unexpected shape throws', async () => {
-		for (const body of [{ nope: 1 }, null, 'text']) {
-			const s = setup([{ status: 200, body }]);
+		for (const text of ['{"nope":1}', 'null', '"text"']) {
+			const s = setup([{ status: 200, text }]);
 			await expect(s.make().listAll('/projects/')).rejects.toThrow('unexpected list shape');
 		}
 	});
