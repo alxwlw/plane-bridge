@@ -54,13 +54,17 @@ retrying.
 
 ## Compatibility
 
-| Plane                                               | Supported | Checked on |
-| --------------------------------------------------- | --------- | ---------- |
-| Plane Cloud                                         | yes       | not yet    |
-| Commercial Edition, self-hosted, Free plan included | yes       | not yet    |
-| Community Edition                                   | no        | —          |
+| Plane                                               | Supported | Checked on                                   |
+| --------------------------------------------------- | --------- | -------------------------------------------- |
+| Plane Cloud                                         | yes       | not yet                                      |
+| Commercial Edition, self-hosted, Free plan included | yes       | 2026-12-01, v4.1.0 (Business and Free plans) |
+| Community Edition                                   | no        | —                                            |
 
-0.1.0-rc.1 is tested against hand-written Plane API responses shaped like real answers; the first live install is pending.
+Checked live on 2026-12-01 against a self-hosted Commercial Edition v4.1.0, one app installed in a Business and in a
+Free workspace, under the bot token with the seven scopes: the bot's sign-in, `plane_projects`, `plane_my_items`
+(the same items as Plane's own count with the same query under the owner's key) and `plane_item`. That check found
+that `plane_item` lost the assignees (Plane v4.1.0 lists them as member objects); 0.1.0 fixes it. The two writing
+tools were not called in it.
 
 ## Install checklist
 
@@ -83,9 +87,24 @@ Below, `acme` is the tenant id and `example-ws` the Plane workspace slug.
 
    Copy the **Client ID** and the **Client Secret** at once: the Secret is shown only once.
 
-2. **Install the app** in the workspace as a workspace admin (Integrations → Apps → your app) and approve the consent
-   screen (Plane says the app "hasn't been reviewed or approved by Plane"; every private app shows it). Read
-   `app_installation_id=<uuid>` from the address bar of the page you land on after the consent.
+2. **Install the app** in the workspace as a workspace admin, through its consent page. The Install button in
+   Integrations → Apps does nothing for an app without a Setup URL (Plane v4.1.0), so open the page yourself, in a
+   browser signed in to Plane (`https://plane.example.com` stands for `PLANE_MCP_PLANE_URL`):
+
+   ```text
+   https://plane.example.com/auth/o/authorize-app/?client_id=<Client ID>&response_type=code&redirect_uri=<Redirect URI>&scope=projects%3Aread%20projects.states%3Aread%20workspaces.members%3Aread%20projects.work_items%3Aread%20projects.work_items%3Awrite%20projects.work_items.comments%3Aread%20projects.work_items.comments%3Awrite
+   ```
+
+   `<Redirect URI>` is the one of step 1, exactly as registered and URL-encoded (`https%3A%2F%2F…`); the scopes are
+   joined by `%20`, not `+`. On the consent page pick the workspace and accept (Plane says the app "hasn't been
+   reviewed or approved by Plane"; every private app shows it). Read `app_installation_id=<uuid>` from the address
+   bar of the page you land on after the consent.
+
+   One app serves several workspaces: open the same address again and pick another workspace (the page marks those
+   the app is already installed in). The Client ID and the Client Secret are shared, each installation has its own
+   `app_installation_id`, and each workspace is a tenant of its own in step 4 (its own
+   `PLANE_MCP_<ID>_PLANE_SECRET`, holding the same secret).
+
 3. **Find the owner's UUID** (`ownerId`): the owner's **user** id, the `id` of the owner's row in
    `GET /api/v1/workspaces/<slug>/members/` (the same id work items list in `assignees`), not the e-mail or the name.
    Any workspace API key can read it:
@@ -126,7 +145,7 @@ Below, `acme` is the tenant id and `example-ws` the Plane workspace slug.
      -e PLANE_MCP_PLANE_WEB_URL=https://app.plane.so \
      -e PLANE_MCP_ALLOWED_HOSTS=plane-mcp \
      -e PLANE_MCP_ACME_PLANE_SECRET='<Client Secret from step 1>' \
-     ghcr.io/alxwlw/plane-mcp:0.1.0-rc.1
+     ghcr.io/alxwlw/plane-mcp:0.1
    ```
 
    The `docker run` above has no way out to Plane yet: an `internal` network has no egress, so give the container a
@@ -144,7 +163,7 @@ Below, `acme` is the tenant id and `example-ws` the Plane workspace slug.
    ```yaml
    services:
      plane-mcp:
-       image: ghcr.io/alxwlw/plane-mcp:0.1.0-rc.1
+       image: ghcr.io/alxwlw/plane-mcp:0.1
        container_name: plane-mcp
        restart: unless-stopped
        networks: [agent-net, plane-mcp-egress]
@@ -208,9 +227,11 @@ carry the tool name, the outcome and the time, never an argument, a title, a des
 
 ## Image
 
-Releases are published as `:<version>`; the notes are in [CHANGELOG.md](CHANGELOG.md) and on the GitHub Release
-`plane-mcp-v<version>`. Until a stable release exists, pin the exact `:0.1.0-rc.1` (or its digest): a pre-release gets
-no floating tag. A stable release will also be published as `:X.Y` and `:latest`.
+Releases are published as `:<version>` (for example `:0.1.0`), `:0.1` and `:latest`; the notes are in
+[CHANGELOG.md](CHANGELOG.md) and on the GitHub Release `plane-mcp-v<version>`. Use `:0.1`: it takes patch releases
+only, because a breaking configuration change raises the minor version and its changelog entry says how to upgrade.
+Pin `:0.1.0` (or its digest) to stay on one release. `:latest` follows every release, breaking ones included: do not
+use it for unattended updates.
 
 `ghcr.io/alxwlw/plane-mcp` for `linux/amd64` and `linux/arm64`, built through `.github/workflows/image.yml`: releases
 by `.github/workflows/release.yml`, and development builds (the tags `main` and `<commit sha>`) by
