@@ -80,7 +80,9 @@ describe('loadConfig', () => {
 		expect(msg).toBe(
 			'plane-mcp: PLANE_MCP_PLANE_URL must start with http(s)://; PLANE_MCP_PLANE_WEB_URL must start with http(s)://; PORT must be an integer 1..65535',
 		);
-		expect(errorOf(() => load(FILE, { ...ENV, PORT: '80.5' }))).toContain('PORT must be');
+		for (const port of ['80.5', '0', '-1', 'abc'])
+			expect(errorOf(() => load(FILE, { ...ENV, PORT: port }))).toContain('PORT must be');
+		expect(load(FILE, { ...ENV, PORT: '65535' }).port).toBe(65_535);
 	});
 
 	test('every problem in one message, no values', () => {
@@ -147,6 +149,26 @@ describe('loadConfig', () => {
 		);
 		expect(errorOf(() => load([]))).toContain('must be an object {"tenants"');
 		expect(errorOf(() => load({ tenants: [5] }))).toBe('plane-mcp: tenants[0] must be an object');
+	});
+
+	test('wrong types are reported, not thrown', () => {
+		expect(errorOf(() => load('null'))).toContain('must be an object {"tenants"');
+		expect(errorOf(() => load({ tenants: 'x' }))).toContain('must be an object {"tenants"');
+		expect(errorOf(() => load({ tenants: [[]] }))).toBe('plane-mcp: tenants[0] must be an object');
+		const f = example();
+		const t = f.tenants[0]!;
+		t.id = 5;
+		delete t.plane;
+		expect(errorOf(() => load(f))).toBe(
+			'plane-mcp: tenants[0].id must be a-z then up to 15 of a-z0-9; tenants[0].plane must be an object',
+		);
+	});
+
+	test('a blank or absent secret is missing', () => {
+		for (const v of [undefined, '  '])
+			expect(errorOf(() => load(FILE, { ...ENV, PLANE_MCP_ACME_PLANE_SECRET: v }))).toBe(
+				'plane-mcp: missing env PLANE_MCP_ACME_PLANE_SECRET',
+			);
 	});
 
 	test('unreadable or non-JSON file names the path, not the content', () => {
