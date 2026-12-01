@@ -5,7 +5,12 @@ import type { Fetch } from '@alxwlw/plane-app';
 import type { LogEntry } from '@alxwlw/plane-kit/log';
 import { afterEach, describe, expect, test } from 'bun:test';
 
-import { IDLE_TIMEOUT_S, installProcessHandlers, type Service, startService } from '../src/index.ts';
+import {
+	IDLE_TIMEOUT_S,
+	installProcessHandlers,
+	type Service,
+	startService,
+} from '../src/index.ts';
 import { callTool } from './rpc.ts';
 
 const APP = join(import.meta.dir, '..');
