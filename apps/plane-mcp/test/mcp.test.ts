@@ -136,7 +136,9 @@ describe('tools/list', () => {
 describe('tools/call', () => {
 	test('tools/call plane_my_items returns the items as JSON text', async () => {
 		const { handler, lines, acmeCalls, betaCalls } = setup({ items: [item] });
+		const before = performance.now();
 		const answer = await callTool(handler, 'plane_my_items', { workspace: 'acme' });
+		const elapsed = performance.now() - before;
 		expect(answer.isError).toBe(false);
 		expect(JSON.parse(answer.text)).toEqual({
 			items: [
@@ -158,6 +160,9 @@ describe('tools/call', () => {
 		expect(lines).toEqual([
 			{ event: 'tool', tool: 'plane_my_items', ok: true, ms: expect.any(Number) },
 		]);
+		// Whole milliseconds of this call, no more than the test saw: NaN or a clock reading is also "a Number".
+		const ms = Number(lines[0]?.ms);
+		expect(Number.isInteger(ms) && ms >= 0 && ms <= Math.ceil(elapsed)).toBe(true);
 	});
 
 	test('each tool reaches its function with its arguments', async () => {
