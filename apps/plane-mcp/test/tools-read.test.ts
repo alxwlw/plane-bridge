@@ -66,6 +66,35 @@ describe('listProjects', () => {
 		});
 	});
 
+	test('projects of one workspace are sorted by identifier whatever the input order', async () => {
+		const { deps } = setup({
+			projects: ['C', 'B', 'A', 'D'].map((identifier) => ({
+				id: identifier,
+				identifier,
+				name: identifier,
+			})),
+		});
+		const out = data(await listProjects(deps, { workspace: 'acme' }));
+		expect((out.projects as { identifier: string }[]).map((p) => p.identifier)).toEqual([
+			'A',
+			'B',
+			'C',
+			'D',
+		]);
+	});
+
+	test('no workspaces configured is an empty answer, not a failure', async () => {
+		const deps: ToolDeps = { workspaces: [], webUrl: 'https://plane.example.com' };
+		expect(await listProjects(deps, {})).toEqual({ ok: true, data: { projects: [] } });
+		expect(await myItems(deps, {})).toEqual({ ok: true, data: { items: [] } });
+	});
+
+	test('a project title is cut to 255 code points', async () => {
+		const { deps } = setup({ projects: [{ id: 'p', identifier: 'API', name: 'я'.repeat(300) }] });
+		const out = data(await listProjects(deps, {}));
+		expect((out.projects as { name: string }[])[0]?.name).toBe(`${'я'.repeat(254)}…`);
+	});
+
 	test('an unknown workspace id is an error naming the known ones', async () => {
 		const { deps, acmeCalls } = setup();
 		expect(await listProjects(deps, { workspace: 'gamma' })).toEqual({
@@ -195,6 +224,46 @@ describe('myItems', () => {
 		});
 	});
 
+	test('my items: an unknown workspace is an error', async () => {
+		const { deps, acmeCalls } = setup();
+		expect(await myItems(deps, { workspace: 'gamma' })).toEqual({
+			ok: false,
+			error: 'unknown workspace "gamma": one of acme, beta',
+		});
+		expect(acmeCalls).toEqual([]);
+	});
+
+	test('my items order does not depend on the input order', async () => {
+		const mk = (sequenceId: number, targetDate: string | null, priority: string) =>
+			detail({ sequenceId, assignees: [OWNER_ACME], targetDate, priority });
+		const rows = [
+			mk(3, null, 'low'),
+			mk(1, '2026-12-01', 'low'),
+			mk(2, '2026-12-01', 'low'),
+			mk(4, '2026-12-02', 'weird'),
+			mk(5, '2026-12-02', 'none'),
+			mk(6, '2026-12-02', 'urgent'),
+		];
+		const want = ['WEB-1', 'WEB-2', 'WEB-6', 'WEB-5', 'WEB-4', 'WEB-3'];
+		for (const input of [
+			rows,
+			[...rows].reverse(),
+			[rows[2]!, rows[5]!, rows[0]!, rows[3]!, rows[1]!, rows[4]!],
+		]) {
+			const { deps } = setup({ items: input });
+			const out = data(await myItems(deps, {}));
+			expect((out.items as { key: string }[]).map((i) => i.key)).toEqual(want);
+		}
+	});
+
+	test('a title is cut to 255 code points', async () => {
+		const { deps } = setup({
+			items: [detail({ sequenceId: 1, assignees: [OWNER_ACME], name: 'я'.repeat(256) })],
+		});
+		const out = data(await myItems(deps, {}));
+		expect((out.items as { title: string }[])[0]?.title).toBe(`${'я'.repeat(254)}…`);
+	});
+
 	test('my items are capped at 200 with truncated', async () => {
 		const items = Array.from({ length: 205 }, (_, i) =>
 			detail({ sequenceId: i + 1, assignees: [OWNER_ACME] }),
@@ -302,6 +371,15 @@ describe('itemCard', () => {
 		expect(out.workspace).toBe('beta');
 		expect(out.url).toBe('https://plane.example.com/beta-ws/browse/WEB-9/');
 		expect(acmeCalls).toEqual([]);
+	});
+
+	test('an unknown workspace is an error and no call is made', async () => {
+		const { deps, acmeCalls, betaCalls } = setup();
+		expect(await itemCard(deps, { key: 'WEB-1', workspace: 'gamma' })).toEqual({
+			ok: false,
+			error: 'unknown workspace "gamma": one of acme, beta',
+		});
+		expect([...acmeCalls, ...betaCalls]).toEqual([]);
 	});
 
 	test('a missing key says where it was not found', async () => {
