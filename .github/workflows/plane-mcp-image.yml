@@ -1,0 +1,41 @@
+name: plane-mcp image
+on:
+  pull_request:
+    paths:
+      - 'apps/plane-mcp/**'
+      - 'packages/**'
+      - '!packages/release/**'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.github/workflows/plane-mcp-image.yml'
+      - '.github/workflows/image.yml'
+      - '.github/smoke/plane-mcp.sh'
+      - '.github/image/**'
+  push:
+    branches: [main]
+    paths:
+      - 'apps/plane-mcp/**'
+      - 'packages/**'
+      - '!packages/release/**'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.github/workflows/plane-mcp-image.yml'
+      - '.github/workflows/image.yml'
+      - '.github/smoke/plane-mcp.sh'
+      - '.github/image/**'
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  image:
+    uses: ./.github/workflows/image.yml
+    with:
+      app: plane-mcp
+      version: main
+      tags: |
+        main
+        ${{ github.sha }}
+      push: ${{ github.event_name == 'push' }}

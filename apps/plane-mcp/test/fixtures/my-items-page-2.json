@@ -1,0 +1,25 @@
+{
+	"results": [
+		{
+			"id": "00000000-0000-4000-8000-000000000023",
+			"name": "Write release notes",
+			"sequence_id": 32,
+			"priority": "low",
+			"target_date": null,
+			"project": {
+				"id": "00000000-0000-4000-8000-000000000011",
+				"identifier": "WEB",
+				"name": "Website"
+			},
+			"state": {
+				"id": "00000000-0000-4000-8000-000000000031",
+				"name": "Todo",
+				"color": "#60646C",
+				"group": "unstarted"
+			}
+		}
+	],
+	"next_cursor": "20:2:0",
+	"next_page_results": false,
+	"total_results": 3
+}

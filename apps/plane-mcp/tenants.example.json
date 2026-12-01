@@ -1,0 +1,13 @@
+{
+	"tenants": [
+		{
+			"id": "acme",
+			"workspace": "example-ws",
+			"plane": {
+				"clientId": "example-client-id",
+				"appInstallationId": "00000000-0000-4000-8000-000000000002"
+			},
+			"ownerId": "00000000-0000-4000-8000-000000000004"
+		}
+	]
+}

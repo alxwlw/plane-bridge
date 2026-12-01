@@ -1,0 +1,43 @@
+{
+	"results": [
+		{
+			"id": "00000000-0000-4000-8000-000000000021",
+			"name": "Fix the landing page",
+			"sequence_id": 31,
+			"priority": "high",
+			"target_date": "2026-12-10",
+			"project": {
+				"id": "00000000-0000-4000-8000-000000000011",
+				"identifier": "WEB",
+				"name": "Website"
+			},
+			"state": {
+				"id": "00000000-0000-4000-8000-000000000031",
+				"name": "Todo",
+				"color": "#60646C",
+				"group": "unstarted"
+			}
+		},
+		{
+			"id": "00000000-0000-4000-8000-000000000022",
+			"name": "Add pagination",
+			"sequence_id": 7,
+			"priority": "none",
+			"target_date": null,
+			"project": {
+				"id": "00000000-0000-4000-8000-000000000012",
+				"identifier": "API",
+				"name": "Public API"
+			},
+			"state": {
+				"id": "00000000-0000-4000-8000-000000000032",
+				"name": "In Progress",
+				"color": "#F59E0B",
+				"group": "started"
+			}
+		}
+	],
+	"next_cursor": "20:1:0",
+	"next_page_results": true,
+	"total_results": 3
+}

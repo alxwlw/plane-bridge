@@ -1,0 +1,17 @@
+{
+	"results": [
+		{
+			"id": "00000000-0000-4000-8000-000000000004",
+			"display_name": "alice",
+			"email": "alice@example.com"
+		},
+		{
+			"id": "00000000-0000-4000-8000-000000000005",
+			"display_name": "bob",
+			"email": "bob@example.com"
+		}
+	],
+	"next_cursor": "20:1:0",
+	"next_page_results": false,
+	"total_results": 2
+}

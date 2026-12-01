@@ -1,4 +1,4 @@
-import { esc, truncate } from '@alxwlw/plane-kit/html';
+import { esc, plainText, truncate } from '@alxwlw/plane-kit/html';
 import type { Log } from '@alxwlw/plane-kit/log';
 import { ttl } from '@alxwlw/plane-kit/ttl';
 
@@ -11,7 +11,6 @@ import {
 	MiroNotConnected,
 	type Place,
 } from './miro/rest.ts';
-import { plainText } from './miro/text.ts';
 import type { WorkItem } from './plane/client.ts';
 import { embedBlock } from './plane/embed.ts';
 import type { TenantRuntime } from './runtime.ts';
