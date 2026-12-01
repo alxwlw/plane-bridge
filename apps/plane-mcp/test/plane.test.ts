@@ -259,4 +259,30 @@ describe('planeMcpClient', () => {
 		await api.members();
 		expect(calls).toHaveLength(2);
 	});
+
+	test('id segments are percent-encoded in every path', async () => {
+		const { calls, api } = setup([
+			{ body: fixture('work-item') },
+			{ body: [] },
+			{ status: 201, body: fixture('created-item') },
+			{ status: 201, body: fixture('created-comment') },
+		]);
+		await api.itemByKey('WEB-3/x?y');
+		await api.comments('p/1', 'a/b');
+		await api.createItem('p?2', {
+			name: 'n',
+			descriptionHtml: '',
+			priority: 'none',
+			targetDate: null,
+			assignees: [],
+		});
+		await api.createComment('p#3', 'i/4', '<p>x</p>');
+		const paths = calls.map((c) => c.url.split('?')[0]?.replace(/^.*\/example-ws/, ''));
+		expect(paths).toEqual([
+			'/work-items/WEB-3%2Fx%3Fy/',
+			'/projects/p%2F1/work-items/a%2Fb/comments/',
+			'/projects/p%3F2/work-items/',
+			'/projects/p%233/work-items/i%2F4/comments/',
+		]);
+	});
 });
