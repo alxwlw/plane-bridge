@@ -350,6 +350,18 @@ describe('itemCard', () => {
 		expect(data(await itemCard(deps, { key: 'WEB-1' })).description).toBe('ax()&lt;b>[31m');
 	});
 
+	test('control characters go, tab and newline stay, their neighbours stay', async () => {
+		const item = detail({
+			sequenceId: 1,
+			name: 'a\u0008b\u0009c\u000bd\u007fe\u0080f\u009fg\u00a1h',
+			descriptionHtml: '<p>a\u0008b\u0009c\u000bd\u007fe\u0080f\u009fg\u00a1h</p>',
+		});
+		const { deps } = setup({ items: [item] });
+		const out = data(await itemCard(deps, { key: 'WEB-1' }));
+		expect(out.description).toBe('ab\tcdefg\u00a1h');
+		expect(out.title).toBe('ab\tcdefg\u00a1h');
+	});
+
 	test('the card text is cut by code points', async () => {
 		const item = detail({
 			sequenceId: 1,
@@ -357,6 +369,12 @@ describe('itemCard', () => {
 		});
 		const { deps } = setup({ items: [item] });
 		expect(data(await itemCard(deps, { key: 'WEB-1' })).description).toBe(`${'я'.repeat(3998)}😀…`);
+	});
+
+	test('paragraphs of the description stay on separate lines', async () => {
+		const item = detail({ sequenceId: 1, descriptionHtml: '<p>one</p><p>two</p>' });
+		const { deps } = setup({ items: [item] });
+		expect(data(await itemCard(deps, { key: 'WEB-1' })).description).toBe('one\ntwo');
 	});
 
 	test('a description that is null is empty text', async () => {
