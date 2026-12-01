@@ -241,23 +241,26 @@ describe('tools/call', () => {
 			{ event: 'tool', tool: 'plane_create_item', ok: false, ms: expect.any(Number) },
 		]);
 
-		// A key over the schema bound is refused by the SDK before the tool runs.
+		// A key over the schema bound is refused by the SDK before the tool runs: no tool line, no API call.
+		const refusedBy = (tool: string, field: string) =>
+			`Input validation error: Invalid arguments for tool ${tool}: ${field}: `;
 		const long = await callTool(handler, 'plane_item', { key: `WEB-${'1'.repeat(37)}` });
 		expect(long.isError).toBe(true);
-		expect(long.text).toContain('key');
+		expect(long.text).toStartWith(refusedBy('plane_item', 'key'));
 		const atBound = await callTool(handler, 'plane_item', { key: `WEB-${'1'.repeat(36)}` });
 		expect(atBound.text).toBe(`no work item WEB-${'1'.repeat(36)} in acme, beta`);
-		// A project over 12 characters and an unknown workspace are refused the same way.
+		// A project over 12 characters and a workspace no tenant has are refused the same way.
 		const project = await callTool(handler, 'plane_create_item', {
 			project: 'P'.repeat(13),
 			title: 'x',
 		});
 		expect(project.isError).toBe(true);
-		expect(project.text).toContain('project');
+		expect(project.text).toStartWith(refusedBy('plane_create_item', 'project'));
 		const ws = await callTool(handler, 'plane_projects', { workspace: 'gamma' });
 		expect(ws.isError).toBe(true);
-		expect(ws.text).toContain('workspace');
+		expect(ws.text).toStartWith(refusedBy('plane_projects', 'workspace'));
 		expect(names(acmeCalls)).toEqual(['itemByKey']);
+		expect(lines.map((l) => l.tool)).toEqual(['plane_create_item', 'plane_item']);
 	});
 
 	test('a throwing API is isError and one tool.failed line; logs never hold titles or arguments', async () => {

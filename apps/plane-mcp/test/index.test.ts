@@ -89,13 +89,20 @@ function fakePlane() {
 }
 
 const running: Service[] = [];
+const listeners: { stop: (closeActive?: boolean) => void }[] = [];
 afterEach(async () => {
 	for (const service of running.splice(0)) await service.stop();
+	for (const listener of listeners.splice(0)) listener.stop(true);
 });
 
-async function start(file: string, fetch: Fetch, write: (line: string) => void = () => {}) {
+async function start(
+	file: string,
+	fetch: Fetch,
+	write: (line: string) => void = () => {},
+	env: Record<string, string> = ENV,
+) {
 	const reads: string[] = [];
-	const service = await startService(ENV, {
+	const service = await startService(env, {
 		readFile: (path) => {
 			reads.push(path);
 			return file;
@@ -112,9 +119,16 @@ describe('startService', () => {
 	test('the service wires auth, scopes and the Plane API', async () => {
 		const plane = fakePlane();
 		const lines: string[] = [];
-		const { service, reads } = await start(tenantsFile(ACME), plane.fetch, (line) =>
-			lines.push(line),
+		// PORT names a port already taken: listenPort wins over it.
+		const busy = Bun.listen({ hostname: '0.0.0.0', port: 0, socket: { data() {} } });
+		listeners.push(busy);
+		const { service, reads } = await start(
+			tenantsFile(ACME),
+			plane.fetch,
+			(line) => lines.push(line),
+			{ ...ENV, PORT: String(busy.port) },
 		);
+		expect(service.port).not.toBe(busy.port);
 		expect(reads).toEqual(['/etc/plane-mcp/tenants.json']);
 
 		const projects = await callTool({ port: service.port }, 'plane_projects');
@@ -225,6 +239,33 @@ describe('startService', () => {
 		expect(after).toBe('refused');
 	});
 
+	test('a bad config is a rejection, not a throw', async () => {
+		let started: Promise<Service> | undefined;
+		expect(() => {
+			started = startService({}, { readFile: () => '{}', write: () => {} });
+		}).not.toThrow();
+		const outcome = await started?.then(
+			() => 'started',
+			(err: unknown) => String(err),
+		);
+		expect(outcome).toBe(
+			'Error: plane-mcp: missing env PLANE_MCP_PLANE_URL, PLANE_MCP_ALLOWED_HOSTS; ' +
+				'tenants file must be an object {"tenants": [...]}',
+		);
+	});
+
+	test('without listenPort the service listens on PORT of the env it was given', async () => {
+		const port = freePort();
+		// Not the runner's own environment: Bun.serve would read PORT there by itself.
+		const service = await startService(
+			{ ...ENV, PORT: String(port) },
+			{ readFile: () => tenantsFile(ACME), fetch: fakePlane().fetch, write: () => {} },
+		);
+		running.push(service);
+		expect(service.port).toBe(port);
+		expect(await (await fetch(`http://127.0.0.1:${port}/healthz`)).text()).toBe('ok');
+	});
+
 	test('a broken log does not break the service or a tool call', async () => {
 		const plane = fakePlane();
 		const { service } = await start(tenantsFile(ACME), plane.fetch, () => {
@@ -295,10 +336,8 @@ async function untilLine(proc: ReturnType<typeof spawn>, needle: string): Promis
 }
 
 const children: ReturnType<typeof spawn>[] = [];
-const listeners: { stop: (closeActive?: boolean) => void }[] = [];
 afterEach(() => {
 	for (const child of children.splice(0)) child.kill('SIGKILL');
-	for (const listener of listeners.splice(0)) listener.stop(true);
 });
 
 describe('src/main.ts as a process', () => {
