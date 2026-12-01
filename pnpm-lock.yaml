@@ -291,6 +291,25 @@ importers:
         specifier: catalog:dev
         version: 7.1.0-beta
 
+  apps/plane-mcp:
+    dependencies:
+      '@alxwlw/plane-app':
+        specifier: workspace:*
+        version: link:../../packages/plane-app
+      '@alxwlw/plane-kit':
+        specifier: workspace:*
+        version: link:../../packages/plane-kit
+    devDependencies:
+      '@alxwlw/tsconfig':
+        specifier: catalog:dev
+        version: 1.20.0
+      '@types/bun':
+        specifier: catalog:dev
+        version: 1.4.5
+      typescript:
+        specifier: catalog:dev
+        version: 7.1.0-beta
+
   apps/plane-miro:
     dependencies:
       '@alxwlw/plane-app':
