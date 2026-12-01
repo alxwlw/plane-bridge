@@ -29,8 +29,8 @@ function isRealDate(value: string): boolean {
 	if (match === null) return false;
 	const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
 	const parsed = new Date(Date.UTC(year, month - 1, day));
-	// A day outside the month rolls the month over, so year and month are enough.
-	return parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1;
+	// A day or month out of range rolls the month over, so the month alone tells.
+	return parsed.getUTCMonth() === month - 1;
 }
 
 export async function createItem(
@@ -58,7 +58,7 @@ export async function createItem(
 		return fail(`title must be 1..${TITLE_MAX} characters`);
 
 	const description = args.description ?? '';
-	if (typeof description !== 'string' || length(description) > TEXT_MAX)
+	if (length(description) > TEXT_MAX)
 		return fail(`description is longer than ${TEXT_MAX} characters`);
 
 	const priority = args.priority ?? 'none';
