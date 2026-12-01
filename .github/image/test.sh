@@ -109,6 +109,9 @@ check 'description.sh plane-miro' 0 \
 check 'description.sh plane-graph' 0 \
   'Plane App that draws the order of work in a Plane workspace and serves the same data to an agent.' '' -- \
   "$description" "$root/apps/plane-graph/Dockerfile"
+check 'description.sh plane-mcp' 0 \
+  'MCP server for Plane: an agent reads its owner'"'"'s work items and, after a confirmation in the client, creates work items and comments.' '' -- \
+  "$description" "$root/apps/plane-mcp/Dockerfile"
 printf 'FROM scratch\nLABEL org.opencontainers.image.title="x"\n' >"$work/none.Dockerfile"
 printf 'FROM scratch\nLABEL org.opencontainers.image.description="one" \\\n      org.opencontainers.image.description="two"\n' >"$work/two.Dockerfile"
 printf 'FROM scratch\nLABEL org.opencontainers.image.description="a" org.opencontainers.image.description="b"\n' >"$work/twoline.Dockerfile"

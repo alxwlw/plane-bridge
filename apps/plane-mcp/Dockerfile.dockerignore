@@ -1,0 +1,11 @@
+# Context is the repository root; only what the Dockerfile copies goes in.
+# (BuildKit reads <Dockerfile>.dockerignore; a plain .dockerignore beside the Dockerfile would be ignored.)
+**
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!apps/*/package.json
+!packages/*/package.json
+!apps/plane-mcp/src
+!packages/plane-app/src
+!packages/plane-kit/src
