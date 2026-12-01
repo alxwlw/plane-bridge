@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import type { Fetch } from '@alxwlw/plane-app';
 import type { LogEntry } from '@alxwlw/plane-kit/log';
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 
 import {
 	IDLE_TIMEOUT_S,
@@ -435,6 +435,17 @@ describe('src/main.ts as a process', () => {
 describe('idle timeout', () => {
 	test('the limit is 240 s: a slow Plane answer must not cut a tool call', () => {
 		expect(IDLE_TIMEOUT_S).toBe(240);
+	});
+
+	test('without idleTimeoutS the server gets IDLE_TIMEOUT_S, not Bun default 10 s', async () => {
+		const serve = spyOn(Bun, 'serve');
+		try {
+			await start(tenantsFile(ACME), fakePlane().fetch);
+			expect(serve).toHaveBeenCalledTimes(1);
+			expect(serve.mock.calls[0]?.[0]).toMatchObject({ idleTimeout: IDLE_TIMEOUT_S });
+		} finally {
+			serve.mockRestore();
+		}
 	});
 
 	test('Bun cuts a call that shows no bytes for longer than idleTimeoutS', async () => {
