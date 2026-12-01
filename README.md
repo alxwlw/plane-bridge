@@ -1,6 +1,6 @@
 # plane-bridge
 
-Self-hosted integrations that connect a Plane workspace to GitHub, Grafana, Discord and Miro, and draw the order its work can be done in.
+Self-hosted integrations that connect a Plane workspace to GitHub, Grafana, Discord and Miro, draw the order its work can be done in, and give an agent its Plane work items over MCP.
 
 plane-bridge is a community project. It is not affiliated with, endorsed by or supported by Plane Software, Inc.
 
@@ -46,6 +46,14 @@ plane-bridge is a community project. It is not affiliated with, endorsed by or s
 
 [README](apps/plane-graph/README.md) · [Install checklist](apps/plane-graph/README.md#install-checklist)
 
+### plane-mcp
+
+- Gives an agent its Plane work items over MCP: projects, the owner's open items, one item with its comments.
+- Creates a work item or adds a comment on the agent's request; the client asks a human before each write.
+- Runs next to the agent, with no authentication of its own: publish it only into an internal network.
+
+[README](apps/plane-mcp/README.md) · [Install checklist](apps/plane-mcp/README.md#install-checklist)
+
 ## Plane editions
 
 | Plane                                               | Supported                |
@@ -68,7 +76,8 @@ Each app's Install checklist has the exact order, values and final check:
 [plane-hooks](apps/plane-hooks/README.md#install-checklist),
 [plane-discord](apps/plane-discord/README.md#install-checklist),
 [plane-miro](apps/plane-miro/README.md#install-checklist),
-[plane-graph](apps/plane-graph/README.md#install-checklist).
+[plane-graph](apps/plane-graph/README.md#install-checklist),
+[plane-mcp](apps/plane-mcp/README.md#install-checklist).
 
 ## Packages
 
@@ -81,6 +90,8 @@ Each app's Install checklist has the exact order, values and final check:
   see [RELEASING.md](RELEASING.md). Each app keeps a `CHANGELOG.md` next to its `package.json`.
 
 ## Development
+
+The apps have no third-party runtime dependencies, except `plane-mcp`: the MCP SDK and `zod`, bundled into its image.
 
 A pnpm + moon monorepo on the [`@alxwlw/stack`](https://github.com/alxwlw/stack) toolchain canon.
 
