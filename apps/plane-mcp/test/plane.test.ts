@@ -4,7 +4,7 @@ import type { PlaneAuth } from '@alxwlw/plane-app';
 import { planeHttp } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
-import { planeMcpClient } from '../src/plane.ts';
+import { PRIORITIES, planeMcpClient } from '../src/plane.ts';
 
 const fixture = (name: string): unknown =>
 	JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
@@ -212,5 +212,51 @@ describe('planeMcpClient', () => {
 				assignees: [],
 			}),
 		).rejects.toThrow('Plane response: no number field "sequence_id"');
+	});
+
+	test('PRIORITIES lists the five levels in order', () => {
+		expect(PRIORITIES).toEqual(['urgent', 'high', 'medium', 'low', 'none']);
+	});
+
+	test('a card with odd fields falls back and rejects a malformed shape', async () => {
+		const odd = {
+			...(fixture('work-item') as Record<string, unknown>),
+			priority: null,
+			assignees: [USER, 7, null],
+		};
+		const { api } = setup([
+			{ body: odd },
+			{ body: [] },
+			{ body: { ...odd, project: 'WEB' } },
+			{ body: { ...odd, sequence_id: '31' } },
+			{ body: { ...odd, sequence_id: null } },
+		]);
+		const card = await api.itemByKey('WEB-31');
+		expect(card?.priority).toBe('none');
+		expect(card?.assignees).toEqual([USER]);
+		await expect(api.itemByKey('WEB-31')).rejects.toThrow('work item is not an object');
+		await expect(api.itemByKey('WEB-31')).rejects.toThrow('no object field "project"');
+		await expect(api.itemByKey('WEB-31')).rejects.toThrow('no number field "sequence_id"');
+		await expect(api.itemByKey('WEB-31')).rejects.toThrow('no number field "sequence_id"');
+	});
+
+	test('a comment without html reads as an empty string', async () => {
+		const row = { id: ITEM, created_at: '2026-12-01T10:00:00Z', actor: null };
+		const { api } = setup([{ body: [row] }]);
+		expect((await api.comments(PROJECT, ITEM))[0]?.html).toBe('');
+	});
+
+	test('the default cache lasts ten minutes', async () => {
+		let t = 0;
+		const { calls, api } = setup([{ body: fixture('members') }, { body: fixture('members') }], {
+			now: () => t,
+		});
+		await api.members();
+		t = 599_999;
+		await api.members();
+		expect(calls).toHaveLength(1);
+		t = 600_000;
+		await api.members();
+		expect(calls).toHaveLength(2);
 	});
 });
