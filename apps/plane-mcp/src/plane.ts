@@ -121,8 +121,11 @@ export function planeMcpClient(
 			});
 			if (res.status === 404) return null;
 			if (!isRow(res.body)) throw new Error('Plane response: work item is not an object');
+			// Plane v4.1.0 lists member objects here, older answers bare ids.
 			const assignees = Array.isArray(res.body.assignees)
-				? res.body.assignees.filter((a): a is string => typeof a === 'string')
+				? res.body.assignees
+						.map((a: unknown) => (typeof a === 'string' && a !== '' ? a : optStr(a, 'id')))
+						.filter((id): id is string => id !== null)
 				: [];
 			return {
 				...itemRow(res.body),

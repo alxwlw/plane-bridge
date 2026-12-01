@@ -5,7 +5,26 @@
 	"priority": "high",
 	"target_date": "2026-12-10",
 	"description_html": "<p>The hero image is <b>stretched</b>.</p>",
-	"assignees": ["00000000-0000-4000-8000-000000000004", "00000000-0000-4000-8000-000000000005"],
+	"assignees": [
+		{
+			"id": "00000000-0000-4000-8000-000000000004",
+			"first_name": "Alice",
+			"last_name": "",
+			"email": "alice@example.com",
+			"avatar": "",
+			"avatar_url": null,
+			"display_name": "alice"
+		},
+		{
+			"id": "00000000-0000-4000-8000-000000000005",
+			"first_name": "Bob",
+			"last_name": "",
+			"email": "bob@example.com",
+			"avatar": "",
+			"avatar_url": "/api/assets/v2/static/00000000-0000-4000-8000-000000000099/",
+			"display_name": "bob"
+		}
+	],
 	"project": {
 		"id": "00000000-0000-4000-8000-000000000011",
 		"identifier": "WEB",

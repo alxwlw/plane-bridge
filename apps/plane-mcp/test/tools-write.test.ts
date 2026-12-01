@@ -187,6 +187,17 @@ describe('createItem', () => {
 				'PlaneApiError: Plane POST /projects/p1/work-items/ → 0; it may have been created: check before retrying',
 		});
 	});
+
+	test('a read that got no response before the create gets no hint: nothing was sent', async () => {
+		const { deps, acmeCalls } = setup({
+			errors: { projects: new PlaneApiError(0, 'GET', '/projects/') },
+		});
+		expect(await createItem(deps, { workspace: 'acme', project: 'WEB', title: 'T' })).toEqual({
+			ok: false,
+			error: 'PlaneApiError: Plane GET /projects/ → 0',
+		});
+		expect(writes(acmeCalls)).toEqual([]);
+	});
 });
 
 describe('addComment', () => {

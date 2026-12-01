@@ -10,6 +10,7 @@ const fixture = (name: string): unknown =>
 	JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
 
 const USER = '00000000-0000-4000-8000-000000000004';
+const OTHER = '00000000-0000-4000-8000-000000000005';
 const PROJECT = '00000000-0000-4000-8000-000000000011';
 const ITEM = '00000000-0000-4000-8000-000000000021';
 
@@ -222,7 +223,8 @@ describe('planeMcpClient', () => {
 		const odd = {
 			...(fixture('work-item') as Record<string, unknown>),
 			priority: null,
-			assignees: [USER, 7, null],
+			// Older answers list ids as strings, Plane v4.1.0 as member objects: both count, anything else is dropped.
+			assignees: [USER, 7, null, { id: OTHER }, { display_name: 'no id' }, { id: '' }, { id: 7 }],
 		};
 		const { api } = setup([
 			{ body: odd },
@@ -233,7 +235,7 @@ describe('planeMcpClient', () => {
 		]);
 		const card = await api.itemByKey('WEB-31');
 		expect(card?.priority).toBe('none');
-		expect(card?.assignees).toEqual([USER]);
+		expect(card?.assignees).toEqual([USER, OTHER]);
 		await expect(api.itemByKey('WEB-31')).rejects.toThrow('work item is not an object');
 		await expect(api.itemByKey('WEB-31')).rejects.toThrow('no object field "project"');
 		await expect(api.itemByKey('WEB-31')).rejects.toThrow('no number field "sequence_id"');
