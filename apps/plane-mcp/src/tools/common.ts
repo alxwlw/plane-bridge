@@ -75,11 +75,15 @@ export function joinErrors(errors: readonly { workspace: string; error: string }
 	return errors.map((e) => `${e.workspace}: ${e.error}`).join('; ');
 }
 
-/** Looks the key up in the chosen workspace or in all of them at once. */
+/**
+ * Looks the key up in the chosen workspace or in all of them at once. With `strict` (a write), a single hit among
+ * all workspaces is refused when another workspace failed: that one may hold the same key.
+ */
 export async function findByKey(
 	deps: ToolDeps,
 	key: string,
 	workspace: string | undefined,
+	opts: { strict?: boolean } = {},
 ): Promise<{ ws: Workspace; item: ItemDetail } | { error: string }> {
 	const normalized = normalizeKey(key);
 	if (normalized === null) return { error: 'key must look like ABC-123' };
@@ -89,7 +93,13 @@ export async function findByKey(
 	const found: { ws: Workspace; item: ItemDetail }[] = [];
 	for (const { ws, value } of done) if (value !== null) found.push({ ws, item: value });
 	const [first] = found;
-	if (first !== undefined && found.length === 1) return first;
+	if (first !== undefined && found.length === 1) {
+		if (opts.strict === true && workspace === undefined && errors.length > 0)
+			return {
+				error: `${normalized} found in ${first.ws.id}; ${errors.map((e) => `${e.workspace} failed: ${e.error}`).join('; ')}: pass workspace`,
+			};
+		return first;
+	}
 	if (found.length > 1)
 		return {
 			error: `${normalized} exists in ${found.map((f) => f.ws.id).join(' and ')}: pass workspace`,

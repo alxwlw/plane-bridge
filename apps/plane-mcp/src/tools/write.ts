@@ -1,5 +1,6 @@
 import { esc } from '@alxwlw/plane-kit/html';
 import { workItemUrl } from '@alxwlw/plane-kit/links';
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describeError } from '@alxwlw/plane-kit/log';
 
 import { PRIORITIES, type Priority } from '../plane.ts';
@@ -12,6 +13,16 @@ const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 const length = (text: string): number => Array.from(text).length;
 const fail = (error: string): ToolResult => ({ ok: false, error });
+
+/** A write that got no response (timeout, reset) may still have gone through. */
+function writeError(err: unknown): ToolResult {
+	const text = describeError(err);
+	return fail(
+		err instanceof PlaneApiError && err.status === 0
+			? `${text}; it may have been created: check before retrying`
+			: text,
+	);
+}
 
 /** Agent text → Plane HTML: paragraphs on blank lines, lines joined by <br>, everything escaped. '' → ''. */
 export function textToHtml(text: string): string {
@@ -89,7 +100,7 @@ export async function createItem(
 			data: { key, workspace: ws.id, url: workItemUrl(deps.webUrl, ws.slug, key) },
 		};
 	} catch (err) {
-		return fail(describeError(err));
+		return writeError(err);
 	}
 }
 
@@ -100,7 +111,7 @@ export async function addComment(
 	const text = typeof args.text === 'string' ? args.text.trim() : '';
 	if (length(text) < 1 || length(text) > TEXT_MAX)
 		return fail(`text must be 1..${TEXT_MAX} characters`);
-	const found = await findByKey(deps, args.key, args.workspace);
+	const found = await findByKey(deps, args.key, args.workspace, { strict: true });
 	if ('error' in found) return fail(found.error);
 	const { ws, item } = found;
 	try {
@@ -117,6 +128,6 @@ export async function addComment(
 			},
 		};
 	} catch (err) {
-		return fail(describeError(err));
+		return writeError(err);
 	}
 }

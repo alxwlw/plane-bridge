@@ -169,6 +169,24 @@ describe('createItem', () => {
 			error: 'PlaneApiError: Plane POST /projects/p1/work-items/ → 400',
 		});
 	});
+
+	test('the title goes to Plane as typed: its name is plain text', async () => {
+		const { deps, acmeCalls } = setup();
+		await createItem(deps, { workspace: 'acme', project: 'WEB', title: '<b>x</b>' });
+		const [call] = writes(acmeCalls);
+		expect(call?.args[1]).toMatchObject({ name: '<b>x</b>' });
+	});
+
+	test('a create that got no response says it may have gone through', async () => {
+		const { deps } = setup({
+			errors: { createItem: new PlaneApiError(0, 'POST', '/projects/p1/work-items/') },
+		});
+		expect(await createItem(deps, { workspace: 'acme', project: 'WEB', title: 'T' })).toEqual({
+			ok: false,
+			error:
+				'PlaneApiError: Plane POST /projects/p1/work-items/ → 0; it may have been created: check before retrying',
+		});
+	});
 });
 
 describe('addComment', () => {
@@ -228,5 +246,31 @@ describe('addComment', () => {
 			ok: false,
 			error: 'PlaneApiError: Plane POST /c/ → 403',
 		});
+	});
+	test('a comment that got no response says it may have gone through', async () => {
+		const { deps } = setup({
+			items: [existing],
+			errors: { createComment: new PlaneApiError(0, 'POST', '/c/') },
+		});
+		expect(await addComment(deps, { key: 'WEB-7', text: 'hi' })).toEqual({
+			ok: false,
+			error: 'PlaneApiError: Plane POST /c/ → 0; it may have been created: check before retrying',
+		});
+	});
+
+	test('a key found in one workspace while another failed is not guessed: workspace is required', async () => {
+		const { deps, acmeCalls } = setup(
+			{ items: [{ ...existing, sequenceId: 9 }] },
+			{ errors: { itemByKey: new PlaneApiError(503, 'GET', '/work-items/WEB-9/') } },
+		);
+		expect(await addComment(deps, { key: 'WEB-9', text: 'x' })).toEqual({
+			ok: false,
+			error:
+				'WEB-9 found in acme; beta failed: PlaneApiError: Plane GET /work-items/WEB-9/ → 503: pass workspace',
+		});
+		expect(writes(acmeCalls)).toEqual([]);
+		const named = await addComment(deps, { key: 'WEB-9', text: 'x', workspace: 'acme' });
+		expect(named.ok).toBe(true);
+		expect(writes(acmeCalls)).toHaveLength(1);
 	});
 });
