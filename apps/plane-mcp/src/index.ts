@@ -37,6 +37,8 @@ type ServiceOptions = {
 	write?: (line: string) => void;
 	/** Tests: 0 picks a free port. */
 	listenPort?: number;
+	/** Tests: the clock of every tenant's rate window (default performance.now and Bun.sleep). */
+	rateClock?: { now: () => number; sleep: (ms: number) => Promise<void> };
 };
 
 /** Rejects on a bad config (loadConfig lists every problem, naming variables, never values). */
@@ -62,7 +64,8 @@ function serve(env: Record<string, string | undefined>, opts: ServiceOptions): S
 			planeUrl: config.planeUrl,
 			workspace: tenant.workspace,
 			auth,
-			limiter: new SlidingWindow({ max: 50, windowMs: 60_000 }),
+			// One window per tenant: a busy workspace never slows another one down.
+			limiter: new SlidingWindow({ max: 50, windowMs: 60_000, ...opts.rateClock }),
 			fetch: opts.fetch,
 		});
 		return {

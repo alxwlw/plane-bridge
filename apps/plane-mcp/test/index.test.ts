@@ -205,6 +205,43 @@ describe('startService', () => {
 		]);
 	});
 
+	test('each tenant has its own window of 50 Plane requests a minute', async () => {
+		const plane = fakePlane();
+		// The window's clock stands still unless it sleeps; a sleep moves it on at once.
+		let clock = 1_000;
+		const sleeps: number[] = [];
+		const service = await startService(ENV, {
+			readFile: () => tenantsFile(ACME, BETA),
+			fetch: plane.fetch,
+			write: () => {},
+			listenPort: 0,
+			rateClock: {
+				now: () => clock,
+				sleep: (ms) => {
+					sleeps.push(ms);
+					clock += ms;
+					return Promise.resolve();
+				},
+			},
+		});
+		running.push(service);
+		const target = { port: service.port };
+		// plane_my_items reaches Plane on every call: the client caches projects, not open items.
+		const myItems = async (workspace: string) =>
+			(await callTool(target, 'plane_my_items', { workspace })).isError;
+		const gets = (slug: string) =>
+			plane.sent.filter((s) => s.method === 'GET' && s.url.includes(`/workspaces/${slug}/`)).length;
+
+		for (let call = 0; call < 50; call++) expect(await myItems('acme')).toBe(false);
+		expect([gets('example-ws'), sleeps]).toEqual([50, []]);
+		// Beta's first request does not wait on acme's full window.
+		expect(await myItems('beta')).toBe(false);
+		expect([gets('beta-ws'), sleeps]).toEqual([1, []]);
+		// Acme's 51st waits for its first request to leave the minute.
+		expect(await myItems('acme')).toBe(false);
+		expect([gets('example-ws'), sleeps]).toEqual([51, [60_000]]);
+	});
+
 	test('stop lets a call in flight finish and refuses new connections', async () => {
 		const plane = fakePlane();
 		let release: () => void = () => {};
