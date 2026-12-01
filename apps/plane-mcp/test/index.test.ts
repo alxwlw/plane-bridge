@@ -1,0 +1,352 @@
+import { EventEmitter } from 'node:events';
+import { join } from 'node:path';
+
+import type { Fetch } from '@alxwlw/plane-app';
+import type { LogEntry } from '@alxwlw/plane-kit/log';
+import { afterEach, describe, expect, test } from 'bun:test';
+
+import { installProcessHandlers, type Service, startService } from '../src/index.ts';
+import { callTool } from './rpc.ts';
+
+const APP = join(import.meta.dir, '..');
+const ENTRY = join(APP, 'src', 'main.ts');
+const EXAMPLE_TENANTS = join(APP, 'tenants.example.json');
+
+const ACME_INSTALL = '00000000-0000-4000-8000-000000000002';
+const ACME_OWNER = '00000000-0000-4000-8000-000000000004';
+const BETA_INSTALL = '00000000-0000-4000-8000-000000000006';
+const BETA_OWNER = '00000000-0000-4000-8000-000000000008';
+const PROJECT = '00000000-0000-4000-8000-000000000011';
+const ITEM = '00000000-0000-4000-8000-000000000021';
+const SCOPES =
+	'projects:read projects.states:read workspaces.members:read projects.work_items:read ' +
+	'projects.work_items:write projects.work_items.comments:read projects.work_items.comments:write';
+
+const tenant = (
+	id: string,
+	workspace: string,
+	clientId: string,
+	install: string,
+	owner: string,
+) => ({
+	id,
+	workspace,
+	plane: { clientId, appInstallationId: install },
+	ownerId: owner,
+});
+const ACME = tenant('acme', 'example-ws', 'client-acme', ACME_INSTALL, ACME_OWNER);
+const BETA = tenant('beta', 'beta-ws', 'client-beta', BETA_INSTALL, BETA_OWNER);
+const tenantsFile = (...tenants: object[]) => JSON.stringify({ tenants });
+
+const ENV: Record<string, string> = {
+	PLANE_MCP_PLANE_URL: 'https://plane.example.com',
+	PLANE_MCP_PLANE_WEB_URL: 'https://web.example.com',
+	PLANE_MCP_ALLOWED_HOSTS: 'plane-mcp',
+	PLANE_MCP_CONFIG: '/etc/plane-mcp/tenants.json',
+	PLANE_MCP_ACME_PLANE_SECRET: 'secret-acme',
+	PLANE_MCP_BETA_PLANE_SECRET: 'secret-beta',
+};
+
+type Sent = { method: string; url: string; headers: Record<string, string>; body: string };
+
+/** Plane over a fake fetch: a token per installation, one project and one open item per workspace. */
+function fakePlane() {
+	const sent: Sent[] = [];
+	const fetch: Fetch = (url, init) => {
+		const body = typeof init.body === 'string' ? init.body : '';
+		sent.push({
+			method: init.method ?? 'GET',
+			url,
+			headers: init.headers as Record<string, string>,
+			body,
+		});
+		if (url.endsWith('/auth/o/token/')) {
+			const install = new URLSearchParams(body).get('app_installation_id');
+			const token = install === BETA_INSTALL ? 'token-beta' : 'token-acme';
+			return Promise.resolve(Response.json({ access_token: token, expires_in: 36_000 }));
+		}
+		const identifier = url.includes('/workspaces/beta-ws/') ? 'OPS' : 'WEB';
+		const page = (results: unknown[]) => Response.json({ results, next_page_results: false });
+		if (url.includes('/projects/?'))
+			return Promise.resolve(page([{ id: PROJECT, identifier, name: 'Main', archived_at: null }]));
+		if (url.includes('/work-items/?'))
+			return Promise.resolve(
+				page([
+					{
+						id: ITEM,
+						name: 'Fix the login page',
+						sequence_id: 31,
+						project: { id: PROJECT, identifier },
+						state: { name: 'Todo', group: 'unstarted' },
+						priority: 'high',
+						target_date: null,
+					},
+				]),
+			);
+		return Promise.resolve(new Response('not found', { status: 404 }));
+	};
+	return { sent, fetch };
+}
+
+const running: Service[] = [];
+afterEach(async () => {
+	for (const service of running.splice(0)) await service.stop();
+});
+
+async function start(file: string, fetch: Fetch, write: (line: string) => void = () => {}) {
+	const reads: string[] = [];
+	const service = await startService(ENV, {
+		readFile: (path) => {
+			reads.push(path);
+			return file;
+		},
+		fetch,
+		write,
+		listenPort: 0,
+	});
+	running.push(service);
+	return { service, reads };
+}
+
+describe('startService', () => {
+	test('the service wires auth, scopes and the Plane API', async () => {
+		const plane = fakePlane();
+		const lines: string[] = [];
+		const { service, reads } = await start(tenantsFile(ACME), plane.fetch, (line) =>
+			lines.push(line),
+		);
+		expect(reads).toEqual(['/etc/plane-mcp/tenants.json']);
+
+		const projects = await callTool({ port: service.port }, 'plane_projects');
+		expect(projects.isError).toBe(false);
+		expect(JSON.parse(projects.text)).toEqual({
+			projects: [{ workspace: 'acme', identifier: 'WEB', name: 'Main' }],
+		});
+		expect(plane.sent.map((s) => `${s.method} ${s.url}`)).toEqual([
+			'POST https://plane.example.com/auth/o/token/',
+			'GET https://plane.example.com/api/v1/workspaces/example-ws/projects/?per_page=100',
+		]);
+		const [token, list] = plane.sent;
+		expect(Object.fromEntries(new URLSearchParams(token?.body))).toEqual({
+			grant_type: 'client_credentials',
+			app_installation_id: ACME_INSTALL,
+			scope: SCOPES,
+		});
+		expect(token?.headers.Authorization).toBe(`Basic ${btoa('client-acme:secret-acme')}`);
+		expect(list?.headers.Authorization).toBe('Bearer token-acme');
+
+		// The owner's items, with links on the web address, not the API one.
+		const mine = await callTool({ port: service.port }, 'plane_my_items');
+		expect(JSON.parse(mine.text)).toMatchObject({
+			items: [{ key: 'WEB-31', url: 'https://web.example.com/example-ws/browse/WEB-31/' }],
+		});
+		const query = new URL(plane.sent[2]?.url ?? '').searchParams.get('pql');
+		expect(query).toBe(`assignee = "${ACME_OWNER}" AND stateGroup IN openStates()`);
+
+		const entries = lines.map((line) => JSON.parse(line) as LogEntry & { ts: string });
+		expect(entries.find((e) => e.event === 'listening')).toEqual({
+			ts: expect.any(String),
+			event: 'listening',
+			port: service.port,
+			tenants: [{ id: 'acme', workspace: 'example-ws' }],
+		});
+		expect(entries.filter((e) => e.event === 'tool').map((e) => [e.tool, e.ok])).toEqual([
+			['plane_projects', true],
+			['plane_my_items', true],
+		]);
+	});
+
+	test('each tenant gets its own token and workspace', async () => {
+		const plane = fakePlane();
+		const { service } = await start(tenantsFile(ACME, BETA), plane.fetch);
+		const answer = await callTool({ port: service.port }, 'plane_projects');
+		expect(JSON.parse(answer.text)).toEqual({
+			projects: [
+				{ workspace: 'acme', identifier: 'WEB', name: 'Main' },
+				{ workspace: 'beta', identifier: 'OPS', name: 'Main' },
+			],
+		});
+		const tokens = plane.sent.filter((s) => s.url.endsWith('/auth/o/token/'));
+		expect(
+			tokens
+				.map((s) => [
+					s.headers.Authorization,
+					new URLSearchParams(s.body).get('app_installation_id'),
+				])
+				.sort(),
+		).toEqual([
+			[`Basic ${btoa('client-acme:secret-acme')}`, ACME_INSTALL],
+			[`Basic ${btoa('client-beta:secret-beta')}`, BETA_INSTALL],
+		]);
+		const lists = plane.sent.filter((s) => s.method === 'GET');
+		expect(lists.map((s) => [s.url, s.headers.Authorization]).sort()).toEqual([
+			[
+				'https://plane.example.com/api/v1/workspaces/beta-ws/projects/?per_page=100',
+				'Bearer token-beta',
+			],
+			[
+				'https://plane.example.com/api/v1/workspaces/example-ws/projects/?per_page=100',
+				'Bearer token-acme',
+			],
+		]);
+	});
+
+	test('stop lets a call in flight finish and refuses new connections', async () => {
+		const plane = fakePlane();
+		let release: () => void = () => {};
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let reached: () => void = () => {};
+		const inside = new Promise<void>((resolve) => {
+			reached = resolve;
+		});
+		const slow: Fetch = async (url, init) => {
+			reached();
+			await gate;
+			return plane.fetch(url, init);
+		};
+		const service = await startService(ENV, {
+			readFile: () => tenantsFile(ACME),
+			fetch: slow,
+			listenPort: 0,
+			write: () => {},
+		});
+		const call = callTool({ port: service.port }, 'plane_projects');
+		await inside;
+		const stopped = service.stop();
+		release();
+		expect((await call).isError).toBe(false);
+		await stopped;
+		const after = await fetch(`http://127.0.0.1:${service.port}/healthz`).then(
+			() => 'answered',
+			() => 'refused',
+		);
+		expect(after).toBe('refused');
+	});
+
+	test('a broken log does not break the service or a tool call', async () => {
+		const plane = fakePlane();
+		const { service } = await start(tenantsFile(ACME), plane.fetch, () => {
+			throw new Error('EPIPE');
+		});
+		const answer = await callTool({ port: service.port }, 'plane_projects');
+		expect(answer.isError).toBe(false);
+		expect(JSON.parse(answer.text)).toEqual({
+			projects: [{ workspace: 'acme', identifier: 'WEB', name: 'Main' }],
+		});
+	});
+});
+
+describe('installProcessHandlers', () => {
+	test('a stray rejection is one line with its class name; SIGTERM and SIGINT shut down', () => {
+		const proc = new EventEmitter();
+		const lines: LogEntry[] = [];
+		let shutdowns = 0;
+		installProcessHandlers(
+			proc,
+			(entry) => lines.push(entry),
+			() => void shutdowns++,
+		);
+		proc.emit('unhandledRejection', new RangeError('the text of a title'));
+		proc.emit('unhandledRejection', 'not an error');
+		expect(lines).toEqual([
+			{ event: 'unhandled.rejection', level: 'error', error: 'RangeError' },
+			{ event: 'unhandled.rejection', level: 'error', error: 'unknown' },
+		]);
+		expect(shutdowns).toBe(0);
+		proc.emit('SIGTERM');
+		expect(shutdowns).toBe(1);
+		proc.emit('SIGINT');
+		expect(shutdowns).toBe(2);
+	});
+});
+
+// The real entry point in a child process.
+function freePort(): number {
+	const probe = Bun.serve({ port: 0, fetch: () => new Response('') });
+	const port = probe.port as number;
+	void probe.stop(true);
+	return port;
+}
+
+function spawn(env: Record<string, string>) {
+	// process.execPath is the bun running this test: no PATH lookup, no shim that needs its own HOME.
+	return Bun.spawn([process.execPath, ENTRY], {
+		cwd: APP,
+		env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', ...env },
+		stdout: 'pipe',
+		stderr: 'pipe',
+	});
+}
+
+/** Reads the child's stdout until a line contains `needle`; returns everything read. */
+async function untilLine(proc: ReturnType<typeof spawn>, needle: string): Promise<string> {
+	const reader = proc.stdout.getReader();
+	const decoder = new TextDecoder();
+	let text = '';
+	while (!text.includes(needle)) {
+		const { value, done } = await reader.read();
+		if (done) break;
+		text += decoder.decode(value);
+	}
+	reader.releaseLock();
+	return text;
+}
+
+const children: ReturnType<typeof spawn>[] = [];
+const listeners: { stop: (closeActive?: boolean) => void }[] = [];
+afterEach(() => {
+	for (const child of children.splice(0)) child.kill('SIGKILL');
+	for (const listener of listeners.splice(0)) listener.stop(true);
+});
+
+describe('src/main.ts as a process', () => {
+	test('a bad config exits 1 naming the variable, never the secret', async () => {
+		const proc = spawn({
+			PLANE_MCP_ALLOWED_HOSTS: 'plane-mcp',
+			PLANE_MCP_CONFIG: EXAMPLE_TENANTS,
+			PLANE_MCP_ACME_PLANE_SECRET: 'secret-x',
+		});
+		children.push(proc);
+		expect(await proc.exited).toBe(1);
+		const err = await new Response(proc.stderr).text();
+		expect(err).toBe('plane-mcp: missing env PLANE_MCP_PLANE_URL\n');
+		expect(err).not.toContain('secret-x');
+		expect(await new Response(proc.stdout).text()).toBe('');
+	}, 15_000);
+
+	test('Plane is reached through HTTPS_PROXY; SIGTERM exits 0', async () => {
+		const firstLines: string[] = [];
+		const proxy = Bun.listen({
+			hostname: '127.0.0.1',
+			port: 0,
+			socket: {
+				data(socket, data) {
+					firstLines.push(new TextDecoder().decode(data).split('\r\n')[0] ?? '');
+					socket.end();
+				},
+			},
+		});
+		listeners.push(proxy);
+		const port = freePort();
+		const proc = spawn({
+			PORT: String(port),
+			HTTPS_PROXY: `http://127.0.0.1:${proxy.port}`,
+			PLANE_MCP_PLANE_URL: 'https://plane.example.com',
+			PLANE_MCP_ALLOWED_HOSTS: 'plane-mcp',
+			PLANE_MCP_CONFIG: EXAMPLE_TENANTS,
+			PLANE_MCP_ACME_PLANE_SECRET: 'secret-x',
+		});
+		children.push(proc);
+		const out = await untilLine(proc, '"event":"listening"');
+		expect(out).toContain(`"port":${port}`);
+
+		const answer = await callTool({ port }, 'plane_projects');
+		expect(answer.isError).toBe(true);
+		expect(firstLines[0]).toBe('CONNECT plane.example.com:443 HTTP/1.1');
+
+		proc.kill('SIGTERM');
+		expect(await proc.exited).toBe(0);
+	}, 15_000);
+});
