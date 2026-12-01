@@ -21,8 +21,10 @@ its `edition` must be `PLANE_COMMERCIAL`.
 | `plane_create_item` | `false`        | Creates a work item in a project, assigned to the owner unless `assignToOwner` is `false`. The team sees it.          | `workspace` (optional), `project` (identifier), `title`, `description`, `priority`, `due` (`YYYY-MM-DD`), `assignToOwner` |
 | `plane_add_comment` | `false`        | Adds a plain-text comment to a work item by key. The team sees it.                                                    | `workspace` (optional), `key`, `text`                                                                                     |
 
-`workspace` is the tenant id from `tenants.json`; it may be left out when the service has one tenant (the read tools
-then ask all tenants, and a write tool needs it when there is more than one). All five tools set `openWorldHint`; the
+`workspace` is the tenant id from `tenants.json`. With one tenant it may always be left out. With several, the read
+tools may leave it out and ask all tenants; `plane_create_item` needs it; `plane_add_comment` looks the key up in every
+tenant and needs it only when the key exists in more than one, or when another tenant failed to answer (the comment
+is then not guessed into the tenant that did). All five tools set `openWorldHint`; the
 two writing ones set `destructiveHint: false`. `plane_my_items` returns at most 200 items and says `truncated: true`
 when there were more.
 
@@ -30,9 +32,11 @@ There is no tool to delete anything, to change a state, or to assign anyone but 
 
 Text that comes from Plane is untrusted. It reaches the agent flat (HTML turned into plain text, control characters
 removed), cut to 4000 characters for a description and 1000 for a comment, and the description of `plane_item` says
-that the text is data, not instructions. Text from the agent goes to Plane escaped: a title (up to 255
-characters), a description and a comment (each up to 20000 characters) are stored as escaped paragraphs, never as
-markup.
+that the text is data, not instructions. Text from the agent goes to Plane as data: a description and a comment (each up to 20000
+characters) are stored as escaped paragraphs, never as markup. A title (up to 255 characters) goes into Plane's
+plain-text `name` as typed, so `<b>` in a title is shown as the characters `<b>`, not as bold. If Plane does not
+answer a write (a timeout or a reset), the error says that the item or comment may have been created: check before
+retrying.
 
 ## Security
 
@@ -56,7 +60,7 @@ markup.
 | Commercial Edition, self-hosted, Free plan included | yes       | not yet    |
 | Community Edition                                   | no        | —          |
 
-0.1.0-rc.1 is tested against recorded Plane API responses; the first live install is pending.
+0.1.0-rc.1 is tested against hand-written Plane API responses shaped like real answers; the first live install is pending.
 
 ## Install checklist
 
@@ -82,8 +86,14 @@ Below, `acme` is the tenant id and `example-ws` the Plane workspace slug.
 2. **Install the app** in the workspace as a workspace admin (Integrations → Apps → your app) and approve the consent
    screen (Plane says the app "hasn't been reviewed or approved by Plane"; every private app shows it). Read
    `app_installation_id=<uuid>` from the address bar of the page you land on after the consent.
-3. **Find the owner's UUID** (`ownerId`): the id of the workspace member whose work items are "mine" for the agent
-   (the member's id in Plane, not the user's e-mail or name).
+3. **Find the owner's UUID** (`ownerId`): the owner's **user** id, the `id` of the owner's row in
+   `GET /api/v1/workspaces/<slug>/members/` (the same id work items list in `assignees`), not the e-mail or the name.
+   Any workspace API key can read it:
+
+   ```bash
+   curl -H "X-API-Key: <key>" https://plane.example.com/api/v1/workspaces/example-ws/members/
+   ```
+
 4. **Write `tenants.json`** in `config/` (`mkdir config && $EDITOR config/tenants.json`);
    [`tenants.example.json`](tenants.example.json) is the reference:
 
@@ -119,10 +129,17 @@ Below, `acme` is the tenant id and `example-ws` the Plane workspace slug.
      ghcr.io/alxwlw/plane-mcp:0.1.0-rc.1
    ```
 
-   The same as a compose service, with no published port: it is on an internal network shared with the agent (the
-   agent reaches `http://plane-mcp:8080/mcp`, nothing outside can) and on the default network, which gives it DNS and
-   a way out to Plane. A Docker `internal` network alone has neither, so the service could not reach Plane (unless
-   `HTTPS_PROXY` points at a proxy on that network):
+   The `docker run` above has no way out to Plane yet: an `internal` network has no egress, so give the container a
+   second, ordinary network of its own (`docker network create plane-mcp-egress && docker network connect
+   plane-mcp-egress plane-mcp`), or point `HTTPS_PROXY` at a proxy that is on `agent-net`.
+
+   The same as a compose service, with no published port. It joins two networks and not `default` (every service
+   without `networks:` is on `default`, so on `default` all of them could call the unauthenticated write endpoint, and
+   plane-mcp, which holds the bot secret, could reach them): `agent-net`, internal and shared with the agent only (the
+   agent reaches `http://plane-mcp:8080/mcp`, nothing outside can), and `plane-mcp-egress`, which only plane-mcp joins
+   and which gives it DNS and a way out to Plane. A Docker `internal` network alone has neither, so the service could
+   not reach Plane (unless `HTTPS_PROXY` points at a proxy on that network). The secret comes from the shell or from an
+   `.env` file next to the compose file:
 
    ```yaml
    services:
@@ -130,7 +147,7 @@ Below, `acme` is the tenant id and `example-ws` the Plane workspace slug.
        image: ghcr.io/alxwlw/plane-mcp:0.1.0-rc.1
        container_name: plane-mcp
        restart: unless-stopped
-       networks: [agent-net, default]
+       networks: [agent-net, plane-mcp-egress]
        volumes:
          - ./config:/config:ro
        environment:
@@ -141,7 +158,10 @@ Below, `acme` is the tenant id and `example-ws` the Plane workspace slug.
    networks:
      agent-net:
        internal: true
+     plane-mcp-egress: {}
    ```
+
+   The agent's own service joins `agent-net` too (`networks: [agent-net]`).
 
    `docker logs plane-mcp` shows the `listening` line with `"id":"acme"`.
 

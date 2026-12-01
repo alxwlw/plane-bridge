@@ -52,7 +52,7 @@ function codePoint(n: number): string {
 		: '';
 }
 
-/** Miro item HTML → plain text: block ends become newlines, tags are dropped, entities decoded, blanks collapsed. */
+/** Plane or Miro rich text (HTML) → plain text: block ends become newlines, tags are dropped, entities decoded, blanks collapsed. */
 export function plainText(html: string): string {
 	const text = html
 		.replace(/<(?:br|\/p|\/div|\/li)\b[^>]*>/gi, '\n')
