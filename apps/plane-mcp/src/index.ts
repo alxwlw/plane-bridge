@@ -16,7 +16,7 @@ import type { Workspace } from './tools/common.ts';
  * 12 s call under the default 10 s gets ECONNRESET. A call may wait on the rate limit (50 a minute) and on several
  * Plane pages, so the limit sits near Bun's maximum (255).
  */
-const IDLE_TIMEOUT_S = 240;
+export const IDLE_TIMEOUT_S = 240;
 
 export type Service = { port: number; stop: () => Promise<void> };
 
@@ -37,6 +37,8 @@ type ServiceOptions = {
 	write?: (line: string) => void;
 	/** Tests: 0 picks a free port. */
 	listenPort?: number;
+	/** Tests: Bun's idle timeout in seconds (default IDLE_TIMEOUT_S). */
+	idleTimeoutS?: number;
 	/** Tests: the clock of every tenant's rate window (default performance.now and Bun.sleep). */
 	rateClock?: { now: () => number; sleep: (ms: number) => Promise<void> };
 };
@@ -84,7 +86,7 @@ function serve(env: Record<string, string | undefined>, opts: ServiceOptions): S
 		port: opts.listenPort ?? config.port,
 		// Never Bun's development error page: it shows the message, source lines and paths to the caller.
 		development: false,
-		idleTimeout: IDLE_TIMEOUT_S,
+		idleTimeout: opts.idleTimeoutS ?? IDLE_TIMEOUT_S,
 		fetch: handler,
 	});
 	const port = server.port ?? 0;

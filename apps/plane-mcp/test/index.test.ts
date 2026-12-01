@@ -5,7 +5,7 @@ import type { Fetch } from '@alxwlw/plane-app';
 import type { LogEntry } from '@alxwlw/plane-kit/log';
 import { afterEach, describe, expect, test } from 'bun:test';
 
-import { installProcessHandlers, type Service, startService } from '../src/index.ts';
+import { IDLE_TIMEOUT_S, installProcessHandlers, type Service, startService } from '../src/index.ts';
 import { callTool } from './rpc.ts';
 
 const APP = join(import.meta.dir, '..');
@@ -424,5 +424,29 @@ describe('src/main.ts as a process', () => {
 
 		proc.kill('SIGTERM');
 		expect(await proc.exited).toBe(0);
+	}, 15_000);
+});
+
+describe('idle timeout', () => {
+	test('the limit is 240 s: a slow Plane answer must not cut a tool call', () => {
+		expect(IDLE_TIMEOUT_S).toBe(240);
+	});
+
+	test('Bun cuts a call that shows no bytes for longer than idleTimeoutS', async () => {
+		const plane = fakePlane();
+		// Plane answers the project list after about 4 s, longer than the 1 s limit plus Bun's slack.
+		const slow: Fetch = async (url, init) => {
+			if (!url.endsWith('/auth/o/token/')) await Bun.sleep(4_000);
+			return plane.fetch(url, init);
+		};
+		const service = await startService(ENV, {
+			readFile: () => tenantsFile(ACME),
+			fetch: slow,
+			write: () => {},
+			listenPort: 0,
+			idleTimeoutS: 1,
+		});
+		running.push(service);
+		await expect(callTool({ port: service.port }, 'plane_projects')).rejects.toThrow();
 	}, 15_000);
 });
