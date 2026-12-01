@@ -1,6 +1,6 @@
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { esc } from '@alxwlw/plane-kit/html';
 import { workItemUrl } from '@alxwlw/plane-kit/links';
-import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describeError } from '@alxwlw/plane-kit/log';
 
 import { PRIORITIES, type Priority } from '../plane.ts';
