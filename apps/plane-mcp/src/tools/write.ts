@@ -14,11 +14,11 @@ const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const length = (text: string): number => Array.from(text).length;
 const fail = (error: string): ToolResult => ({ ok: false, error });
 
-/** A write that got no response (timeout, reset) may still have gone through. */
+/** A POST that got no response (timeout, reset) may still have gone through; a failed read sent nothing. */
 function writeError(err: unknown): ToolResult {
 	const text = describeError(err);
 	return fail(
-		err instanceof PlaneApiError && err.status === 0
+		err instanceof PlaneApiError && err.status === 0 && err.method === 'POST'
 			? `${text}; it may have been created: check before retrying`
 			: text,
 	);
