@@ -74,8 +74,8 @@ that field waits until the service is up; and the Plane installation id exists o
    "App created" dialog.
 2. **Create the Discord application** ([Discord app](#discord-app) below) in the Discord Developer Portal, with a
    name without `discord` or `clyde`. On **General Information** copy the Application ID and the Public Key. On
-   **Bot** press **Reset Token** and copy the bot token (Discord may ask for 2FA); turn on the `MESSAGE_CONTENT`
-   intent. Leave the Interactions Endpoint URL empty for now: Discord checks it against the running service
+   **Bot** press **Reset Token** and copy the bot token (Discord may ask for 2FA); turn on **Message Content Intent**
+   (`MESSAGE_CONTENT`). Leave the Interactions Endpoint URL empty for now: Discord checks it against the running service
    (step 6).
 3. **Invite the bot** to your server with the invite URL of [Discord app](#discord-app) below. In it `<APP_ID>` is
    the Application ID of step 2 and `<GUILD>` is the id of your server: in Discord turn on **User Settings →
@@ -195,7 +195,7 @@ that field waits until the service is up; and the Plane installation id exists o
     shows the card.
     - Create a work item in the mapped project (close the product tour, as in step 9): a post appears in the mapped
       channel, and the log shows `plane.accepted`.
-    - On a Discord message open **Apps → Create Plane work item**, fill the form: the work item exists in Plane and
+    - On a Discord message open **Apps** → `<your app's name>` → **Create Plane work item**, fill the form: the work item exists in Plane and
       the bot replies with its link.
     - Type `/plane <KEY>` with the key of that work item (for example `ENG-1`): the bot answers with the card.
 
