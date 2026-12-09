@@ -40,11 +40,11 @@ the self-hosted Commercial Edition, its Free plan included. The open-source Comm
 has none, so plane-hooks cannot run against it. Check a self-hosted instance with
 `curl https://plane.example.com/api/instances/`: its `edition` must be `PLANE_COMMERCIAL`.
 
-| Plane                                               | Supported | Checked on                                       |
-| --------------------------------------------------- | --------- | ------------------------------------------------ |
+| Plane                                               | Supported | Checked on                                                           |
+| --------------------------------------------------- | --------- | -------------------------------------------------------------------- |
 | Plane Cloud, Free plan included                     | yes       | 2026-12-09, a Free-plan workspace; 2026-11-23, a Business-plan trial |
-| Commercial Edition, self-hosted, Free plan included | yes       | v4.1.0                                           |
-| Community Edition                                   | no        | —                                                |
+| Commercial Edition, self-hosted, Free plan included | yes       | v4.1.0                                                               |
+| Community Edition                                   | no        | —                                                                    |
 
 Plane Cloud publishes no version number. On 2026-12-09 the app was installed from this README alone on a Free-plan Cloud workspace with version 0.1.0, and its minimal scenario passed. The Cloud check ran the app's install and
 its minimal scenario with the 0.1.0 release candidates, whose code 0.1.0 ships unchanged. The Commercial Edition version is
