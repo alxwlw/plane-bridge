@@ -46,9 +46,10 @@ has none, so plane-hooks cannot run against it. Check a self-hosted instance wit
 | Commercial Edition, self-hosted, Free plan included | yes       | v4.1.0                                                               |
 | Community Edition                                   | no        | —                                                                    |
 
-Plane Cloud publishes no version number. On 2026-12-09 the app was installed from this README alone on a Free-plan Cloud workspace with version 0.1.0, and its minimal scenario passed. The Cloud check ran the app's install and
-its minimal scenario with the 0.1.0 release candidates, whose code 0.1.0 ships unchanged. The Commercial Edition version is
-the one the maintainer's own installations run every day.
+Plane Cloud publishes no version number. On 2026-12-09 the app was installed from this README alone on a Free-plan Cloud
+workspace with version 0.1.0, and its minimal scenario passed. The 2026-11-23 check, on the Business-plan trial, ran the
+app's install and its minimal scenario with the 0.1.0 release candidates, whose code 0.1.0 ships unchanged. The
+Commercial Edition version is the one the maintainer's own installations run every day.
 
 ## Install checklist
 
@@ -206,8 +207,9 @@ On Plane Cloud the form opens directly at `https://app.plane.so/<workspace-slug>
 (`https://app.plane.so/example-ws/settings/integrations/create/` for the example workspace), titled "Build your own app".
 On the Commercial Edition v4.1.0 it opens directly at `https://plane.example.com/<workspace-slug>/settings/integrations/create/`
 too, and the same way through the sidebar: in Plane open **Workspace settings** and click **Integrations** in the
-settings sidebar, then **Apps**, then the **Build your own** link. On Plane 2.6.5 only the sidebar worked: the direct URL
-`https://plane.example.com/example-ws/settings/integrations/` answered 404 when typed into the address bar.
+settings sidebar, then **Apps**, then the **Build your own** link. On Plane 2.6.5 the direct URL
+`https://plane.example.com/example-ws/settings/integrations/` answered 404 when typed into the address bar; the sidebar
+worked.
 The page exists in Plane Cloud and the Commercial Edition only (see [Compatibility](#compatibility)); a workspace
 admin sees it (per Plane docs). The form asks for these fields, in this order (`*` is required on Plane Cloud and on
 the Commercial Edition v4.1.0):
