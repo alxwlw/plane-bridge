@@ -113,7 +113,8 @@ and it does not check its shape). Below, `acme` is the tenant id, `example-ws` t
    - Open a draft PR on `acme/api` whose title has the key (`ENG-1`) and mark it ready for review: the work item
      moves to the review state and gets a comment naming the PR.
    - Merge the PR: the work item moves to the done state and gets a second comment.
-   - In Grafana open **Alerting → Contact points**, find the `plane-hooks` contact point and press **Test** (see
+   - In Grafana open **Alerting → Contact points**, press **View** on the `plane-hooks` contact point (it is marked
+     **Provisioned**, so it has no **Edit**, and the list has no **Test**), and press **Test** on that page (see
      [Grafana](#grafana)): a work item opens in `incidents.project`. The hub keys an incident by the alert's
      fingerprint, so a second test of the same alert lands on that incident as a comment.
 
@@ -291,6 +292,9 @@ incident through GitHub while the tenant's Vercel input is on. `deployment.creat
 
 ### Grafana
 
+Grafana reads contact points from the `alerting/` directory of its provisioning directory
+(`/etc/grafana/provisioning/alerting/` in the official image), at startup. Put the file there:
+
 ```yaml
 apiVersion: 1
 contactPoints:
@@ -315,6 +319,10 @@ Two traps of Grafana's env substitution in provisioning files:
   mandatory `ph_` prefix keeps the token a string (`ph_$(openssl rand -hex 24)`).
 
 `disableResolveMessage: false` is required for "Resolved": with `true` Grafana never sends the resolution.
+
+Grafana reads the file as its own user (uid 472 in the official image), not as the file's owner. The file holds no
+secret (the token comes from the environment), so keep it `0644` and its directories `0755`: a file Grafana cannot
+read is not loaded, and the contact point does not appear in the UI.
 
 ### Dokploy
 
