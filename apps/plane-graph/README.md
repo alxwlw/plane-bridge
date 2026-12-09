@@ -34,11 +34,11 @@ has none, so plane-graph cannot run against it. Check a self-hosted instance wit
 
 | Plane                                               | Supported | Checked on                                       |
 | --------------------------------------------------- | --------- | ------------------------------------------------ |
-| Plane Cloud                                         | yes       | 2026-11-23, a workspace on a Business-plan trial |
+| Plane Cloud, Free plan included                     | yes       | 2026-12-09, a Free-plan workspace; 2026-11-23, a Business-plan trial |
 | Commercial Edition, self-hosted, Free plan included | yes       | v4.1.0                                           |
 | Community Edition                                   | no        | —                                                |
 
-Plane Cloud publishes no version number. The Cloud Free plan was not checked. The Cloud check ran the app's install and
+Plane Cloud publishes no version number. On 2026-12-09 the app was installed from this README alone on a Free-plan Cloud workspace with version 0.1.0, and its minimal scenario passed. A Free-plan Cloud workspace's page editor offered no **HTML artifact** command, so the graph goes into a Plane page only on a plan that has it (see [Putting the graph into Plane](#putting-the-graph-into-plane)). The Cloud check ran the app's install and
 its minimal scenario with the 0.1.0 release candidates, whose code 0.1.0 ships unchanged. The Commercial Edition version is
 the one the maintainer's own installations run every day.
 
