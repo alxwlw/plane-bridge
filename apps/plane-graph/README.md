@@ -283,7 +283,8 @@ restart the container.
 
 Open `https://plane-graph.example.com/t/<tenant>/plane-block.html?k=<read key>`: the browser saves
 `plane-graph.html`. Put it into a Plane page: in an editor with an HTML block paste its content there; on Plane
-Cloud the slash command **HTML artifact** takes the saved file as an upload (there is nothing to paste). The block loads
+Cloud the slash command **HTML artifact** takes the saved file as an upload (there is nothing to paste). A Plane Cloud workspace on the Free plan did not offer
+this command in the page editor's slash menu when checked; there, open the graph's own page (below) instead. The block loads
 `/assets/graph.js` and the graph data from this service, so the page must be able to reach it. The page of the
 graph itself is `https://plane-graph.example.com/t/<tenant>/graph?k=<read key>`; a work item shows as its key,
 for instance `ABC-1`, and opens in Plane.
