@@ -284,11 +284,14 @@ restart the container.
 
 Open `https://plane-graph.example.com/t/<tenant>/plane-block.html?k=<read key>`: the browser saves
 `plane-graph.html`. Put it into a Plane page: in an editor with an HTML block paste its content there; on Plane
-Cloud the slash command **HTML artifact** takes the saved file as an upload (there is nothing to paste). A Plane Cloud workspace on the Free plan did not offer
-this command in the page editor's slash menu when checked; there, open the graph's own page (below) instead. The block loads
-`/assets/graph.js` and the graph data from this service, so the page must be able to reach it. The page of the
-graph itself is `https://plane-graph.example.com/t/<tenant>/graph?k=<read key>`; a work item shows as its key,
-for instance `ABC-1`, and opens in Plane.
+Cloud the slash command **HTML artifact** takes the saved file as an upload (there is nothing to paste). A Plane Cloud
+workspace on the Free plan did not offer this command in the page editor's slash menu when checked; there, open the
+graph's own page (below) instead. On the Commercial Edition v4.1.0 the editor's HTML artifact feature is on in a
+workspace on the Business plan and off in one on the Free plan (read from the instance's feature flags; the editor was
+not opened), so a Free workspace there needs the graph's own page too. The block loads `/assets/graph.js` and the graph
+data from this service, so the page must be able to reach it. The page of the graph itself is
+`https://plane-graph.example.com/t/<tenant>/graph?k=<read key>`; a work item shows as its key, for instance `ABC-1`,
+and opens in Plane.
 
 Plane sandboxes the HTML block, and a task opened by a plain click there would show a blank tab. Inside the block
 a plain click on a task therefore shows a hint; Ctrl/⌘+click or the middle mouse button opens the task.
