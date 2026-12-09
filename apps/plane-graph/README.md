@@ -32,14 +32,17 @@ the self-hosted Commercial Edition, its Free plan included. The open-source Comm
 has none, so plane-graph cannot run against it. Check a self-hosted instance with
 `curl https://plane.example.com/api/instances/`: its `edition` must be `PLANE_COMMERCIAL`.
 
-| Plane                                               | Supported | Checked on                                       |
-| --------------------------------------------------- | --------- | ------------------------------------------------ |
-| Plane Cloud                                         | yes       | 2026-11-23, a workspace on a Business-plan trial |
-| Commercial Edition, self-hosted, Free plan included | yes       | v4.1.0                                           |
-| Community Edition                                   | no        | —                                                |
+| Plane                                               | Supported | Checked on                                                           |
+| --------------------------------------------------- | --------- | -------------------------------------------------------------------- |
+| Plane Cloud, Free plan included                     | yes       | 2026-12-09, a Free-plan workspace; 2026-11-23, a Business-plan trial |
+| Commercial Edition, self-hosted, Free plan included | yes       | v4.1.0                                                               |
+| Community Edition                                   | no        | —                                                                    |
 
-Plane Cloud publishes no version number. The Cloud Free plan was not checked. The Cloud check ran the app's install and
-its minimal scenario with the 0.1.0 release candidates, whose code 0.1.0 ships unchanged. The Commercial Edition version is
+Plane Cloud publishes no version number. On 2026-12-09 the app was installed from this README alone on a Free-plan Cloud
+workspace with version 0.1.0, and its minimal scenario passed. A Free-plan Cloud workspace's page editor offered no
+**HTML artifact** command, so the graph goes into a Plane page only on a plan that has it (see [Putting the graph into
+Plane](#putting-the-graph-into-plane)). The 2026-11-23 check, on the Business-plan trial, ran the app's install and its
+minimal scenario with the 0.1.0 release candidates, whose code 0.1.0 ships unchanged. The Commercial Edition version is
 the one the maintainer's own installations run every day.
 
 ## Install checklist
@@ -234,26 +237,27 @@ Register one app per Plane instance and install it in each workspace
 ([Plane docs: create an OAuth application](https://developers.plane.so/dev-tools/build-plane-app/create-oauth-application)).
 On Plane Cloud the form opens directly at `https://app.plane.so/<workspace-slug>/settings/integrations/create/`
 (`https://app.plane.so/example-ws/settings/integrations/create/` for the example workspace), titled "Build your own app".
-On the Commercial Edition click through the sidebar instead: in Plane open **Workspace settings** and click
-**Integrations** in the settings sidebar, then **Apps**, then the **Build your own** link. The form asks for these
-fields, in this order (`*` is required on Plane Cloud):
+On the Commercial Edition v4.1.0 it opens directly at `https://plane.example.com/<workspace-slug>/settings/integrations/create/`
+too, and the same way through the sidebar: in Plane open **Workspace settings** and click **Integrations** in the
+settings sidebar, then **Apps**, then the **Build your own** link. The form asks for these fields, in this order
+(`*` is required on Plane Cloud and on the Commercial Edition v4.1.0):
 
-| Field                              | Value                                                                                                                                                                                                                                 |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Upload Logo                        | optional                                                                                                                                                                                                                              |
-| App Name \*                        | anything, for example `plane-graph-acme`                                                                                                                                                                                              |
-| App slug \*                        | for example `plane-graph-acme`                                                                                                                                                                                                        |
-| App Maker \*                       | the person or organization creating the app, for example `acme`                                                                                                                                                                       |
-| Short Description \*               | for example `Draws the order of work items from their blocking relations`                                                                                                                                                             |
-| Long Description \*                | a rich-text paragraph, for example the first paragraph of this README                                                                                                                                                                 |
-| Website                            | optional                                                                                                                                                                                                                              |
-| Connection Type                    | choose **Workspace-Level Connection** (Plane Cloud's form starts on User-Level Connection): the app is installed once per workspace and acts as a bot, not as a person. On the Commercial Edition leave **User-Level Connection** off |
-| Enable App Mentions                | off                                                                                                                                                                                                                                   |
-| Setup URL                          | `https://plane-graph.example.com/plane/setup?tenant=<id>`                                                                                                                                                                             |
-| Webhook URL                        | `https://plane-graph.example.com/plane/webhook`                                                                                                                                                                                       |
-| Webhook Secret                     | the form issues none: a secret of your own (`openssl rand -hex 32`), kept for `PLANE_GRAPH_<ID>_WEBHOOK_SECRET`                                                                                                                       |
-| Redirect URIs (space separated) \* | `https://plane-graph.example.com/plane/oauth/callback`                                                                                                                                                                                |
-| Scopes (**Scopes & Permissions**)  | the grid below, Read column only                                                                                                                                                                                                      |
+| Field                              | Value                                                                                                                                                                                                            |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Upload Logo                        | optional                                                                                                                                                                                                         |
+| App Name \*                        | anything, for example `plane-graph-acme`                                                                                                                                                                         |
+| App slug \*                        | for example `plane-graph-acme`                                                                                                                                                                                   |
+| App Maker \*                       | the person or organization creating the app, for example `acme`                                                                                                                                                  |
+| Short Description \*               | for example `Draws the order of work items from their blocking relations`                                                                                                                                        |
+| Long Description \*                | a rich-text paragraph, for example the first paragraph of this README                                                                                                                                            |
+| Website                            | optional                                                                                                                                                                                                         |
+| Connection Type                    | choose **Workspace-Level Connection** (the form of Plane Cloud and of the Commercial Edition v4.1.0 starts on User-Level Connection): the app is installed once per workspace and acts as a bot, not as a person |
+| Enable App Mentions                | off                                                                                                                                                                                                              |
+| Setup URL                          | `https://plane-graph.example.com/plane/setup?tenant=<id>`                                                                                                                                                        |
+| Webhook URL                        | `https://plane-graph.example.com/plane/webhook`                                                                                                                                                                  |
+| Webhook Secret                     | the form issues none: a secret of your own (`openssl rand -hex 32`), kept for `PLANE_GRAPH_<ID>_WEBHOOK_SECRET`                                                                                                  |
+| Redirect URIs (space separated) \* | `https://plane-graph.example.com/plane/oauth/callback`                                                                                                                                                           |
+| Scopes (**Scopes & Permissions**)  | the grid below, Read column only                                                                                                                                                                                 |
 
 The collapsed sections (Categorisation, Supported Plans, Compliance & Support, Additional resources) are all
 optional: leave them as they are (Supported Plans: leave empty, which allows all plans).
@@ -283,10 +287,14 @@ restart the container.
 
 Open `https://plane-graph.example.com/t/<tenant>/plane-block.html?k=<read key>`: the browser saves
 `plane-graph.html`. Put it into a Plane page: in an editor with an HTML block paste its content there; on Plane
-Cloud the slash command **HTML artifact** takes the saved file as an upload (there is nothing to paste). The block loads
-`/assets/graph.js` and the graph data from this service, so the page must be able to reach it. The page of the
-graph itself is `https://plane-graph.example.com/t/<tenant>/graph?k=<read key>`; a work item shows as its key,
-for instance `ABC-1`, and opens in Plane.
+Cloud the slash command **HTML artifact** takes the saved file as an upload (there is nothing to paste). A Plane Cloud
+workspace on the Free plan did not offer this command in the page editor's slash menu when checked; there, open the
+graph's own page (below) instead. On the Commercial Edition v4.1.0 the editor's HTML artifact feature is on in a
+workspace on the Business plan and off in one on the Free plan (read from the instance's feature flags; the editor was
+not opened), so a Free workspace there needs the graph's own page too. The block loads `/assets/graph.js` and the graph
+data from this service, so the page must be able to reach it. The page of the graph itself is
+`https://plane-graph.example.com/t/<tenant>/graph?k=<read key>`; a work item shows as its key, for instance `ABC-1`,
+and opens in Plane.
 
 Plane sandboxes the HTML block, and a task opened by a plain click there would show a blank tab. Inside the block
 a plain click on a task therefore shows a hint; Ctrl/⌘+click or the middle mouse button opens the task.

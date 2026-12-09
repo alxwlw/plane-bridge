@@ -34,22 +34,23 @@ the self-hosted Commercial Edition, its Free plan included. The open-source Comm
 has none, so plane-miro cannot run against it. Check a self-hosted instance with
 `curl https://plane.example.com/api/instances/`: its `edition` must be `PLANE_COMMERCIAL`.
 
-| Plane                                               | Supported | Checked on                                       |
-| --------------------------------------------------- | --------- | ------------------------------------------------ |
-| Plane Cloud                                         | yes       | 2026-11-23, a workspace on a Business-plan trial |
-| Commercial Edition, self-hosted, Free plan included | yes       | v4.1.0                                           |
-| Community Edition                                   | no        | —                                                |
+| Plane                                               | Supported | Checked on                                                           |
+| --------------------------------------------------- | --------- | -------------------------------------------------------------------- |
+| Plane Cloud, Free plan included                     | yes       | 2026-12-09, a Free-plan workspace; 2026-11-23, a Business-plan trial |
+| Commercial Edition, self-hosted, Free plan included | yes       | v4.1.0                                                               |
+| Community Edition                                   | no        | —                                                                    |
 
-Plane Cloud publishes no version number. The Cloud Free plan was not checked. The Cloud check ran the app's install and
-its minimal scenario with the 0.1.0 release candidates, whose code 0.1.0 ships unchanged. The Commercial Edition version is
-the one the maintainer's own installations run every day.
+Plane Cloud publishes no version number. On 2026-12-09 the app was installed from this README alone on a Free-plan Cloud
+workspace with version 0.1.0, and its minimal scenario passed. The 2026-11-23 check, on the Business-plan trial, ran the
+app's install and its minimal scenario with the 0.1.0 release candidates, whose code 0.1.0 ships unchanged. The
+Commercial Edition version is the one the maintainer's own installations run every day.
 
 ## Install checklist
 
 Do the steps in this order. The service does not start without the Miro app's client id and secret, so the Miro app
 (and the developer team it lives in) comes first; the Plane installation id exists only after the consent, so the
-first `tenants.json` carries a placeholder for it (and for the workspace UUID, which step 7 reads from the log, and
-for the Miro team id, which step 6 reads from the log of the Miro app's install); and boards change only after one
+first `tenants.json` carries a placeholder for it (and for the workspace UUID, which step 7 reads from the log); the
+Miro team id is read from the address of the team's dashboard in Miro, so it is known from the start; and boards change only after one
 Miro account is connected (step 9). Below, `acme` is the tenant id, `example-ws` the Plane workspace slug.
 
 1. **Register the Plane App** ([Plane App](#plane-app) below) with the service's URLs and **Enable App Mentions** off.
@@ -61,8 +62,8 @@ Miro account is connected (step 9). Below, `acme` is the tenant id, `example-ws`
    Upload both icons (an outline SVG and a colour SVG; any pair will do): Miro wants them before the app shows in
    a board's apps panel. Copy the app's **Client ID** and **Client Secret**.
 3. **Write a first `tenants.json`** in `config/` (`mkdir config && $EDITOR config/tenants.json`). Replace every
-   value; `tenants.example.json` stays the full reference. `workspaceId`, `appInstallationId` and `miro.teamId` are
-   placeholders until steps 5 to 7:
+   value; `tenants.example.json` stays the full reference. `workspaceId` and `appInstallationId` are
+   placeholders until steps 7 and 5; `miro.teamId` is the real id from the start:
 
    ```json
    {
@@ -72,7 +73,7 @@ Miro account is connected (step 9). Below, `acme` is the tenant id, `example-ws`
    			"workspace": "example-ws",
    			"workspaceId": "00000000-0000-0000-0000-000000000000",
    			"plane": { "clientId": "<Client ID from step 1>", "appInstallationId": "placeholder" },
-   			"miro": { "teamId": "1" },
+   			"miro": { "teamId": "<team id from the Miro dashboard address>" },
    			"embed": true
    		}
    	]
@@ -82,9 +83,11 @@ Miro account is connected (step 9). Below, `acme` is the tenant id, `example-ws`
    Where each value comes from:
    - `workspace`: the slug in the Plane URL (`https://app.plane.so/<slug>/…`).
    - `plane.clientId`: step 1. `appInstallationId`: step 5, `workspaceId`: step 7 (the placeholders stay until then).
-   - `miro.teamId`: digits only. The Miro documentation names no page that shows a team's id, so start with the
-     placeholder `1`: step 6 logs the id of the team the app was installed in (`miro.installed`, its `team`
-     field).
+   - `miro.teamId`: digits only, the id of the Miro team the app is installed in (the team of step 2). Open that
+     team's dashboard in Miro (`https://miro.com/app/dashboard/` redirects to it): its address is
+     `https://miro.com/app/dashboard/org/<org id>/team/<team id>/`, and the team id is the digits after `/team/`.
+     Do not leave a placeholder here: Miro answers the connect link of step 9 with an error for a team that does
+     not exist.
    - The Miro app's client id and secret go to the environment, not to this file: step 2.
 
 4. **Start the service** with the Plane Cloud API address, the public URL and the secrets of steps 1 and 2. The
@@ -144,8 +147,8 @@ Miro account is connected (step 9). Below, `acme` is the tenant id, `example-ws`
    approved by Plane"; every private app shows it, so approve it. You land on a plain-text page that prints
    `app_installation_id=<uuid>`.
 6. **Install the Miro app** in the team with the install link of the app settings: Miro asks you to **Select an
-   organization** (and the team), then to install. The install carries no tenant, so the service only logs it:
-   `docker logs plane-miro` shows a line with `"event":"miro.installed"` and `"team":"<id>"`, the Miro team id.
+   organization** (and the team), then to install. Miro then shows that the app has been installed. The install goes to
+   Miro's own confirmation page and does not reach the service, so nothing shows in its log.
 7. **Find the workspace UUID.** Plane Cloud shows the workspace UUID nowhere in its pages, but the service logs it:
    make any change in Plane (create a work item). On a new Plane Cloud workspace a product tour pops up over the
    work-item dialog the first time: close it. The service does not know the workspace yet, so
@@ -153,8 +156,8 @@ Miro account is connected (step 9). Below, `acme` is the tenant id, `example-ws`
    `"workspaceId":"<uuid>"`. (Plane's API gives it too: `GET https://api.plane.so/auth/o/app-installation/?id=<installation id>`
    with the bot token answers `"workspace": "<uuid>"`; see
    [Plane's token flow](https://developers.plane.so/dev-tools/build-plane-app/choose-token-flow).)
-8. **Put the ids in and restart once.** Put the team id of step 6 in `miro.teamId`, the UUID of step 7 in
-   `workspaceId` and the id printed in step 5 in `plane.appInstallationId`, then **restart** the container
+8. **Put the ids in and restart once.** Put the UUID of step 7 in `workspaceId` and the id printed in
+   step 5 in `plane.appInstallationId`, then **restart** the container
    (`docker rm -f plane-miro` and the command of step 4). The `listening` line appears again and `/healthz`
    answers `ok`.
 9. **Connect the service account** ([Connecting the service account](#connecting-the-service-account)): one Miro
@@ -235,26 +238,27 @@ Register one app per Plane instance and install it in each workspace
 ([Plane docs: create an OAuth application](https://developers.plane.so/dev-tools/build-plane-app/create-oauth-application)).
 On Plane Cloud the form opens directly at `https://app.plane.so/<workspace-slug>/settings/integrations/create/`
 (`https://app.plane.so/example-ws/settings/integrations/create/` for the example workspace), titled "Build your own app".
-On the Commercial Edition click through the sidebar instead: in Plane open **Workspace settings** and click
-**Integrations** in the settings sidebar, then **Apps**, then the **Build your own** link. The form asks for these
-fields, in this order (`*` is required on Plane Cloud):
+On the Commercial Edition v4.1.0 it opens directly at `https://plane.example.com/<workspace-slug>/settings/integrations/create/`
+too, and the same way through the sidebar: in Plane open **Workspace settings** and click **Integrations** in the
+settings sidebar, then **Apps**, then the **Build your own** link. The form asks for these fields, in this order
+(`*` is required on Plane Cloud and on the Commercial Edition v4.1.0):
 
-| Field                              | Value                                                                                                                                                                                                                                 |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Upload Logo                        | optional                                                                                                                                                                                                                              |
-| App Name \*                        | anything, for example `plane-miro-acme`                                                                                                                                                                                               |
-| App slug \*                        | for example `plane-miro-acme`                                                                                                                                                                                                         |
-| App Maker \*                       | the person or organization creating the app, for example `acme`                                                                                                                                                                       |
-| Short Description \*               | for example `Turns Miro stickers into Plane work items`                                                                                                                                                                               |
-| Long Description \*                | a rich-text paragraph, for example the first paragraph of this README                                                                                                                                                                 |
-| Website                            | optional                                                                                                                                                                                                                              |
-| Connection Type                    | choose **Workspace-Level Connection** (Plane Cloud's form starts on User-Level Connection): the app is installed once per workspace and acts as a bot, not as a person. On the Commercial Edition leave **User-Level Connection** off |
-| Enable App Mentions                | off                                                                                                                                                                                                                                   |
-| Setup URL                          | `https://plane-miro.example.com/plane/setup?tenant=<id>`                                                                                                                                                                              |
-| Webhook URL                        | `https://plane-miro.example.com/plane/webhook`                                                                                                                                                                                        |
-| Webhook Secret                     | the form issues none: a secret of your own (`openssl rand -hex 32`), kept for `PLANE_MIRO_<ID>_WEBHOOK_SECRET`                                                                                                                        |
-| Redirect URIs (space separated) \* | `https://plane-miro.example.com/plane/oauth/callback`                                                                                                                                                                                 |
-| Scopes (**Scopes & Permissions**)  | the grid below                                                                                                                                                                                                                        |
+| Field                              | Value                                                                                                                                                                                                            |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Upload Logo                        | optional                                                                                                                                                                                                         |
+| App Name \*                        | anything, for example `plane-miro-acme`                                                                                                                                                                          |
+| App slug \*                        | for example `plane-miro-acme`                                                                                                                                                                                    |
+| App Maker \*                       | the person or organization creating the app, for example `acme`                                                                                                                                                  |
+| Short Description \*               | for example `Turns Miro stickers into Plane work items`                                                                                                                                                          |
+| Long Description \*                | a rich-text paragraph, for example the first paragraph of this README                                                                                                                                            |
+| Website                            | optional                                                                                                                                                                                                         |
+| Connection Type                    | choose **Workspace-Level Connection** (the form of Plane Cloud and of the Commercial Edition v4.1.0 starts on User-Level Connection): the app is installed once per workspace and acts as a bot, not as a person |
+| Enable App Mentions                | off                                                                                                                                                                                                              |
+| Setup URL                          | `https://plane-miro.example.com/plane/setup?tenant=<id>`                                                                                                                                                         |
+| Webhook URL                        | `https://plane-miro.example.com/plane/webhook`                                                                                                                                                                   |
+| Webhook Secret                     | the form issues none: a secret of your own (`openssl rand -hex 32`), kept for `PLANE_MIRO_<ID>_WEBHOOK_SECRET`                                                                                                   |
+| Redirect URIs (space separated) \* | `https://plane-miro.example.com/plane/oauth/callback`                                                                                                                                                            |
+| Scopes (**Scopes & Permissions**)  | the grid below                                                                                                                                                                                                   |
 
 The collapsed sections (Categorisation, Supported Plans, Compliance & Support, Additional resources) are all
 optional: leave them as they are (Supported Plans: leave empty, which allows all plans).

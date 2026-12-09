@@ -49,15 +49,16 @@ the self-hosted Commercial Edition, its Free plan included. The open-source Comm
 has none, so plane-discord cannot run against it. Check a self-hosted instance with
 `curl https://plane.example.com/api/instances/`: its `edition` must be `PLANE_COMMERCIAL`.
 
-| Plane                                               | Supported | Checked on                                       |
-| --------------------------------------------------- | --------- | ------------------------------------------------ |
-| Plane Cloud                                         | yes       | 2026-11-23, a workspace on a Business-plan trial |
-| Commercial Edition, self-hosted, Free plan included | yes       | v4.1.0                                           |
-| Community Edition                                   | no        | —                                                |
+| Plane                                               | Supported | Checked on                                                           |
+| --------------------------------------------------- | --------- | -------------------------------------------------------------------- |
+| Plane Cloud, Free plan included                     | yes       | 2026-12-09, a Free-plan workspace; 2026-11-23, a Business-plan trial |
+| Commercial Edition, self-hosted, Free plan included | yes       | v4.1.0                                                               |
+| Community Edition                                   | no        | —                                                                    |
 
-Plane Cloud publishes no version number. The Cloud Free plan was not checked. The Cloud check ran the app's install and
-its minimal scenario with the 0.1.0 release candidates, whose code 0.1.0 ships unchanged. The Commercial Edition version is
-the one the maintainer's own installations run every day.
+Plane Cloud publishes no version number. On 2026-12-09 the app was installed from this README alone on a Free-plan Cloud
+workspace with version 0.1.0, and its minimal scenario passed. The 2026-11-23 check, on the Business-plan trial, ran the
+app's install and its minimal scenario with the 0.1.0 release candidates, whose code 0.1.0 ships unchanged. The
+Commercial Edition version is the one the maintainer's own installations run every day.
 
 ## Install checklist
 
@@ -74,8 +75,8 @@ that field waits until the service is up; and the Plane installation id exists o
    "App created" dialog.
 2. **Create the Discord application** ([Discord app](#discord-app) below) in the Discord Developer Portal, with a
    name without `discord` or `clyde`. On **General Information** copy the Application ID and the Public Key. On
-   **Bot** press **Reset Token** and copy the bot token (Discord may ask for 2FA); turn on the `MESSAGE_CONTENT`
-   intent. Leave the Interactions Endpoint URL empty for now: Discord checks it against the running service
+   **Bot** press **Reset Token** and copy the bot token (Discord may ask for 2FA); turn on **Message Content Intent**
+   (`MESSAGE_CONTENT`). Leave the Interactions Endpoint URL empty for now: Discord checks it against the running service
    (step 6).
 3. **Invite the bot** to your server with the invite URL of [Discord app](#discord-app) below. In it `<APP_ID>` is
    the Application ID of step 2 and `<GUILD>` is the id of your server: in Discord turn on **User Settings →
@@ -195,7 +196,7 @@ that field waits until the service is up; and the Plane installation id exists o
     shows the card.
     - Create a work item in the mapped project (close the product tour, as in step 9): a post appears in the mapped
       channel, and the log shows `plane.accepted`.
-    - On a Discord message open **Apps → Create Plane work item**, fill the form: the work item exists in Plane and
+    - On a Discord message open **Apps** → `<your app's name>` → **Create Plane work item**, fill the form: the work item exists in Plane and
       the bot replies with its link.
     - Type `/plane <KEY>` with the key of that work item (for example `ENG-1`): the bot answers with the card.
 
@@ -257,26 +258,27 @@ Register one app per Plane instance and install it in each workspace
 ([Plane docs: create an OAuth application](https://developers.plane.so/dev-tools/build-plane-app/create-oauth-application)).
 On Plane Cloud the form opens directly at `https://app.plane.so/<workspace-slug>/settings/integrations/create/`
 (`https://app.plane.so/example-ws/settings/integrations/create/` for the example workspace), titled "Build your own app".
-On the Commercial Edition click through the sidebar instead: in Plane open **Workspace settings** and click
-**Integrations** in the settings sidebar, then **Apps**, then the **Build your own** link. The form asks for these
-fields, in this order (`*` is required on Plane Cloud):
+On the Commercial Edition v4.1.0 it opens directly at `https://plane.example.com/<workspace-slug>/settings/integrations/create/`
+too, and the same way through the sidebar: in Plane open **Workspace settings** and click **Integrations** in the
+settings sidebar, then **Apps**, then the **Build your own** link. The form asks for these fields, in this order
+(`*` is required on Plane Cloud and on the Commercial Edition v4.1.0):
 
-| Field                              | Value                                                                                                                                                                                                                                 |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Upload Logo                        | optional                                                                                                                                                                                                                              |
-| App Name \*                        | anything, for example `plane-discord-acme`                                                                                                                                                                                            |
-| App slug \*                        | for example `plane-discord-acme`                                                                                                                                                                                                      |
-| App Maker \*                       | the person or organization creating the app, for example `acme`                                                                                                                                                                       |
-| Short Description \*               | for example `Bridges Plane work items and Discord channels`                                                                                                                                                                           |
-| Long Description \*                | a rich-text paragraph, for example the first paragraph of this README                                                                                                                                                                 |
-| Website                            | optional                                                                                                                                                                                                                              |
-| Connection Type                    | choose **Workspace-Level Connection** (Plane Cloud's form starts on User-Level Connection): the app is installed once per workspace and acts as a bot, not as a person. On the Commercial Edition leave **User-Level Connection** off |
-| Enable App Mentions                | on                                                                                                                                                                                                                                    |
-| Setup URL                          | `https://plane-discord.example.com/plane/setup?tenant=<id>`                                                                                                                                                                           |
-| Webhook URL                        | `https://plane-discord.example.com/plane/webhook`                                                                                                                                                                                     |
-| Webhook Secret                     | the form issues none: a secret of your own (`openssl rand -hex 32`), kept for `PLANE_DISCORD_<ID>_WEBHOOK_SECRET`                                                                                                                     |
-| Redirect URIs (space separated) \* | `https://plane-discord.example.com/plane/oauth/callback`                                                                                                                                                                              |
-| Scopes (**Scopes & Permissions**)  | the grid below                                                                                                                                                                                                                        |
+| Field                              | Value                                                                                                                                                                                                            |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Upload Logo                        | optional                                                                                                                                                                                                         |
+| App Name \*                        | anything, for example `plane-discord-acme`                                                                                                                                                                       |
+| App slug \*                        | for example `plane-discord-acme`                                                                                                                                                                                 |
+| App Maker \*                       | the person or organization creating the app, for example `acme`                                                                                                                                                  |
+| Short Description \*               | for example `Bridges Plane work items and Discord channels`                                                                                                                                                      |
+| Long Description \*                | a rich-text paragraph, for example the first paragraph of this README                                                                                                                                            |
+| Website                            | optional                                                                                                                                                                                                         |
+| Connection Type                    | choose **Workspace-Level Connection** (the form of Plane Cloud and of the Commercial Edition v4.1.0 starts on User-Level Connection): the app is installed once per workspace and acts as a bot, not as a person |
+| Enable App Mentions                | on                                                                                                                                                                                                               |
+| Setup URL                          | `https://plane-discord.example.com/plane/setup?tenant=<id>`                                                                                                                                                      |
+| Webhook URL                        | `https://plane-discord.example.com/plane/webhook`                                                                                                                                                                |
+| Webhook Secret                     | the form issues none: a secret of your own (`openssl rand -hex 32`), kept for `PLANE_DISCORD_<ID>_WEBHOOK_SECRET`                                                                                                |
+| Redirect URIs (space separated) \* | `https://plane-discord.example.com/plane/oauth/callback`                                                                                                                                                         |
+| Scopes (**Scopes & Permissions**)  | the grid below                                                                                                                                                                                                   |
 
 The collapsed sections (Categorisation, Supported Plans, Compliance & Support, Additional resources) are all
 optional: leave them as they are (Supported Plans: leave empty, which allows all plans).

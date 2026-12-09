@@ -58,12 +58,14 @@ plane-bridge is a community project. It is not affiliated with, endorsed by or s
 
 | Plane                                               | Supported                |
 | --------------------------------------------------- | ------------------------ |
-| Plane Cloud                                         | yes                      |
+| Plane Cloud, Free plan included                     | yes                      |
 | Commercial Edition, self-hosted, Free plan included | yes                      |
 | Community Edition                                   | no: it has no Plane Apps |
 
-The Plane Cloud Free plan is not checked yet. Versions and dates are in the Compatibility section of each app, for
-example [plane-hooks](apps/plane-hooks/README.md#compatibility).
+The Plane Cloud Free plan was checked on 2026-12-09: plane-hooks, plane-discord, plane-miro and plane-graph were each
+installed from their README alone and passed their minimal scenario. plane-mcp has not been checked on Plane Cloud yet.
+Versions and dates are in the Compatibility section of each app, for example
+[plane-hooks](apps/plane-hooks/README.md#compatibility).
 
 ## Install
 

@@ -40,15 +40,16 @@ the self-hosted Commercial Edition, its Free plan included. The open-source Comm
 has none, so plane-hooks cannot run against it. Check a self-hosted instance with
 `curl https://plane.example.com/api/instances/`: its `edition` must be `PLANE_COMMERCIAL`.
 
-| Plane                                               | Supported | Checked on                                       |
-| --------------------------------------------------- | --------- | ------------------------------------------------ |
-| Plane Cloud                                         | yes       | 2026-11-23, a workspace on a Business-plan trial |
-| Commercial Edition, self-hosted, Free plan included | yes       | v4.1.0                                           |
-| Community Edition                                   | no        | —                                                |
+| Plane                                               | Supported | Checked on                                                           |
+| --------------------------------------------------- | --------- | -------------------------------------------------------------------- |
+| Plane Cloud, Free plan included                     | yes       | 2026-12-09, a Free-plan workspace; 2026-11-23, a Business-plan trial |
+| Commercial Edition, self-hosted, Free plan included | yes       | v4.1.0                                                               |
+| Community Edition                                   | no        | —                                                                    |
 
-Plane Cloud publishes no version number. The Cloud Free plan was not checked. The Cloud check ran the app's install and
-its minimal scenario with the 0.1.0 release candidates, whose code 0.1.0 ships unchanged. The Commercial Edition version is
-the one the maintainer's own installations run every day.
+Plane Cloud publishes no version number. On 2026-12-09 the app was installed from this README alone on a Free-plan Cloud
+workspace with version 0.1.0, and its minimal scenario passed. The 2026-11-23 check, on the Business-plan trial, ran the
+app's install and its minimal scenario with the 0.1.0 release candidates, whose code 0.1.0 ships unchanged. The
+Commercial Edition version is the one the maintainer's own installations run every day.
 
 ## Install checklist
 
@@ -113,7 +114,8 @@ and it does not check its shape). Below, `acme` is the tenant id, `example-ws` t
    - Open a draft PR on `acme/api` whose title has the key (`ENG-1`) and mark it ready for review: the work item
      moves to the review state and gets a comment naming the PR.
    - Merge the PR: the work item moves to the done state and gets a second comment.
-   - In Grafana open **Alerting → Contact points**, find the `plane-hooks` contact point and press **Test** (see
+   - In Grafana open **Alerting → Contact points**, press **View** on the `plane-hooks` contact point (it is marked
+     **Provisioned**, so it has no **Edit**, and the list has no **Test**), and press **Test** on that page (see
      [Grafana](#grafana)): a work item opens in `incidents.project`. The hub keys an incident by the alert's
      fingerprint, so a second test of the same alert lands on that incident as a comment.
 
@@ -203,28 +205,31 @@ Register one app per Plane instance and install it in each workspace
 ([Plane docs: create an OAuth application](https://developers.plane.so/dev-tools/build-plane-app/create-oauth-application)).
 On Plane Cloud the form opens directly at `https://app.plane.so/<workspace-slug>/settings/integrations/create/`
 (`https://app.plane.so/example-ws/settings/integrations/create/` for the example workspace), titled "Build your own app".
-On the Commercial Edition click through the sidebar instead: in Plane open **Workspace settings** and click
-**Integrations** in the settings sidebar, then **Apps**, then the **Build your own** link; the direct URL
-`https://plane.example.com/example-ws/settings/integrations/` answered 404 when typed into the address bar on Plane 2.6.5.
+On the Commercial Edition v4.1.0 it opens directly at `https://plane.example.com/<workspace-slug>/settings/integrations/create/`
+too, and the same way through the sidebar: in Plane open **Workspace settings** and click **Integrations** in the
+settings sidebar, then **Apps**, then the **Build your own** link. On Plane 2.6.5 the direct URL
+`https://plane.example.com/example-ws/settings/integrations/` answered 404 when typed into the address bar; the sidebar
+worked.
 The page exists in Plane Cloud and the Commercial Edition only (see [Compatibility](#compatibility)); a workspace
-admin sees it (per Plane docs). The form asks for these fields, in this order (`*` is required on Plane Cloud):
+admin sees it (per Plane docs). The form asks for these fields, in this order (`*` is required on Plane Cloud and on
+the Commercial Edition v4.1.0):
 
-| Field                              | Value                                                                                                                                                                                                                                 |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Upload Logo                        | optional                                                                                                                                                                                                                              |
-| App Name \*                        | anything, for example `plane-hooks-acme`                                                                                                                                                                                              |
-| App slug \*                        | for example `plane-hooks-acme`                                                                                                                                                                                                        |
-| App Maker \*                       | the person or organization creating the app, for example `acme`                                                                                                                                                                       |
-| Short Description \*               | for example `Moves work items by pull requests and deploys`                                                                                                                                                                           |
-| Long Description \*                | a rich-text paragraph, for example the first paragraph of this README                                                                                                                                                                 |
-| Website                            | optional                                                                                                                                                                                                                              |
-| Connection Type                    | choose **Workspace-Level Connection** (Plane Cloud's form starts on User-Level Connection): the app is installed once per workspace and acts as a bot, not as a person. On the Commercial Edition leave **User-Level Connection** off |
-| Enable App Mentions                | off                                                                                                                                                                                                                                   |
-| Setup URL                          | `https://hooks.example.com/plane/setup?tenant=<id>`                                                                                                                                                                                   |
-| Webhook URL                        | `https://hooks.example.com/plane/webhook`                                                                                                                                                                                             |
-| Webhook Secret                     | optional, the form issues none; the hub reads no Plane webhook, so any value does (`openssl rand -hex 32`)                                                                                                                            |
-| Redirect URIs (space separated) \* | `https://hooks.example.com/plane/oauth/callback`                                                                                                                                                                                      |
-| Scopes (**Scopes & Permissions**)  | the grid below                                                                                                                                                                                                                        |
+| Field                              | Value                                                                                                                                                                                                            |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Upload Logo                        | optional                                                                                                                                                                                                         |
+| App Name \*                        | anything, for example `plane-hooks-acme`                                                                                                                                                                         |
+| App slug \*                        | for example `plane-hooks-acme`                                                                                                                                                                                   |
+| App Maker \*                       | the person or organization creating the app, for example `acme`                                                                                                                                                  |
+| Short Description \*               | for example `Moves work items by pull requests and deploys`                                                                                                                                                      |
+| Long Description \*                | a rich-text paragraph, for example the first paragraph of this README                                                                                                                                            |
+| Website                            | optional                                                                                                                                                                                                         |
+| Connection Type                    | choose **Workspace-Level Connection** (the form of Plane Cloud and of the Commercial Edition v4.1.0 starts on User-Level Connection): the app is installed once per workspace and acts as a bot, not as a person |
+| Enable App Mentions                | off                                                                                                                                                                                                              |
+| Setup URL                          | `https://hooks.example.com/plane/setup?tenant=<id>`                                                                                                                                                              |
+| Webhook URL                        | `https://hooks.example.com/plane/webhook`                                                                                                                                                                        |
+| Webhook Secret                     | optional, the form issues none; the hub reads no Plane webhook, so any value does (`openssl rand -hex 32`)                                                                                                       |
+| Redirect URIs (space separated) \* | `https://hooks.example.com/plane/oauth/callback`                                                                                                                                                                 |
+| Scopes (**Scopes & Permissions**)  | the grid below                                                                                                                                                                                                   |
 
 The collapsed sections (Categorisation, Supported Plans, Compliance & Support, Additional resources) are all
 optional: leave them as they are (Supported Plans: leave empty, which allows all plans).
@@ -291,6 +296,9 @@ incident through GitHub while the tenant's Vercel input is on. `deployment.creat
 
 ### Grafana
 
+Grafana reads contact points from the `alerting/` directory of its provisioning directory
+(`/etc/grafana/provisioning/alerting/` in the official image), at startup. Put the file there:
+
 ```yaml
 apiVersion: 1
 contactPoints:
@@ -315,6 +323,10 @@ Two traps of Grafana's env substitution in provisioning files:
   mandatory `ph_` prefix keeps the token a string (`ph_$(openssl rand -hex 24)`).
 
 `disableResolveMessage: false` is required for "Resolved": with `true` Grafana never sends the resolution.
+
+Grafana reads the file as its own user (uid 472 in the official image), not as the file's owner. The file holds no
+secret (the token comes from the environment), so keep it `0644` and its directories `0755`: a file Grafana cannot
+read is not loaded, and the contact point does not appear in the UI.
 
 ### Dokploy
 
