@@ -9,7 +9,7 @@
 	"dependencies": {
 		"@alxwlw/plane-app": "workspace:*",
 		"@alxwlw/plane-kit": "workspace:*",
-		"@modelcontextprotocol/server": "2.4.0",
+		"@modelcontextprotocol/server": "2.5.0",
 		"zod": "4.6.7"
 	},
 	"devDependencies": {
