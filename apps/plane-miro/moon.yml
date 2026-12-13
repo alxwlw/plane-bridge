@@ -30,4 +30,4 @@ tasks:
     inputs:
       - '/packages/plane-app/src/**/*'
       - '/packages/plane-kit/src/**/*'
-    script: 'bun run --bun $workspaceRoot/node_modules/typescript/bin/tsc --noEmit && bun run --bun $workspaceRoot/node_modules/typescript/bin/tsc --noEmit -p web'
+    script: 'bun run --bun "$MOON_WORKSPACE_ROOT/node_modules/typescript/bin/tsc" --noEmit && bun run --bun "$MOON_WORKSPACE_ROOT/node_modules/typescript/bin/tsc" --noEmit -p web'
