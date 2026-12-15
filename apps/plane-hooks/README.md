@@ -360,7 +360,7 @@ the real one before you run `/plane/setup`; `appInstallationId` may stay `"place
 ```
 
 Optional keys: `github` (without it no GitHub App is served), `delivery` (no status rules, no deploys),
-`incidents` (no incidents; required when the Grafana token is set), `dokploy`, `silenceHours` and `locale`. The [full example with every key](https://github.com/alxwlw/plane-bridge/blob/main/apps/plane-hooks/tenants.example.json)
+`incidents` (no incidents; required when the Grafana token is set), `dokploy`, `checks`, `silenceHours` and `locale`. The [full example with every key](https://github.com/alxwlw/plane-bridge/blob/main/apps/plane-hooks/tenants.example.json)
 is in the repository. The file is read only at start: every change needs a restart.
 
 `locale` is `en` (the default) or `ru`. Every text the hub writes (Plane comments, incidents and the setup pages) is in the tenant's language; logs, startup errors and the operator scripts are English, except the titles in the `annotation: "incident"` log lines, which follow the tenant's language. A request whose tenant is unknown is answered in English. A change takes effect after a restart.
@@ -394,6 +394,17 @@ This one is a fuller tenant:
 			"dokploy": {
 				"apps": [
 					{ "name": "api", "repo": "acme/api", "branch": "main", "environment": "production" }
+				]
+			},
+			"checks": {
+				"runs": [
+					{
+						"app": "cloudflare-workers-and-pages",
+						"name": "Workers Builds: api",
+						"repo": "acme/api",
+						"branch": "main",
+						"environment": "production"
+					}
 				]
 			},
 			"silenceHours": { "vercel": 72, "github": 24 }
@@ -432,6 +443,9 @@ This one is a fuller tenant:
 
 - **`dokploy.apps`** — the Dokploy application name (`applicationName` of the notification), the repository,
   the branch Dokploy builds and the environment name of the GitHub Deployment.
+- **`checks.runs`** — a check run that stands for a deploy (Cloudflare Workers Builds): the GitHub App slug and the
+  check name, the repository, the branch whose runs are production deploys, and the environment name of the GitHub
+  Deployment the hub writes.
 - **`silenceHours`** — per input (`grafana`, `vercel`, `dokploy`, and `github` for the deliveries of all the
   tenant's Apps), how long it may stay silent (1..720 h). `github` catches an App webhook switched off in GitHub,
   which neither fails a delivery nor breaks `GET /app`.

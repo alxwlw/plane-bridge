@@ -117,6 +117,7 @@ describe('loadServiceConfig', () => {
 				file.tenants[0].github = [];
 				delete file.tenants[0].delivery;
 				delete file.tenants[0].dokploy;
+				delete file.tenants[0].checks;
 				delete file.tenants[0].silenceHours;
 			},
 			without(
@@ -132,6 +133,7 @@ describe('loadServiceConfig', () => {
 				github: [],
 				delivery: null,
 				dokploy: [],
+				checks: [],
 				silenceHours: {},
 				inputs: { grafana: TOKEN, vercel: null, dokploy: null },
 			}),
@@ -322,6 +324,41 @@ describe('loadServiceConfig', () => {
 			'dokploy: повтор имени',
 			(f) => f.tenants[0].dokploy.apps.push({ ...f.tenants[0].dokploy.apps[0] }),
 			'dokploy.apps[1].name is a duplicate',
+		],
+		[
+			'checks.runs[0].repo — не owner/name',
+			(f) => (f.tenants[0].checks.runs[0].repo = 'acme/*'),
+			'checks.runs[0].repo must be',
+		],
+		[
+			'checks.runs без name — ошибка с путём',
+			(f) => delete f.tenants[0].checks.runs[0].name,
+			'tenants[0].checks.runs[0].name must be a non-empty string',
+		],
+		[
+			'checks.runs: пустой branch — ошибка с путём',
+			(f) => (f.tenants[0].checks.runs[0].branch = ' '),
+			'tenants[0].checks.runs[0].branch must be',
+		],
+		['checks: лишний ключ', (f) => (f.tenants[0].checks.x = 1), 'checks.x is not a known'],
+		[
+			'checks.runs[0]: лишний ключ',
+			(f) => (f.tenants[0].checks.runs[0].x = 1),
+			'checks.runs[0].x is not',
+		],
+		[
+			'checks.runs — не массив',
+			(f) => (f.tenants[0].checks.runs = 1),
+			'checks.runs must be an array',
+		],
+		[
+			'checks.runs: повтор правила (repo без учёта регистра)',
+			(f) =>
+				f.tenants[0].checks.runs.push({
+					...f.tenants[0].checks.runs[0],
+					repo: 'ACME/api',
+				}),
+			'checks.runs[1] is a duplicate',
 		],
 		[
 			'silenceHours — дробь',
