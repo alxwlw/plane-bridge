@@ -129,10 +129,14 @@ describe('recordCheckDeploy', () => {
 		expect(gh.calls).toEqual(['repoVisibility acme/api']);
 	});
 
-	test('App не покрывает репозиторий — no_app', async () => {
-		const gh = new FakeGitHub();
-		const deps = { tenant: tenantOf(), github: async () => null };
-		expect(await recordCheckDeploy(deps, runOf())).toEqual({ action: 'no_app' });
+	test('App не покрывает репозиторий — no_app, запрошен репозиторий правила', async () => {
+		const { gh, deps, requested } = world();
+		const result = await recordCheckDeploy(
+			{ ...deps, github: async (repo) => (requested.push(repo), null) },
+			runOf(),
+		);
+		expect(result).toEqual({ action: 'no_app' });
+		expect(requested).toEqual(['acme/api']);
 		expect(gh.calls).toEqual([]);
 	});
 

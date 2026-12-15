@@ -10,7 +10,9 @@ import { messages } from '../src/i18n.ts';
 import { PlaneApiError } from '../src/plane.ts';
 import { Store } from '../src/store.ts';
 import { FakePlane } from './fake-plane.ts';
+import { INSTALLATION_ID } from './github-deliveries.ts';
 import {
+	APP_ID,
 	checkRunPayload,
 	githubRequest,
 	pullPayload,
@@ -720,6 +722,45 @@ describe('GitHub: check run деплоя', () => {
 				deploymentId: undefined,
 			},
 		]);
+	});
+
+	test('правило убрано из конфига, пока доставка ждала в inbox после рестарта — unmapped без warn и без вызовов GitHub', async () => {
+		const path = dbFile();
+		const old = new Store(path);
+		const run = {
+			id: 7001,
+			repo: 'acme/api',
+			name: 'Workers Builds: api',
+			app: 'cloudflare-workers-and-pages',
+			sha: SHA,
+			branch: 'main',
+			conclusion: 'success',
+			detailsUrl: DETAILS,
+		};
+		const event = {
+			kind: 'check_run',
+			appId: APP_ID,
+			deliveryId: 'd-check',
+			installationId: INSTALLATION_ID,
+			run,
+		};
+		old.inboxAdd('acme', 'github', 'd-check', JSON.stringify(event), '2026-10-28T10:00:00Z');
+		old.close();
+		const w = world({ store: new Store(path), tenants: [tenantOf({ checks: [] })] });
+		await w.idle();
+		expect(w.lines('checks.recorded')).toEqual([
+			{
+				event: 'checks.recorded',
+				tenant: 'acme',
+				repo: 'acme/api',
+				name: 'Workers Builds: api',
+				sha: SHA,
+				action: 'unmapped',
+				deploymentId: undefined,
+			},
+		]);
+		expect(w.gh.calls).toEqual([]);
+		w.store.close();
 	});
 
 	test('та же доставка второй раз — 200 duplicate, Deployment один', async () => {
