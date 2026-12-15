@@ -12,7 +12,7 @@ import { Store } from '../src/store.ts';
 import { serviceConfigOf, tenantOf } from './config-fixture.ts';
 import { FakeGitHub } from './fake-github.ts';
 import { FakePlane } from './fake-plane.ts';
-import { deploymentBody, deploymentStatusBody, pullBody } from './github-bodies.ts';
+import { checkRunBody, deploymentBody, deploymentStatusBody, pullBody } from './github-bodies.ts';
 import { deliveryOf, INSTALLATION_ID } from './github-deliveries.ts';
 
 export { serviceConfigOf, tenantOf } from './config-fixture.ts';
@@ -150,6 +150,11 @@ export function statusPayload(
 		installation,
 		sender,
 	};
+}
+
+/** A `check_run` payload of acme/api. */
+export function checkRunPayload(action: string, run: Record<string, unknown> = {}) {
+	return { action, check_run: checkRunBody(run), repository, installation, sender };
 }
 
 /** A string or bytes as they are (raw bodies, fixtures); anything else as JSON. */

@@ -10,7 +10,10 @@ import { messages } from '../src/i18n.ts';
 import { PlaneApiError } from '../src/plane.ts';
 import { Store } from '../src/store.ts';
 import { FakePlane } from './fake-plane.ts';
+import { INSTALLATION_ID } from './github-deliveries.ts';
 import {
+	APP_ID,
+	checkRunPayload,
 	githubRequest,
 	pullPayload,
 	statusPayload,
@@ -671,5 +674,144 @@ describe('GitHub setup page', () => {
 		expect(enBody).not.toMatch(CYRILLIC);
 		const ru = await w.handler(new Request('https://hooks.example.com/github/setup?tenant=beta'));
 		expect(await ru.text()).toBe(messages('ru').setupParamsMissing);
+	});
+});
+
+describe('GitHub: check run деплоя', () => {
+	const SHA = 'f'.repeat(40);
+	const DETAILS = 'https://dash.cloudflare.com/workers-builds/7001';
+
+	test('успешный check run правила — 202, Deployment со статусом success и строка checks.recorded', async () => {
+		const w = world();
+		w.gh.visibility('acme/api', 'private');
+		const res = await w.send(githubRequest('check_run', checkRunPayload('completed')));
+		expect([res.status, await res.text()]).toEqual([202, 'accepted']);
+		expect(w.lines('delivery.accepted').map((l) => l.kind)).toEqual(['check_run']);
+		expect(w.gh.calls).toEqual([
+			'repoVisibility acme/api',
+			`createDeployment acme/api production ${SHA}`,
+			`createDeploymentStatus acme/api 1 success ${DETAILS}`,
+		]);
+		expect(w.lines('checks.recorded')).toEqual([
+			{
+				event: 'checks.recorded',
+				tenant: 'acme',
+				repo: 'acme/api',
+				checkRunId: 7001,
+				name: 'Workers Builds: api',
+				sha: SHA,
+				action: 'recorded',
+				deploymentId: 1,
+			},
+		]);
+	});
+
+	test('публичный репозиторий — Deployment не создан, строка checks.recorded с level warn', async () => {
+		const w = world();
+		w.gh.visibility('acme/api', 'public');
+		await w.send(githubRequest('check_run', checkRunPayload('completed')));
+		expect(w.gh.calls).toEqual(['repoVisibility acme/api']);
+		expect(w.lines('checks.recorded')).toEqual([
+			{
+				event: 'checks.recorded',
+				level: 'warn',
+				tenant: 'acme',
+				repo: 'acme/api',
+				checkRunId: 7001,
+				name: 'Workers Builds: api',
+				sha: SHA,
+				action: 'public_repo',
+				deploymentId: undefined,
+			},
+		]);
+	});
+
+	test('правило убрано из конфига, пока доставка ждала в inbox после рестарта — unmapped без warn и без вызовов GitHub', async () => {
+		const path = dbFile();
+		const old = new Store(path);
+		const run = {
+			id: 7001,
+			repo: 'acme/api',
+			name: 'Workers Builds: api',
+			app: 'cloudflare-workers-and-pages',
+			sha: SHA,
+			branch: 'main',
+			conclusion: 'success',
+			detailsUrl: DETAILS,
+		};
+		const event = {
+			kind: 'check_run',
+			appId: APP_ID,
+			deliveryId: 'd-check',
+			installationId: INSTALLATION_ID,
+			run,
+		};
+		old.inboxAdd('acme', 'github', 'd-check', JSON.stringify(event), '2026-10-28T10:00:00Z');
+		old.close();
+		const w = world({ store: new Store(path), tenants: [tenantOf({ checks: [] })] });
+		await w.idle();
+		expect(w.lines('checks.recorded')).toEqual([
+			{
+				event: 'checks.recorded',
+				tenant: 'acme',
+				repo: 'acme/api',
+				checkRunId: 7001,
+				name: 'Workers Builds: api',
+				sha: SHA,
+				action: 'unmapped',
+				deploymentId: undefined,
+			},
+		]);
+		expect(w.gh.calls).toEqual([]);
+		w.store.close();
+	});
+
+	test('created (уже completed), затем completed того же check run — вторая доставка duplicate, Deployment один', async () => {
+		const w = world();
+		w.gh.visibility('acme/api', 'private');
+		const created = await w.send(
+			githubRequest('check_run', checkRunPayload('created', { status: 'completed' })),
+		);
+		const completed = await w.send(githubRequest('check_run', checkRunPayload('completed')));
+		expect([created.status, completed.status, await completed.text()]).toEqual([
+			202,
+			200,
+			'duplicate',
+		]);
+		expect(w.gh.calls.filter((call) => call.startsWith('createDeployment '))).toHaveLength(1);
+	});
+
+	test('два разных check run одного правила — два Deployment', async () => {
+		const w = world();
+		w.gh.visibility('acme/api', 'private');
+		await w.send(githubRequest('check_run', checkRunPayload('completed')));
+		await w.send(githubRequest('check_run', checkRunPayload('completed', { id: 7002 })));
+		expect(w.gh.calls.filter((call) => call.startsWith('createDeployment '))).toHaveLength(2);
+	});
+
+	test('та же доставка второй раз — 200 duplicate, Deployment один', async () => {
+		const w = world();
+		w.gh.visibility('acme/api', 'private');
+		const same = { 'x-github-delivery': 'check-redelivery' };
+		const send = () =>
+			w.send(githubRequest('check_run', checkRunPayload('completed'), undefined, same));
+		const first = await send();
+		const again = await send();
+		expect([first.status, again.status, await again.text()]).toEqual([202, 200, 'duplicate']);
+		expect(w.gh.calls.filter((call) => call.startsWith('createDeployment '))).toHaveLength(1);
+	});
+
+	test.each([
+		['другой conclusion', { conclusion: 'failure' }],
+		['чужое имя', { name: 'check / check' }],
+		['чужой App', { app: { id: 9, slug: 'github-actions', name: 'GitHub Actions' } }],
+		['чужая ветка', { check_suite: { id: 3001, head_branch: 'preview', head_sha: SHA } }],
+	])('%s — 200 ignored, ни inbox, ни строки лога, ни вызова GitHub', async (_what, run) => {
+		const w = world();
+		const res = await w.send(githubRequest('check_run', checkRunPayload('completed', run)));
+		expect([res.status, await res.text()]).toEqual([200, 'ignored']);
+		expect(w.store.inboxPending()).toEqual([]);
+		expect(w.logs).toEqual([]);
+		expect(w.gh.calls).toEqual([]);
 	});
 });

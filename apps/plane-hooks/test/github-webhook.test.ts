@@ -6,6 +6,7 @@ import { mergedPullBody } from './github-bodies.ts';
 import {
 	APP_ID,
 	DELIVERY_ID,
+	checkRunDelivery,
 	deliveryOf,
 	deploymentStatusDelivery,
 	INSTALLATION_ID,
@@ -284,5 +285,81 @@ describe('разбор доставки', () => {
 	test('тело — не объект: BadPayload', () => {
 		const d = deliveryOf('pull_request', '[]');
 		expect(() => parseGitHubDelivery(d.headers, d.raw, APP_ID)).toThrow(BadPayload);
+	});
+});
+
+describe('parseGitHubDelivery: check_run', () => {
+	const parse = (d: ReturnType<typeof checkRunDelivery>) =>
+		parseGitHubDelivery(d.headers, d.raw, APP_ID);
+
+	test('completed — check_run с repo, app, sha, веткой, итогом и ссылкой', () => {
+		expect(parse(checkRunDelivery('completed'))).toEqual({
+			kind: 'check_run',
+			appId: APP_ID,
+			deliveryId: DELIVERY_ID,
+			installationId: INSTALLATION_ID,
+			run: {
+				id: 7001,
+				repo: 'acme/api',
+				name: 'Workers Builds: api',
+				app: 'cloudflare-workers-and-pages',
+				sha: 'f'.repeat(40),
+				branch: 'main',
+				conclusion: 'success',
+				detailsUrl: 'https://dash.cloudflare.com/workers-builds/7001',
+			},
+		});
+	});
+
+	test('created с status completed — то же событие, что и completed', () => {
+		expect(parse(checkRunDelivery('created', { status: 'completed' }))).toEqual(
+			parse(checkRunDelivery('completed')),
+		);
+	});
+
+	test('created с status queued, in_progress или без него — null', () => {
+		for (const status of ['queued', 'in_progress', undefined]) {
+			expect(parse(checkRunDelivery('created', { status }))).toBeNull();
+		}
+	});
+
+	test('rerequested, requested_action — null, даже без installation', () => {
+		for (const action of ['rerequested', 'requested_action']) {
+			expect(parse(checkRunDelivery(action))).toBeNull();
+			expect(parse(checkRunDelivery(action, {}, { installation: {} }))).toBeNull();
+		}
+	});
+
+	test('ветка null, провал и отсутствие details_url — поля как есть', () => {
+		const run = parse(
+			checkRunDelivery('completed', {
+				check_suite: { head_branch: null },
+				conclusion: 'failure',
+				details_url: undefined,
+			}),
+		);
+		expect(run).toMatchObject({ run: { branch: null, conclusion: 'failure', detailsUrl: null } });
+		const noSuite = parse(checkRunDelivery('completed', { check_suite: null }));
+		expect(noSuite).toMatchObject({ run: { branch: null } });
+	});
+
+	test('чужой check run без app, name, head_sha или id — null, не BadPayload', () => {
+		for (const run of [
+			{ app: null },
+			{ app: {} },
+			{ name: undefined },
+			{ head_sha: undefined },
+			{ id: undefined },
+		]) {
+			expect(parse(checkRunDelivery('completed', run))).toBeNull();
+		}
+		expect(parse(checkRunDelivery('completed', {}, { check_run: null }))).toBeNull();
+	});
+
+	test('нет installation.id или repository.full_name — BadPayload', () => {
+		const noInstall = checkRunDelivery('completed', {}, { installation: {} });
+		expect(() => parse(noInstall)).toThrow(BadPayload);
+		const noRepo = checkRunDelivery('completed', {}, { repository: {} });
+		expect(() => parse(noRepo)).toThrow(BadPayload);
 	});
 });

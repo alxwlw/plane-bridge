@@ -354,7 +354,7 @@ export function createGitHubClient(options: GitHubClientOptions): GitHubApi {
 				description: input.description,
 				auto_merge: false,
 				required_contexts: [],
-				production_environment: input.environment === 'production',
+				production_environment: input.environment.toLowerCase() === 'production',
 			});
 			return integer(recordAt(res.body, 'deployment'), 'id', 'deployment');
 		},

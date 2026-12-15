@@ -41,6 +41,14 @@ const UNSAFE_KEYS: readonly string[] = ['__proto__', 'constructor', 'prototype']
 const PRIORITIES: readonly string[] = ['urgent', 'high', 'medium'];
 /** `branch` — the branch whose head stands for the deployed commit: Dokploy's notification carries none. */
 export type DokployAppRule = { name: string; repo: string; branch: string; environment: string };
+/** A check run that stands for a deploy: GitHub App slug and check name, on `branch` of `repo`. */
+export type CheckRunRule = {
+	app: string;
+	name: string;
+	repo: string;
+	branch: string;
+	environment: string;
+};
 export type Tenant = {
 	id: string;
 	workspace: string;
@@ -51,6 +59,7 @@ export type Tenant = {
 	incidents: { project: string; priority: PriorityTable } | null;
 	delivery: DeliveryConfig | null;
 	dokploy: readonly DokployAppRule[];
+	checks: readonly CheckRunRule[];
 	inputs: Readonly<Record<InputName, string | null>>;
 	/** Per watched input — the tenant inputs and `github` (any App of the tenant) — the longest silence allowed. */
 	silenceHours: Readonly<Partial<Record<SilenceInput, number>>>;
@@ -194,6 +203,7 @@ function parseServiceTenant(
 			'incidents',
 			'delivery',
 			'dokploy',
+			'checks',
 			'silenceHours',
 		],
 		at,
@@ -323,6 +333,32 @@ function parseServiceTenant(
 		}
 	}
 
+	const checks: CheckRunRule[] = [];
+	if (raw.checks !== undefined) {
+		const chk = obj(raw.checks, `${at}.checks`);
+		if (chk) {
+			unknownKeys(chk, ['runs'], `${at}.checks`);
+			const seen = new Set<string>();
+			list(chk.runs, `${at}.checks.runs`).forEach((run, j) => {
+				const path = `${at}.checks.runs[${j}]`;
+				const runObj = obj(run, path);
+				if (!runObj) return;
+				unknownKeys(runObj, ['app', 'name', 'repo', 'branch', 'environment'], path);
+				const rule = {
+					app: str(runObj, 'app', path),
+					name: str(runObj, 'name', path),
+					repo: str(runObj, 'repo', path, REPO_NAME, 'owner/name'),
+					branch: str(runObj, 'branch', path),
+					environment: str(runObj, 'environment', path),
+				};
+				const key = JSON.stringify([rule.repo.toLowerCase(), rule.app, rule.name]);
+				if (seen.has(key)) fail(`${path} is a duplicate`);
+				seen.add(key);
+				checks.push(rule);
+			});
+		}
+	}
+
 	const silenceHours: Partial<Record<SilenceInput, number>> = {};
 	if (raw.silenceHours !== undefined) {
 		const silence = obj(raw.silenceHours, `${at}.silenceHours`);
@@ -348,6 +384,7 @@ function parseServiceTenant(
 		incidents,
 		delivery,
 		dokploy,
+		checks,
 		inputs,
 		silenceHours,
 	};
