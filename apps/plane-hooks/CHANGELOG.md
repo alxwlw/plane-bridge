@@ -7,6 +7,10 @@ release is cut: [RELEASING.md](../../RELEASING.md).
 
 ## [Unreleased]
 
+### Added
+
+- A check run of a deploy service (`checks.runs`, e.g. Cloudflare Workers Builds) on the rule's branch becomes a GitHub Deployment and moves work items like any deploy; the App asks for `checks: read` and the `check_run` event.
+
 ### Fixed
 
 - The ghcr package page shows the app's description: the image index carries `org.opencontainers.image.description`.

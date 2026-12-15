@@ -339,6 +339,15 @@ GitHub Deployment (and its success status) of the app's repository and environme
 deploy path. Dokploy's notification carries no commit, so the deployed sha is the head of the app's `branch` at
 the time of the notification, and the Deployment's description says so. No Dokploy API key is ever needed.
 
+### Check runs
+
+A deploy service that reports a production build only as a check run (for example Cloudflare Workers Builds) is
+described by a `checks.runs` rule. A successful check run of that App, with that name, on the rule's branch of the
+rule's repository becomes a GitHub Deployment (the sha is the check run's commit, the log link is its
+`details_url`) and takes the common deploy path. Every other check run is answered `200 ignored`, without a
+queue entry or a log line. The App needs the `checks: read` permission and the `check_run` event (see
+[GitHub App](#github-app)). A public repository is never written to.
+
 ## `tenants.json`
 
 The file is read from `PLANE_HOOKS_CONFIG` (default `/config/tenants.json`; mount it, see
@@ -447,7 +456,7 @@ This one is a fuller tenant:
   the branch Dokploy builds and the environment name of the GitHub Deployment.
 - **`checks.runs`** — a check run that stands for a deploy (Cloudflare Workers Builds): the GitHub App slug and the
   check name, the repository, the branch whose runs are production deploys, and the environment name of the GitHub
-  Deployment the hub writes.
+  Deployment the hub writes. See [Check runs](#check-runs).
 - **`silenceHours`** — per input (`grafana`, `vercel`, `dokploy`, and `github` for the deliveries of all the
   tenant's Apps), how long it may stay silent (1..720 h). `github` catches an App webhook switched off in GitHub,
   which neither fails a delivery nor breaks `GET /app`.

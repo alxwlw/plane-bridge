@@ -1,6 +1,7 @@
 import { describeError, type Log } from '@alxwlw/plane-kit/log';
 import { isRetryable } from '@alxwlw/plane-kit/queue';
 
+import { recordCheckDeploy } from './checks.ts';
 import { type DeployDeps, type DeployFact, handleDeploy } from './delivery/deploy.ts';
 import { handlePullRequest } from './delivery/pr.ts';
 import { handlePreview } from './delivery/preview.ts';
@@ -15,7 +16,7 @@ import type { InboxJob, Store } from './store.ts';
 import type { VercelPreview } from './vercel.ts';
 
 export type JobDeps = { store: Store; log: Log; now: () => number };
-type GitHubJob = Exclude<GitHubEvent, { kind: 'ping' | 'check_run' }>;
+type GitHubJob = Exclude<GitHubEvent, { kind: 'ping' }>;
 type StatusEvent = Extract<GitHubEvent, { kind: 'deployment_status' }>;
 /** The fields the Grafana annotation layers query: exactly one line per event carries them. */
 type Annotation = { annotation: 'deploy' | 'incident'; title: string; env?: string; sha?: string };
@@ -77,6 +78,7 @@ async function githubJob(runtime: TenantRuntime, event: GitHubJob, deps: JobDeps
 		});
 		return;
 	}
+	if (event.kind === 'check_run') return checkJob(runtime, event, deps);
 	const signal = deploymentSignal(event, runtime.tenant, () => new Date(deps.now()));
 	if (event.state !== 'success') {
 		if (signal === null) return;
@@ -175,6 +177,29 @@ async function dokployJob(
 		event: 'dokploy.recorded',
 		tenant: runtime.tenant.id,
 		app: event.app,
+		action: result.action,
+		deploymentId: result.deploymentId,
+		...(expected ? {} : { level: 'warn' }),
+	});
+}
+
+async function checkJob(
+	runtime: TenantRuntime,
+	event: Extract<GitHubEvent, { kind: 'check_run' }>,
+	deps: JobDeps,
+): Promise<void> {
+	const result = await recordCheckDeploy(
+		{ tenant: runtime.tenant, github: runtime.sync.github },
+		event.run,
+	);
+	// No App or a public repository: the config does not match GitHub — worth a warn.
+	const expected = result.action === 'recorded' || result.action === 'unmapped';
+	deps.log({
+		event: 'checks.recorded',
+		tenant: runtime.tenant.id,
+		repo: event.run.repo,
+		name: event.run.name,
+		sha: event.run.sha,
 		action: result.action,
 		deploymentId: result.deploymentId,
 		...(expected ? {} : { level: 'warn' }),

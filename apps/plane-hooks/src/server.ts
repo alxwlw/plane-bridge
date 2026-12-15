@@ -3,6 +3,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { type Fetch, planeOauthCallback, planeSetupRedirect } from '@alxwlw/plane-app';
 import { describeError, type Log } from '@alxwlw/plane-kit/log';
 
+import { deployRule } from './checks.ts';
 import { DEFAULT_PRIORITY, type InputName, type ServiceConfig } from './config.ts';
 import { vercelDeployFact } from './delivery/preview.ts';
 import { parseDokployWebhook, verifyDokploy } from './dokploy.ts';
@@ -88,8 +89,9 @@ export function createHandler(deps: HandlerDeps): (req: Request) => Promise<Resp
 			log({ event: 'github.ping', tenant: runtime.tenant.id, app: app.config.name });
 			return text(200, 'ok');
 		}
-		// Temporary: a check run is parsed but not yet routed.
-		if (event.kind === 'check_run') return text(200, 'ignored');
+		// Every CI check of every repository arrives here: one that no rule deploys by is answered, never queued or logged.
+		if (event.kind === 'check_run' && deployRule(runtime.tenant.checks, event.run) === null)
+			return text(200, 'ignored');
 		const accepted = runtime.submit('github', event.deliveryId, event);
 		log({
 			event: accepted ? 'delivery.accepted' : 'delivery.duplicate',
