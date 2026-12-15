@@ -700,6 +700,34 @@ describe('GitHub: check run деплоя', () => {
 				checkRunId: 7001,
 				name: 'Workers Builds: api',
 				sha: SHA,
+				conclusion: 'success',
+				action: 'recorded',
+				deploymentId: 1,
+			},
+		]);
+	});
+
+	test('упавший check run правила — 202, Deployment со статусом failure и строка checks.recorded', async () => {
+		const w = world();
+		w.gh.visibility('acme/api', 'private');
+		const res = await w.send(
+			githubRequest('check_run', checkRunPayload('completed', { conclusion: 'failure' })),
+		);
+		expect([res.status, await res.text()]).toEqual([202, 'accepted']);
+		expect(w.gh.calls).toEqual([
+			'repoVisibility acme/api',
+			`createDeployment acme/api production ${SHA}`,
+			`createDeploymentStatus acme/api 1 failure ${DETAILS}`,
+		]);
+		expect(w.lines('checks.recorded')).toEqual([
+			{
+				event: 'checks.recorded',
+				tenant: 'acme',
+				repo: 'acme/api',
+				checkRunId: 7001,
+				name: 'Workers Builds: api',
+				sha: SHA,
+				conclusion: 'failure',
 				action: 'recorded',
 				deploymentId: 1,
 			},
@@ -720,6 +748,7 @@ describe('GitHub: check run деплоя', () => {
 				checkRunId: 7001,
 				name: 'Workers Builds: api',
 				sha: SHA,
+				conclusion: 'success',
 				action: 'public_repo',
 				deploymentId: undefined,
 			},
@@ -758,6 +787,7 @@ describe('GitHub: check run деплоя', () => {
 				checkRunId: 7001,
 				name: 'Workers Builds: api',
 				sha: SHA,
+				conclusion: 'success',
 				action: 'unmapped',
 				deploymentId: undefined,
 			},
@@ -802,7 +832,8 @@ describe('GitHub: check run деплоя', () => {
 	});
 
 	test.each([
-		['другой conclusion', { conclusion: 'failure' }],
+		['conclusion cancelled', { conclusion: 'cancelled' }],
+		['conclusion skipped', { conclusion: 'skipped' }],
 		['чужое имя', { name: 'check / check' }],
 		['чужой App', { app: { id: 9, slug: 'github-actions', name: 'GitHub Actions' } }],
 		['чужая ветка', { check_suite: { id: 3001, head_branch: 'preview', head_sha: SHA } }],

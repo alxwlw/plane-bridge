@@ -10,6 +10,7 @@ release is cut: [RELEASING.md](../../RELEASING.md).
 ### Added
 
 - A check run of a deploy service (`checks.runs`, e.g. Cloudflare Workers Builds) on the rule's branch becomes a GitHub Deployment and moves work items like any deploy; the App asks for `checks: read` and the `check_run` event.
+- A failed or timed-out check run of a `checks.runs` rule becomes a GitHub Deployment with a `failure` status and opens the deploy incident like any failed GitHub deployment; the next successful run resolves it. The `checks.recorded` log line carries the run's `conclusion`.
 
 ### Fixed
 

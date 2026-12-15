@@ -7,9 +7,23 @@ import type { CheckRun } from './github/webhook.ts';
 /** GitHub rejects a deployment description over 140 characters. */
 const DESCRIPTION_MAX = 140;
 
-/** The rule `run` deploys by: every field of a rule matches (repo case-insensitive) and the run succeeded; else null. */
+/**
+ * The deploy state a check run's conclusion stands for: a build that failed or timed out is a failed deploy;
+ * `cancelled`, `skipped`, `neutral` and the rest are none.
+ */
+const DEPLOY_STATE = new Map<string, 'success' | 'failure'>([
+	['success', 'success'],
+	['failure', 'failure'],
+	['timed_out', 'failure'],
+]);
+
+function deployState(run: CheckRun): 'success' | 'failure' | null {
+	return run.conclusion === null ? null : (DEPLOY_STATE.get(run.conclusion) ?? null);
+}
+
+/** The rule `run` reports a deploy by: every field of a rule matches (repo case-insensitive) and the run succeeded, failed or timed out; else null. */
 export function deployRule(rules: readonly CheckRunRule[], run: CheckRun): CheckRunRule | null {
-	if (run.conclusion !== 'success' || run.branch === null) return null;
+	if (deployState(run) === null || run.branch === null) return null;
 	const repo = run.repo.toLowerCase();
 	return (
 		rules.find(
@@ -23,9 +37,10 @@ export function deployRule(rules: readonly CheckRunRule[], run: CheckRun): Check
 }
 
 /**
- * Records a successful deploy check run as a GitHub Deployment plus a success status, like a Dokploy deploy but
- * with the commit the check run names. Public repositories are never written to; the rule is matched again
- * because the config may have changed while the delivery waited in the inbox.
+ * Records a deploy check run as a GitHub Deployment plus a status, like a Dokploy deploy but with the commit the
+ * check run names: `success` takes the common deploy path, `failure` (a failed or timed-out build) opens the
+ * deploy incident as any failed GitHub deployment does. Public repositories are never written to; the rule is
+ * matched again because the config may have changed while the delivery waited in the inbox.
  * `github` — as SyncDeps.github: the tenant's App client for the repo, null — no App covers it.
  */
 export async function recordCheckDeploy(
@@ -36,7 +51,8 @@ export async function recordCheckDeploy(
 	deploymentId?: number;
 }> {
 	const rule = deployRule(deps.tenant.checks, run);
-	if (rule === null) return { action: 'unmapped' };
+	const state = deployState(run);
+	if (rule === null || state === null) return { action: 'unmapped' };
 	const github = await deps.github(rule.repo);
 	if (github === null) return { action: 'no_app' };
 	const visibility = await github.repoVisibility(rule.repo);
@@ -47,6 +63,6 @@ export async function recordCheckDeploy(
 		environment: rule.environment,
 		description: truncate(run.name, DESCRIPTION_MAX),
 	});
-	await github.createDeploymentStatus(rule.repo, deploymentId, 'success', run.detailsUrl);
+	await github.createDeploymentStatus(rule.repo, deploymentId, state, run.detailsUrl);
 	return { action: 'recorded', deploymentId };
 }
