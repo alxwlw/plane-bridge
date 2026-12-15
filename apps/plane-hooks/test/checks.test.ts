@@ -49,7 +49,14 @@ describe('deployRule', () => {
 		expect(deployRule(rules, runOf({ branch: null }))).toBeNull();
 	});
 
-	test.each(['failure', 'cancelled', 'neutral', 'skipped', 'timed_out', null])(
+	test.each(['failure', 'timed_out'])(
+		'упавший check run (conclusion %p) — то же правило',
+		(conclusion) => {
+			expect(deployRule(rules, runOf({ conclusion }))).toEqual(rules[0]!);
+		},
+	);
+
+	test.each(['cancelled', 'neutral', 'skipped', 'action_required', 'stale', null])(
 		'conclusion %p — правила нет',
 		(conclusion) => {
 			expect(deployRule(rules, runOf({ conclusion }))).toBeNull();
@@ -93,6 +100,23 @@ describe('recordCheckDeploy', () => {
 		});
 		expect(await gh.latestState('acme/api', 1)).toBe('success');
 	});
+
+	test.each(['failure', 'timed_out'])(
+		'conclusion %p — Deployment на коммит check run и статус failure со ссылкой details_url',
+		async (conclusion) => {
+			const { gh, deps } = world();
+			expect(await recordCheckDeploy(deps, runOf({ conclusion }))).toEqual({
+				action: 'recorded',
+				deploymentId: 1,
+			});
+			expect(gh.calls).toEqual([
+				'repoVisibility acme/api',
+				`createDeployment acme/api production ${SHA}`,
+				`createDeploymentStatus acme/api 1 failure ${DETAILS}`,
+			]);
+			expect(await gh.latestState('acme/api', 1)).toBe('failure');
+		},
+	);
 
 	test('имя из 200 знаков — описание ровно 140 знаков с многоточием', async () => {
 		const name = 'n'.repeat(200);

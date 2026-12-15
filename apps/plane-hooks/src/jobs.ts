@@ -201,6 +201,7 @@ async function checkJob(
 		checkRunId: event.run.id,
 		name: event.run.name,
 		sha: event.run.sha,
+		conclusion: event.run.conclusion,
 		action: result.action,
 		deploymentId: result.deploymentId,
 		...(expected ? {} : { level: 'warn' }),
