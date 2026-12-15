@@ -88,6 +88,8 @@ export function createHandler(deps: HandlerDeps): (req: Request) => Promise<Resp
 			log({ event: 'github.ping', tenant: runtime.tenant.id, app: app.config.name });
 			return text(200, 'ok');
 		}
+		// Temporary: a check run is parsed but not yet routed.
+		if (event.kind === 'check_run') return text(200, 'ignored');
 		const accepted = runtime.submit('github', event.deliveryId, event);
 		log({
 			event: accepted ? 'delivery.accepted' : 'delivery.duplicate',

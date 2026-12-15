@@ -15,7 +15,7 @@ import type { InboxJob, Store } from './store.ts';
 import type { VercelPreview } from './vercel.ts';
 
 export type JobDeps = { store: Store; log: Log; now: () => number };
-type GitHubJob = Exclude<GitHubEvent, { kind: 'ping' }>;
+type GitHubJob = Exclude<GitHubEvent, { kind: 'ping' | 'check_run' }>;
 type StatusEvent = Extract<GitHubEvent, { kind: 'deployment_status' }>;
 /** The fields the Grafana annotation layers query: exactly one line per event carries them. */
 type Annotation = { annotation: 'deploy' | 'incident'; title: string; env?: string; sha?: string };

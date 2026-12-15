@@ -2,7 +2,7 @@
 // Hand-built to the docs; the captured deliveries live in test/fixtures.
 import { createHmac } from 'node:crypto';
 
-import { deploymentBody, deploymentStatusBody, pullBody } from './github-bodies.ts';
+import { checkRunBody, deploymentBody, deploymentStatusBody, pullBody } from './github-bodies.ts';
 
 type Json = Record<string, unknown>;
 
@@ -75,6 +75,17 @@ export function deploymentStatusDelivery(state: string, deployment: Json = {}, s
 		repository,
 		installation,
 		sender,
+	});
+}
+
+export function checkRunDelivery(action: string, run: Json = {}, extra: Json = {}) {
+	return deliveryOf('check_run', {
+		action,
+		check_run: checkRunBody(run),
+		repository,
+		installation,
+		sender,
+		...extra,
 	});
 }
 

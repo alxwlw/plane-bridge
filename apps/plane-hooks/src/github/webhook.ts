@@ -10,8 +10,20 @@ export type PullAction =
 	| 'converted_to_draft'
 	| 'closed'
 	| 'edited';
+/** A completed check run of any App: what the deploy rules match on. */
+export type CheckRun = {
+	id: number; // check_run.id
+	repo: string; // repository.full_name
+	name: string; // check_run.name
+	app: string; // check_run.app.slug
+	sha: string; // check_run.head_sha
+	branch: string | null; // check_run.check_suite.head_branch
+	conclusion: string | null; // check_run.conclusion
+	detailsUrl: string | null; // check_run.details_url
+};
 export type GitHubEvent =
 	| { kind: 'ping'; appId: number }
+	| { kind: 'check_run'; appId: number; deliveryId: string; installationId: number; run: CheckRun }
 	| {
 			kind: 'pull_request';
 			appId: number;
@@ -124,6 +136,26 @@ function deploymentOf(repo: string, raw: Record<string, unknown>): Deployment {
 	};
 }
 
+/** null — a check run without the fields the deploy rules match on. */
+function checkRunOf(repo: string, raw: unknown): CheckRun | null {
+	if (!isRecord(raw)) return null;
+	const id = positiveInt(raw.id);
+	const name = optString(raw.name);
+	const app = isRecord(raw.app) ? optString(raw.app.slug) : null;
+	const sha = optString(raw.head_sha);
+	if (id === null || name === null || app === null || sha === null) return null;
+	return {
+		id,
+		repo,
+		name,
+		app,
+		sha,
+		branch: isRecord(raw.check_suite) ? optString(raw.check_suite.head_branch) : null,
+		conclusion: optString(raw.conclusion),
+		detailsUrl: optString(raw.details_url),
+	};
+}
+
 /**
  * null — an event or action plane-hooks ignores (installation, labeled, synchronize, edited without a title change…).
  * Throws BadPayload. `appId` is the App the router already chose by `x-github-hook-installation-target-id` (and
@@ -135,7 +167,13 @@ export function parseGitHubDelivery(
 	appId: number,
 ): GitHubEvent | null {
 	const event = headers.get('x-github-event');
-	if (event !== 'ping' && event !== 'pull_request' && event !== 'deployment_status') return null;
+	if (
+		event !== 'ping' &&
+		event !== 'pull_request' &&
+		event !== 'deployment_status' &&
+		event !== 'check_run'
+	)
+		return null;
 
 	let payload: unknown;
 	try {
@@ -155,6 +193,9 @@ export function parseGitHubDelivery(
 		}
 	}
 
+	// Only a finished check is an event; created, rerequested and requested_action are not.
+	if (event === 'check_run' && payload.action !== 'completed') return null;
+
 	const deliveryId = optString(headers.get('x-github-delivery'));
 	if (deliveryId === null) throw bad('x-github-delivery is missing');
 	const installationId = positiveInt(record(payload, 'installation').id);
@@ -170,6 +211,13 @@ export function parseGitHubDelivery(
 			action: payload.action as PullAction,
 			pull: pullOf(repo, record(payload, 'pull_request')),
 		};
+	}
+
+	if (event === 'check_run') {
+		const run = checkRunOf(repo, payload.check_run);
+		// Every check of every repository of the installation lands here: one of another App
+		// that lacks a field is not ours to reject (a 400 counts as a failed delivery).
+		return run === null ? null : { kind: 'check_run', appId, deliveryId, installationId, run };
 	}
 
 	const status = record(payload, 'deployment_status');

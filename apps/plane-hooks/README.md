@@ -264,8 +264,10 @@ network, or only in the browser, breaks one of the two). On Plane Cloud it is `h
 A private GitHub App can only be installed on the account that owns it, so a tenant has one App per
 organisation or user account. Open `https://hooks.example.com/github/setup?tenant=acme&owner=acme&kind=org`
 (`kind=user` for a personal account) and press the button: GitHub creates the App from the manifest
-(permissions `contents: read`, `pull_requests: read`, `deployments: write`, `metadata: read`; events
-`pull_request`, `deployment_status`; webhook `https://hooks.example.com/hooks/github`). The callback page shows,
+(permissions `contents: read`, `pull_requests: read`, `deployments: write`, `metadata: read`, `checks: read`; events
+`pull_request`, `deployment_status`, `check_run`; webhook `https://hooks.example.com/hooks/github`). An App
+created before `checks: read` and `check_run` were added gets them by hand: App settings, Permissions & events
+(Checks: Read-only, event Check run), then accept the new permissions on the installation. The callback page shows,
 once, the entry for `tenants.json` and the two env values (`PLANE_HOOKS_GH_<APP>_PRIVATE_KEY`,
 `PLANE_HOOKS_GH_<APP>_WEBHOOK_SECRET`). Restart the service, then install the App on the repositories with the
 link on that page. The hub never writes Deployments to public repositories.

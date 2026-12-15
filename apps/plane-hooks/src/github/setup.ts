@@ -37,8 +37,9 @@ export function githubManifest(publicUrl: string, name: string): Record<string, 
 			pull_requests: 'read',
 			deployments: 'write',
 			metadata: 'read',
+			checks: 'read',
 		},
-		default_events: ['pull_request', 'deployment_status'],
+		default_events: ['pull_request', 'deployment_status', 'check_run'],
 	};
 }
 

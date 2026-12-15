@@ -11,6 +11,7 @@ import { PlaneApiError } from '../src/plane.ts';
 import { Store } from '../src/store.ts';
 import { FakePlane } from './fake-plane.ts';
 import {
+	checkRunPayload,
 	githubRequest,
 	pullPayload,
 	statusPayload,
@@ -158,6 +159,8 @@ describe('GitHub: доставка PR', () => {
 		expect(w.lines('github.ping')).toEqual([{ event: 'github.ping', tenant: 'acme', app: 'acme' }]);
 		const other = await w.send(githubRequest('installation', { action: 'created' }));
 		expect([other.status, await other.text()]).toEqual([200, 'ignored']);
+		const check = await w.send(githubRequest('check_run', checkRunPayload('completed')));
+		expect([check.status, await check.text()]).toEqual([200, 'ignored']);
 		const broken = await w.send(githubRequest('pull_request', '{not json'));
 		expect([broken.status, await broken.text()]).toEqual([400, 'github: body is not JSON']);
 		expect(w.lines('delivery.rejected')).toEqual([

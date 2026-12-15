@@ -31,8 +31,9 @@ describe('манифест', () => {
 				pull_requests: 'read',
 				deployments: 'write',
 				metadata: 'read',
+				checks: 'read',
 			},
-			default_events: ['pull_request', 'deployment_status'],
+			default_events: ['pull_request', 'deployment_status', 'check_run'],
 		});
 	});
 });

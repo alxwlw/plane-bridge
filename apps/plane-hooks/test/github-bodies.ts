@@ -93,6 +93,22 @@ export function deploymentStatusBody(state: string, over: Json = {}): Json {
 	};
 }
 
+/** A completed Workers Builds check run on `main` of acme/api: what the tenant's `checks` rule matches. */
+export function checkRunBody(over: Json = {}): Json {
+	const sha = 'f'.repeat(40);
+	return {
+		id: 7001,
+		name: 'Workers Builds: api',
+		app: { id: 2001, slug: 'cloudflare-workers-and-pages', name: 'Cloudflare Workers and Pages' },
+		status: 'completed',
+		conclusion: 'success',
+		head_sha: sha,
+		check_suite: { id: 3001, head_branch: 'main', head_sha: sha },
+		details_url: 'https://dash.cloudflare.com/workers-builds/7001',
+		...over,
+	};
+}
+
 export function installationBody(id: number): Json {
 	return { id, account: { login: 'acme', id: 7, type: 'Organization' }, app_id: 1_000_001 };
 }
