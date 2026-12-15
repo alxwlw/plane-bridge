@@ -342,8 +342,10 @@ the time of the notification, and the Deployment's description says so. No Dokpl
 ### Check runs
 
 A deploy service that reports a production build only as a check run (for example Cloudflare Workers Builds) is
-described by a `checks.runs` rule. A successful check run of that App, with that name, on the rule's branch of the
-rule's repository becomes a GitHub Deployment (the sha is the check run's commit, the log link is its
+described by a `checks.runs` rule. A check run of that App, with that name, on the rule's branch of the
+rule's repository counts when it is completed (`completed`, or `created` already completed, as Workers Builds
+creates it) with the conclusion `success`; one check run makes one Deployment, however many deliveries GitHub
+sends for it. It becomes a GitHub Deployment (the sha is the check run's commit, the log link is its
 `details_url`) and takes the common deploy path. Every other check run is answered `200 ignored`, without a
 queue entry or a log line. The App needs the `checks: read` permission and the `check_run` event (see
 [GitHub App](#github-app)). A public repository is never written to.

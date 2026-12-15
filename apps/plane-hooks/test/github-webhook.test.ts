@@ -311,8 +311,20 @@ describe('parseGitHubDelivery: check_run', () => {
 		});
 	});
 
-	test('created, rerequested, requested_action — null, даже без installation', () => {
-		for (const action of ['created', 'rerequested', 'requested_action']) {
+	test('created с status completed — то же событие, что и completed', () => {
+		expect(parse(checkRunDelivery('created', { status: 'completed' }))).toEqual(
+			parse(checkRunDelivery('completed')),
+		);
+	});
+
+	test('created с status queued, in_progress или без него — null', () => {
+		for (const status of ['queued', 'in_progress', undefined]) {
+			expect(parse(checkRunDelivery('created', { status }))).toBeNull();
+		}
+	});
+
+	test('rerequested, requested_action — null, даже без installation', () => {
+		for (const action of ['rerequested', 'requested_action']) {
 			expect(parse(checkRunDelivery(action))).toBeNull();
 			expect(parse(checkRunDelivery(action, {}, { installation: {} }))).toBeNull();
 		}

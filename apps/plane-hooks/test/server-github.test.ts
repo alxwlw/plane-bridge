@@ -697,6 +697,7 @@ describe('GitHub: check run деплоя', () => {
 				event: 'checks.recorded',
 				tenant: 'acme',
 				repo: 'acme/api',
+				checkRunId: 7001,
 				name: 'Workers Builds: api',
 				sha: SHA,
 				action: 'recorded',
@@ -716,6 +717,7 @@ describe('GitHub: check run деплоя', () => {
 				level: 'warn',
 				tenant: 'acme',
 				repo: 'acme/api',
+				checkRunId: 7001,
 				name: 'Workers Builds: api',
 				sha: SHA,
 				action: 'public_repo',
@@ -753,6 +755,7 @@ describe('GitHub: check run деплоя', () => {
 				event: 'checks.recorded',
 				tenant: 'acme',
 				repo: 'acme/api',
+				checkRunId: 7001,
 				name: 'Workers Builds: api',
 				sha: SHA,
 				action: 'unmapped',
@@ -761,6 +764,29 @@ describe('GitHub: check run деплоя', () => {
 		]);
 		expect(w.gh.calls).toEqual([]);
 		w.store.close();
+	});
+
+	test('created (уже completed), затем completed того же check run — вторая доставка duplicate, Deployment один', async () => {
+		const w = world();
+		w.gh.visibility('acme/api', 'private');
+		const created = await w.send(
+			githubRequest('check_run', checkRunPayload('created', { status: 'completed' })),
+		);
+		const completed = await w.send(githubRequest('check_run', checkRunPayload('completed')));
+		expect([created.status, completed.status, await completed.text()]).toEqual([
+			202,
+			200,
+			'duplicate',
+		]);
+		expect(w.gh.calls.filter((call) => call.startsWith('createDeployment '))).toHaveLength(1);
+	});
+
+	test('два разных check run одного правила — два Deployment', async () => {
+		const w = world();
+		w.gh.visibility('acme/api', 'private');
+		await w.send(githubRequest('check_run', checkRunPayload('completed')));
+		await w.send(githubRequest('check_run', checkRunPayload('completed', { id: 7002 })));
+		expect(w.gh.calls.filter((call) => call.startsWith('createDeployment '))).toHaveLength(2);
 	});
 
 	test('та же доставка второй раз — 200 duplicate, Deployment один', async () => {

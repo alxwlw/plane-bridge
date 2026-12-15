@@ -198,6 +198,7 @@ async function checkJob(
 		event: 'checks.recorded',
 		tenant: runtime.tenant.id,
 		repo: event.run.repo,
+		checkRunId: event.run.id,
 		name: event.run.name,
 		sha: event.run.sha,
 		action: result.action,

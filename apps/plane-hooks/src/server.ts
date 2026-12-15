@@ -92,7 +92,13 @@ export function createHandler(deps: HandlerDeps): (req: Request) => Promise<Resp
 		// Every CI check of every repository arrives here: one that no rule deploys by is answered, never queued or logged.
 		if (event.kind === 'check_run' && deployRule(runtime.tenant.checks, event.run) === null)
 			return text(200, 'ignored');
-		const accepted = runtime.submit('github', event.deliveryId, event);
+		// One check run is one deploy whatever GitHub sends for it (`created` and `completed` carry different
+		// delivery ids): its key is the run's own id, with the tenant, as the inbox key space is global.
+		const key =
+			event.kind === 'check_run'
+				? `check_run:${runtime.tenant.id}:${event.run.id}`
+				: event.deliveryId;
+		const accepted = runtime.submit('github', key, event);
 		log({
 			event: accepted ? 'delivery.accepted' : 'delivery.duplicate',
 			tenant: runtime.tenant.id,

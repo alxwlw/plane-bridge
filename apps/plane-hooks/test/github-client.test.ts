@@ -379,6 +379,19 @@ describe('deployments', () => {
 		expect(calls[1]?.body).toMatchObject({ environment: 'staging', production_environment: false });
 	});
 
+	test('createDeployment: окружение Production — production_environment true без учёта регистра', async () => {
+		const { calls, client } = stub([{ status: 201, body: deploymentBody({ id: 603 }) }]);
+		await client.createDeployment('acme/api', {
+			sha: 'f'.repeat(40),
+			environment: 'Production',
+			description: 'Deploy via hub',
+		});
+		expect(calls[0]?.body).toMatchObject({
+			environment: 'Production',
+			production_environment: true,
+		});
+	});
+
 	test('createDeploymentStatus: log_url только когда он есть', async () => {
 		const { calls, client } = stub([
 			{ status: 201, body: deploymentStatusBody('success') },

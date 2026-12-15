@@ -161,6 +161,15 @@ function checkRunOf(repo: string, raw: unknown): CheckRun | null {
  * Throws BadPayload. `appId` is the App the router already chose by `x-github-hook-installation-target-id` (and
  * verified the signature for): the router is the one place that header is parsed.
  */
+function finishedCheck(payload: Record<string, unknown>): boolean {
+	if (payload.action === 'completed') return true;
+	return (
+		payload.action === 'created' &&
+		isRecord(payload.check_run) &&
+		payload.check_run.status === 'completed'
+	);
+}
+
 export function parseGitHubDelivery(
 	headers: Headers,
 	raw: Uint8Array,
@@ -193,8 +202,9 @@ export function parseGitHubDelivery(
 		}
 	}
 
-	// Only a finished check is an event; created, rerequested and requested_action are not.
-	if (event === 'check_run' && payload.action !== 'completed') return null;
+	// Only a finished check is an event: `completed`, or `created` already completed (Workers Builds creates
+	// its check runs finished, and GitHub may send only that). Rerequested and requested_action are not.
+	if (event === 'check_run' && !finishedCheck(payload)) return null;
 
 	const deliveryId = optString(headers.get('x-github-delivery'));
 	if (deliveryId === null) throw bad('x-github-delivery is missing');
