@@ -111,6 +111,23 @@ describe('loadServiceConfig', () => {
 		});
 	});
 
+	test('checks.runs: правила с разным app, name или repo — не повторы', () => {
+		const config = load((f) => {
+			const base = f.tenants[0].checks.runs[0];
+			f.tenants[0].checks.runs.push(
+				{ ...base, name: 'Workers Builds: web' },
+				{ ...base, app: 'other-app' },
+				{ ...base, repo: 'acme/web' },
+			);
+		});
+		expect(config.tenants[0]?.checks.map((r) => [r.repo, r.app, r.name])).toEqual([
+			['acme/api', 'cloudflare-workers-and-pages', 'Workers Builds: api'],
+			['acme/api', 'cloudflare-workers-and-pages', 'Workers Builds: web'],
+			['acme/api', 'other-app', 'Workers Builds: api'],
+			['acme/web', 'cloudflare-workers-and-pages', 'Workers Builds: api'],
+		]);
+	});
+
 	test('тенант только с Grafana (github [], delivery null) грузится', () => {
 		const config = load(
 			(file) => {
