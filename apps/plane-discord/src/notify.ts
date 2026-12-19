@@ -446,13 +446,11 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 			try {
 				await post(hook);
 			} catch (err) {
-				if (
-					!(
-						err instanceof DiscordApiError &&
-						err.status === 404 &&
-						err.code === DISCORD_ERR.UNKNOWN_WEBHOOK
-					)
-				)
+				if (!(
+					err instanceof DiscordApiError &&
+					err.status === 404 &&
+					err.code === DISCORD_ERR.UNKNOWN_WEBHOOK
+				))
 					throw err;
 				deps.log({
 					event: 'notify.webhook_gone',
