@@ -21,7 +21,7 @@ docker run -d --name pm -p 18083:8080 \
   -e PLANE_MCP_ALLOWED_HOSTS=localhost \
   -e PLANE_MCP_ACME_PLANE_SECRET=x "$image"
 for _ in $(seq 20); do curl -fs --max-time 2 localhost:18083/healthz && break; sleep 0.5; done
-curl -fs --max-time 5 localhost:18083/healthz | grep -qx ok
+grep -qx ok <<<"$(curl -fs --max-time 5 localhost:18083/healthz)"
 docker exec pm wget -q --spider http://localhost:8080/healthz
 mcp() {
   curl -s --max-time 5 -X POST localhost:18083/mcp \
