@@ -2,8 +2,8 @@
 # Build context: the repository root (docker build -f apps/plane-mcp/Dockerfile .). Unlike the other apps it has
 # third-party runtime dependencies (the MCP SDK and zod): pnpm installs them from the lockfile, bun bundles the app
 # into one file, and the final image carries that file only.
-FROM node:26.13.1-alpine AS deps
-RUN npm install -g pnpm@12.23.0
+FROM node:26.15.1-alpine AS deps
+RUN npm install -g pnpm@12.30.1
 WORKDIR /src
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 # Every workspace manifest, so the frozen lockfile matches the workspace (the dockerignore lets only these in).
