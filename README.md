@@ -89,7 +89,8 @@ Each app's Install checklist has the exact order, values and final check:
   and `capture` (the request-capture script behind each app's `scripts/capture.ts`), `locale` (the tenant
   languages) and `links` (work item URLs), plus `testing` (test-only helpers for the apps' guard tests).
 - [`packages/release`](packages/release) — the release tool: which app versions to release, their tags and notes;
-  see [RELEASING.md](RELEASING.md). Each app keeps a `CHANGELOG.md` next to its `package.json`.
+  see [RELEASING.md](RELEASING.md). Each app keeps a `CHANGELOG.md` next to its `package.json`; a
+  change its users will notice ships with a [changeset](RELEASING.md#changesets).
 
 ## Development
 

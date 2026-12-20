@@ -2,11 +2,15 @@
 	"name": "plane-bridge",
 	"private": true,
 	"type": "module",
+	"scripts": {
+		"release:version": "changeset version"
+	},
 	"packageManager": "pnpm@12.30.1",
 	"devDependencies": {
 		"@alxwlw/oxlint-config": "catalog:dev",
 		"@alxwlw/stack": "catalog:dev",
 		"@alxwlw/tsconfig": "catalog:dev",
+		"@changesets/cli": "3.2.0",
 		"oxfmt": "catalog:dev",
 		"oxlint": "catalog:dev",
 		"oxlint-tsgolint": "catalog:dev",

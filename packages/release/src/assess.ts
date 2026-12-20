@@ -1,5 +1,11 @@
 import { notesFor } from './changelog.ts';
-import { compareVersions, formatVersion, parseVersion, type Version } from './semver.ts';
+import {
+	compareVersions,
+	formatVersion,
+	parseReleaseVersion,
+	parseVersion,
+	type Version,
+} from './semver.ts';
 
 export type AppInput = {
 	app: string;
@@ -12,7 +18,6 @@ export type Assessment = {
 	app: string;
 	version: string;
 	status: 'unreleased' | 'released' | 'pending';
-	prerelease: boolean;
 	problems: string[];
 };
 
@@ -35,19 +40,15 @@ export function assess(input: AppInput): Assessment {
 		app,
 		version: v,
 		status: 'pending',
-		prerelease: false,
 		problems: [problem],
 	});
 	if (version === undefined) return fail('', 'package.json has no version');
-	const parsed = parseVersion(version);
-	if (!parsed)
-		return fail(version, `invalid version '${version}' (want X.Y.Z or X.Y.Z-<pre-release>)`);
-	const prerelease = parsed.prerelease.length > 0;
+	const parsed = parseReleaseVersion(version);
+	if (!parsed) return fail(version, `invalid version '${version}' (want X.Y.Z)`);
 	const done = (status: Assessment['status'], problems: string[] = []): Assessment => ({
 		app,
 		version,
 		status,
-		prerelease,
 		problems,
 	});
 	if (version === '0.0.0') return done('unreleased');
@@ -62,14 +63,12 @@ export function assess(input: AppInput): Assessment {
 	}
 	if (changelog === undefined) return done('pending', ['no CHANGELOG.md']);
 	if (notesFor(changelog, parsed) === undefined) {
-		const heading = prerelease ? '## [Unreleased]' : `## [${version}] - YYYY-MM-DD`;
-		return done('pending', [`CHANGELOG.md has no notes under ${heading}`]);
+		return done('pending', [`CHANGELOG.md has no notes under ## ${version}`]);
 	}
 	return done('pending');
 }
 
 export function floatingTags(version: Version, released: Version[]): string[] {
-	if (version.prerelease.length > 0) return [];
 	const stable = released.filter((v) => v.prerelease.length === 0);
 	const sameLine = stable.some(
 		(v) =>

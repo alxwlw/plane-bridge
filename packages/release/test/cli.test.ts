@@ -34,7 +34,7 @@ const app = (name: string, version: string, changelog?: string) => {
 	if (changelog !== undefined) writeFileSync(join(root, 'apps', name, 'CHANGELOG.md'), changelog);
 };
 
-const notes = '# Changelog\n\n## [Unreleased]\n\n### Added\n\n- a thing\n';
+const notes = '# Changelog\n\n## 0.1.0\n\n### Minor Changes\n\n- a thing\n';
 const USAGE = 'usage: release check | plan | notes <app> <version> | floating <app> <version>\n';
 
 beforeEach(() => {
@@ -58,26 +58,21 @@ describe('check and plan', () => {
 	});
 
 	test('plan lists the pending app only', () => {
-		app('plane-a', '0.1.0-rc.1', notes);
+		app('plane-a', '0.1.0', notes);
 		app('plane-b', '0.0.0');
 		expect(run(['plan'], root)).toEqual({
 			code: 0,
-			stdout:
-				'matrix={"include":[{"app":"plane-a","version":"0.1.0-rc.1","prerelease":true}]}\ncount=1\n',
+			stdout: 'matrix={"include":[{"app":"plane-a","version":"0.1.0"}]}\ncount=1\n',
 			stderr: '',
 		});
-		expect(run(['check'], root).stdout).toBe(
-			'plane-a 0.1.0-rc.1 pending\nplane-b 0.0.0 unreleased\n',
-		);
+		expect(run(['check'], root).stdout).toBe('plane-a 0.1.0 pending\nplane-b 0.0.0 unreleased\n');
 	});
 
 	test('a tagged version is released and not planned', () => {
-		app('plane-a', '0.1.0-rc.1', notes);
+		app('plane-a', '0.1.0', notes);
 		app('plane-b', '0.0.0');
-		tag('plane-a-v0.1.0-rc.1');
-		expect(run(['check'], root).stdout).toBe(
-			'plane-a 0.1.0-rc.1 released\nplane-b 0.0.0 unreleased\n',
-		);
+		tag('plane-a-v0.1.0');
+		expect(run(['check'], root).stdout).toBe('plane-a 0.1.0 released\nplane-b 0.0.0 unreleased\n');
 		expect(run(['plan'], root)).toEqual({
 			code: 0,
 			stdout: 'matrix={"include":[]}\ncount=0\n',
@@ -86,11 +81,11 @@ describe('check and plan', () => {
 	});
 
 	test('empty notes fail check and plan with nothing on stdout', () => {
-		app('plane-a', '0.1.0-rc.1', '## [Unreleased]\n\n');
+		app('plane-a', '0.1.0', '## 0.1.0\n\n');
 		const expected = {
 			code: 1,
 			stdout: '',
-			stderr: 'release: plane-a: CHANGELOG.md has no notes under ## [Unreleased]\n',
+			stderr: 'release: plane-a: CHANGELOG.md has no notes under ## 0.1.0\n',
 		};
 		expect(run(['check'], root)).toEqual(expected);
 		expect(run(['plan'], root)).toEqual(expected);
@@ -98,25 +93,25 @@ describe('check and plan', () => {
 
 	test('problems of several apps are listed one per line', () => {
 		app('plane-a', '0.1', notes);
-		app('plane-b', '0.1.0-rc.1');
+		app('plane-b', '0.1.0');
 		expect(run(['check'], root).stderr).toBe(
-			"release: plane-a: invalid version '0.1' (want X.Y.Z or X.Y.Z-<pre-release>)\nrelease: plane-b: no CHANGELOG.md\n",
+			"release: plane-a: invalid version '0.1' (want X.Y.Z)\nrelease: plane-b: no CHANGELOG.md\n",
 		);
 	});
 });
 
 describe('notes', () => {
 	test('prints the body and a newline', () => {
-		app('plane-a', '0.1.0-rc.1', notes);
-		expect(run(['notes', 'plane-a', '0.1.0-rc.1'], root)).toEqual({
+		app('plane-a', '0.1.0', notes);
+		expect(run(['notes', 'plane-a', '0.1.0'], root)).toEqual({
 			code: 0,
-			stdout: '### Added\n\n- a thing\n',
+			stdout: '### Minor Changes\n\n- a thing\n',
 			stderr: '',
 		});
 	});
 
 	test('an unknown app', () => {
-		app('plane-a', '0.1.0-rc.1', notes);
+		app('plane-a', '0.1.0', notes);
 		expect(run(['notes', 'plane-z', '0.1.0'], root)).toEqual({
 			code: 1,
 			stdout: '',
@@ -125,20 +120,25 @@ describe('notes', () => {
 	});
 
 	test('an invalid version', () => {
-		app('plane-a', '0.1.0-rc.1', notes);
+		app('plane-a', '0.1.0', notes);
 		expect(run(['notes', 'plane-a', '0.1'], root)).toEqual({
 			code: 1,
 			stdout: '',
 			stderr: "release: invalid version '0.1'\n",
 		});
+		expect(run(['notes', 'plane-a', '0.1.0-rc.1'], root)).toEqual({
+			code: 1,
+			stdout: '',
+			stderr: "release: invalid version '0.1.0-rc.1'\n",
+		});
 	});
 
 	test('a version without notes', () => {
-		app('plane-a', '0.1.0-rc.1', notes);
-		expect(run(['notes', 'plane-a', '0.1.0'], root)).toEqual({
+		app('plane-a', '0.1.0', notes);
+		expect(run(['notes', 'plane-a', '0.2.0'], root)).toEqual({
 			code: 1,
 			stdout: '',
-			stderr: 'release: plane-a: no notes for 0.1.0\n',
+			stderr: 'release: plane-a: no notes for 0.2.0\n',
 		});
 	});
 });
@@ -169,11 +169,6 @@ describe('floating', () => {
 		expect(run(['floating', 'plane-a', '0.2.0'], root)).toEqual({
 			code: 0,
 			stdout: '0.2\nlatest\n',
-			stderr: '',
-		});
-		expect(run(['floating', 'plane-a', '0.1.0-rc.1'], root)).toEqual({
-			code: 0,
-			stdout: '',
 			stderr: '',
 		});
 		tag('plane-a-v0.1.1');
@@ -255,9 +250,9 @@ describe('entry point', () => {
 	});
 
 	test('passes the arguments after the script', () => {
-		app('plane-a', '0.1.0-rc.1', notes);
-		expect(spawn('notes', 'plane-a', '0.1.0-rc.1').stdout.toString()).toBe(
-			'### Added\n\n- a thing\n',
+		app('plane-a', '0.1.0', notes);
+		expect(spawn('notes', 'plane-a', '0.1.0').stdout.toString()).toBe(
+			'### Minor Changes\n\n- a thing\n',
 		);
 	});
 });

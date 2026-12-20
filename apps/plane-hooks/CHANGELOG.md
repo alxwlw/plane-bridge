@@ -1,21 +1,5 @@
 # Changelog
 
-All notable changes to `plane-hooks` are documented in this file. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Releases are tagged `plane-hooks-v<version>`; how a
-release is cut: [RELEASING.md](../../RELEASING.md).
-
-## [Unreleased]
-
-### Added
-
-- A check run of a deploy service (`checks.runs`, e.g. Cloudflare Workers Builds) on the rule's branch becomes a GitHub Deployment and moves work items like any deploy; the App asks for `checks: read` and the `check_run` event.
-- A failed or timed-out check run of a `checks.runs` rule becomes a GitHub Deployment with a `failure` status and opens the deploy incident like any failed GitHub deployment; the next successful run resolves it. The `checks.recorded` log line carries the run's `conclusion`.
-
-### Fixed
-
-- The ghcr package page shows the app's description: the image index carries `org.opencontainers.image.description`.
-
 ## [0.1.0] - 2026-11-23
 
 The first stable release. Before it the image was published as `:main`, `:<commit sha>` and the pre-releases

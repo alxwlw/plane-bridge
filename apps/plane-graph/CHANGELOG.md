@@ -1,20 +1,5 @@
 # Changelog
 
-All notable changes to `plane-graph` are documented in this file. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Releases are tagged `plane-graph-v<version>`; how a
-release is cut: [RELEASING.md](../../RELEASING.md).
-
-## [Unreleased]
-
-### Changed
-
-- `scripts/demo.ts` shows an English demo by default; `--locale ru` shows the Russian one.
-
-### Fixed
-
-- The ghcr package page shows the app's description: the image index carries `org.opencontainers.image.description`.
-
 ## [0.1.0] - 2026-11-23
 
 The first stable release. Before it the image was published as `:main`, `:<commit sha>` and the pre-releases

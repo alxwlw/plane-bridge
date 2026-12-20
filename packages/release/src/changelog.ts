@@ -2,14 +2,12 @@ import { formatVersion, type Version } from './semver.ts';
 
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// The body of the section a version's notes live in: `## [Unreleased]` for a
-// pre-release, `## [X.Y.Z] - YYYY-MM-DD` for a stable version.
+// The body of a version's section: `## X.Y.Z`, as Changesets writes it, or
+// `## [X.Y.Z] - YYYY-MM-DD`, the form of the releases before Changesets.
 export function notesFor(changelog: string, version: Version): string | undefined {
 	const lines = changelog.split(/\r?\n/);
-	const heading =
-		version.prerelease.length > 0
-			? /^## \[Unreleased\] *$/
-			: new RegExp(`^## \\[${escape(formatVersion(version))}\\] - \\d{4}-\\d{2}-\\d{2} *$`);
+	const v = escape(formatVersion(version));
+	const heading = new RegExp(`^## (?:${v}|\\[${v}\\] - \\d{4}-\\d{2}-\\d{2}) *$`);
 	const start = lines.findIndex((l) => heading.test(l));
 	if (start === -1) return undefined;
 	const body: string[] = [];
