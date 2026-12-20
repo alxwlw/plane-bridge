@@ -1,7 +1,7 @@
 import { assess, floatingTags, releasedVersions } from './assess.ts';
 import { notesFor } from './changelog.ts';
 import { readApps } from './repo.ts';
-import { parseVersion } from './semver.ts';
+import { parseReleaseVersion } from './semver.ts';
 
 type Result = { code: number; stdout: string; stderr: string };
 
@@ -29,7 +29,7 @@ export function run(args: string[], root: string): Result {
 		}
 		const include = assessed
 			.filter((a) => a.status === 'pending')
-			.map((a) => ({ app: a.app, version: a.version, prerelease: a.prerelease }));
+			.map((a) => ({ app: a.app, version: a.version }));
 		return {
 			code: 0,
 			stdout: `matrix=${JSON.stringify({ include })}\ncount=${include.length}\n`,
@@ -40,7 +40,7 @@ export function run(args: string[], root: string): Result {
 	if ((command === 'notes' || command === 'floating') && args.length === 3 && app && version) {
 		const input = readApps(root).find((a) => a.app === app);
 		if (!input) return fail(`unknown app '${app}'`);
-		const parsed = parseVersion(version);
+		const parsed = parseReleaseVersion(version);
 		if (!parsed) return fail(`invalid version '${version}'`);
 		if (command === 'notes') {
 			const notes = input.changelog === undefined ? undefined : notesFor(input.changelog, parsed);

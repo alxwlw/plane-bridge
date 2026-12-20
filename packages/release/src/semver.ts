@@ -14,6 +14,12 @@ export function parseVersion(text: string): Version | undefined {
 	};
 }
 
+// A version an app can be released as. Pre-releases are not cut: only old tags carry one.
+export function parseReleaseVersion(text: string): Version | undefined {
+	const v = parseVersion(text);
+	return v === undefined || v.prerelease.length > 0 ? undefined : v;
+}
+
 export function formatVersion(v: Version): string {
 	const core = `${v.major}.${v.minor}.${v.patch}`;
 	return v.prerelease.length === 0 ? core : `${core}-${v.prerelease.join('.')}`;

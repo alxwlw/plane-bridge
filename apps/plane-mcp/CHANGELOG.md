@@ -1,12 +1,5 @@
 # Changelog
 
-All notable changes to `plane-mcp` are documented in this file. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Releases are tagged `plane-mcp-v<version>`; how a
-release is cut: [RELEASING.md](../../RELEASING.md).
-
-## [Unreleased]
-
 ## [0.1.0] - 2026-12-01
 
 The first stable release, checked live against a self-hosted Plane Commercial Edition v4.1.0 (Business and Free

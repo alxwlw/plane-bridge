@@ -68,7 +68,6 @@ jobs:
     env:
       APP: ${{ matrix.app }}
       VERSION: ${{ matrix.version }}
-      PRERELEASE: ${{ matrix.prerelease }}
       IMAGE: ghcr.io/alxwlw/${{ matrix.app }}
       DRY_RUN: ${{ github.event_name == 'pull_request' }}
     steps:
@@ -142,9 +141,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           flags=()
-          if [ "$PRERELEASE" = true ]; then
-            flags+=(--prerelease)
-          fi
           if ! grep -qx latest "$RUNNER_TEMP/floating"; then
             flags+=(--latest=false)
           fi
