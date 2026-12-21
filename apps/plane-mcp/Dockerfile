@@ -17,7 +17,7 @@ COPY packages/plane-kit/package.json packages/plane-kit/
 COPY packages/release/package.json packages/release/
 RUN pnpm install --frozen-lockfile --prod --ignore-scripts --filter @alxwlw/plane-mcp...
 
-FROM oven/bun:1.4.5-alpine AS build
+FROM oven/bun:1.5.0-alpine AS build
 WORKDIR /src
 COPY --from=deps /src ./
 COPY apps/plane-mcp/src apps/plane-mcp/src
@@ -25,7 +25,7 @@ COPY packages/plane-app/src packages/plane-app/src
 COPY packages/plane-kit/src packages/plane-kit/src
 RUN bun build apps/plane-mcp/src/main.ts --target=bun --outfile=/out/index.js
 
-FROM oven/bun:1.4.5-alpine
+FROM oven/bun:1.5.0-alpine
 WORKDIR /app
 COPY --from=build /out/index.js ./index.js
 USER bun

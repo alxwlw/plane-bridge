@@ -1,6 +1,6 @@
 # plane-miro — Plane ↔ Miro service.
 # Build context: the repository root (docker build -f apps/plane-miro/Dockerfile .). The image carries packages/plane-app and packages/plane-kit as its only dependencies, copied as source. Nothing is installed.
-FROM oven/bun:1.4.5-alpine
+FROM oven/bun:1.5.0-alpine
 
 WORKDIR /app
 COPY apps/plane-miro/tsconfig.json ./
