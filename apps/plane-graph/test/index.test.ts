@@ -1,13 +1,6 @@
 // Adapted from apps/plane-miro/test/index.test.ts.
 import { createHmac } from 'node:crypto';
-import {
-	appendFileSync,
-	cpSync,
-	existsSync,
-	mkdtempSync,
-	rmSync,
-	writeFileSync,
-} from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
