@@ -39,6 +39,9 @@ const EVENT_KINDS: readonly EventKind[] = ['created', 'closed', 'mention'];
 const SNOWFLAKE = /^\d{17,20}$/;
 // A Plane id: a UUID, any case.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Plane sends its ids in lower case, while the tenant table, hidden projects, channels and users compare
+// exactly: a UUID is read in lower case, any other string stays as written.
+const planeId = (value: string): string => (UUID.test(value) ? value.toLowerCase() : value);
 const PUBLIC_KEY = /^[0-9a-f]{64}$/i;
 const TENANT_ID = /^[a-z][a-z0-9]{0,15}$/;
 
@@ -198,7 +201,7 @@ function parseTenant(
 	const id = str(raw, 'id', at, TENANT_ID, 'a-z then up to 15 of a-z0-9');
 	const guildId = str(raw, 'guildId', at, SNOWFLAKE, 'a snowflake (17-20 digits)');
 	const workspace = str(raw, 'workspace', at);
-	const workspaceId = str(raw, 'workspaceId', at, UUID, 'a UUID');
+	const workspaceId = planeId(str(raw, 'workspaceId', at, UUID, 'a UUID'));
 	let locale: Locale = DEFAULT_LOCALE;
 	if (raw.locale !== undefined) {
 		if (isLocale(raw.locale)) locale = raw.locale;
@@ -211,7 +214,7 @@ function parseTenant(
 	else {
 		unknownKeys(raw.plane, ['clientId', 'appInstallationId'], `${at}.plane`);
 		clientId = str(raw.plane, 'clientId', `${at}.plane`);
-		appInstallationId = str(raw.plane, 'appInstallationId', `${at}.plane`);
+		appInstallationId = planeId(str(raw.plane, 'appInstallationId', `${at}.plane`));
 	}
 
 	const serviceChannelId = nullableId(
@@ -234,7 +237,7 @@ function parseTenant(
 		if (!Array.isArray(raw.hiddenProjects)) fail(`${at}.hiddenProjects must be an array`);
 		else
 			raw.hiddenProjects.forEach((p, j) => {
-				if (typeof p === 'string' && UUID.test(p)) hiddenProjects.push(p);
+				if (typeof p === 'string' && UUID.test(p)) hiddenProjects.push(planeId(p));
 				else fail(`${at}.hiddenProjects[${j}] must be a UUID`);
 			});
 	}
@@ -251,8 +254,9 @@ function parseTenant(
 			}
 			unknownKeys(c, ['channelId', 'projectId', 'moduleId', 'events'], path);
 			const channelId = str(c, 'channelId', path, SNOWFLAKE, 'a snowflake (17-20 digits)');
-			const projectId = str(c, 'projectId', path, UUID, 'a UUID');
-			const moduleId = nullableId(c, 'moduleId', path, UUID, 'a UUID or null');
+			const projectId = planeId(str(c, 'projectId', path, UUID, 'a UUID'));
+			const rawModuleId = nullableId(c, 'moduleId', path, UUID, 'a UUID or null');
+			const moduleId = rawModuleId === null ? null : planeId(rawModuleId);
 			let events: EventKind[] = [...EVENT_KINDS];
 			if (c.events !== undefined) {
 				const list = c.events;
@@ -281,7 +285,7 @@ function parseTenant(
 				return;
 			}
 			unknownKeys(u, ['plane', 'discord'], path);
-			const plane = str(u, 'plane', path);
+			const plane = planeId(str(u, 'plane', path));
 			const discord = str(u, 'discord', path, SNOWFLAKE, 'a snowflake (17-20 digits)');
 			if (plane && planeIds.has(plane)) fail(`${path}.plane is a duplicate`);
 			if (discord && discordIds.has(discord)) fail(`${path}.discord is a duplicate`);

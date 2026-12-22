@@ -278,6 +278,71 @@ describe('loadConfig', () => {
 		expect(load(EXAMPLE).dbPath).toBe('/data/plane-discord.sqlite');
 	});
 
+	test('UUID заглавными читаются строчными во всех полях', () => {
+		const ids = {
+			workspaceId: '0000000a-0000-4000-8000-00000000000a',
+			appInstallationId: '0000000b-0000-4000-8000-00000000000b',
+			hidden: '0000000c-0000-4000-8000-00000000000c',
+			projectId: '0000000d-0000-4000-8000-00000000000d',
+			moduleId: '0000000e-0000-4000-8000-00000000000e',
+			user: '0000000f-0000-4000-8000-00000000000f',
+		};
+		const file = example();
+		const first = file.tenants[0]!;
+		first.workspaceId = ids.workspaceId.toUpperCase();
+		(first.plane as Record<string, unknown>).appInstallationId =
+			ids.appInstallationId.toUpperCase();
+		first.hiddenProjects = [ids.hidden.toUpperCase()];
+		const channel = (first.channels as Array<Record<string, unknown>>)[0]!;
+		channel.projectId = ids.projectId.toUpperCase();
+		channel.moduleId = ids.moduleId.toUpperCase();
+		(first.users as Array<Record<string, unknown>>)[0]!.plane = ids.user.toUpperCase();
+		const [tenant] = load(file).tenants;
+		expect(tenant?.workspaceId).toBe(ids.workspaceId);
+		expect(tenant?.auth.appInstallationId).toBe(ids.appInstallationId);
+		expect(tenant?.hiddenProjects).toEqual([ids.hidden]);
+		expect(tenant?.channels[0]?.projectId).toBe(ids.projectId);
+		expect(tenant?.channels[0]?.moduleId).toBe(ids.moduleId);
+		expect(tenant?.users[0]?.plane).toBe(ids.user);
+	});
+
+	test('не-UUID в users.plane и appInstallationId и clientId остаются как написаны', () => {
+		const file = example();
+		const first = file.tenants[0]!;
+		first.plane = { clientId: 'Client-A', appInstallationId: 'Inst-A' };
+		(first.users as Array<Record<string, unknown>>)[0]!.plane = 'User-A';
+		const [tenant] = load(file).tenants;
+		expect(tenant?.auth.clientId).toBe('Client-A');
+		expect(tenant?.auth.appInstallationId).toBe('Inst-A');
+		expect(tenant?.users[0]?.plane).toBe('User-A');
+	});
+
+	test('повтор workspaceId и users.plane в другом регистре — ошибка', () => {
+		const workspaceId = '0000000a-0000-4000-8000-00000000000a';
+		const plane = '0000000f-0000-4000-8000-00000000000f';
+		const file = example();
+		const first = file.tenants[0]!;
+		first.workspaceId = workspaceId;
+		first.users = [
+			{ plane, discord: '444444444444444444' },
+			{ plane: plane.toUpperCase(), discord: '555555555555555555' },
+		];
+		file.tenants.push({
+			...first,
+			id: 'beta',
+			guildId: '666666666666666666',
+			workspaceId: workspaceId.toUpperCase(),
+		});
+		const env = {
+			...BASE_ENV,
+			PLANE_DISCORD_BETA_PLANE_SECRET: 'x',
+			PLANE_DISCORD_BETA_WEBHOOK_SECRET: 'y',
+		};
+		const message = errorOf(() => load(file, env));
+		expect(message).toContain('tenants[1].workspaceId is a duplicate');
+		expect(message).toContain('tenants[0].users[1].plane is a duplicate');
+	});
+
 	const badFile: Array<[string, (t: Record<string, any>) => void, string]> = [
 		['workspace пуст', (t) => (t.workspace = ' '), 'tenants[0].workspace'],
 		['workspace не строка', (t) => (t.workspace = 5), 'tenants[0].workspace'],
