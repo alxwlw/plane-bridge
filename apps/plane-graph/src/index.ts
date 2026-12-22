@@ -5,9 +5,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { botTokenAuth, type Fetch } from '@alxwlw/plane-app';
+import { planeHttp } from '@alxwlw/plane-app/http';
 import { planeWebhook } from '@alxwlw/plane-app/webhook';
 import { jsonLog, type Log } from '@alxwlw/plane-kit/log';
 import { SerialQueue } from '@alxwlw/plane-kit/queue';
+import { SlidingWindow } from '@alxwlw/plane-kit/rate';
 
 import { type Config, loadConfig, PLANE_SCOPES, type TenantConfig } from './config.ts';
 import { PlaneClient, type PlaneReader } from './plane/client.ts';
@@ -191,20 +193,26 @@ export async function startService(
 	for (const tenant of config.tenants.values()) {
 		const plane =
 			options.plane?.(tenant) ??
-			new PlaneClient({
-				baseUrl: config.planeUrl,
-				workspace: tenant.workspaceSlug,
-				fetch: options.fetch,
-				auth: botTokenAuth({
+			new PlaneClient(
+				planeHttp({
 					planeUrl: config.planeUrl,
-					clientId: tenant.clientId,
-					clientSecret: tenant.planeSecret,
-					appInstallationId: tenant.installationId,
-					scopes: PLANE_SCOPES,
+					workspace: tenant.workspaceSlug,
 					fetch: options.fetch,
-					now,
+					auth: botTokenAuth({
+						planeUrl: config.planeUrl,
+						clientId: tenant.clientId,
+						clientSecret: tenant.planeSecret,
+						appInstallationId: tenant.installationId,
+						scopes: PLANE_SCOPES,
+						fetch: options.fetch,
+						now,
+					}),
+					// ~6 % of the ~5000/min the bot token showed (owner ruling R24, 2026-11-01; plane-hooks keeps 50).
+					// About 100 refreshes take ~40 s, a reconcile ~3 min.
+					limiter: new SlidingWindow({ max: 300, windowMs: 60_000 }),
+					maxPages: 200,
 				}),
-			});
+			);
 		const queue = new SerialQueue({
 			log: ({ event, ...rest }) =>
 				log({

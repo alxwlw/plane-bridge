@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { LogEntry } from '@alxwlw/plane-kit/log';
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 
 import { PLANE_SCOPES } from '../src/config.ts';
 import type { CopyView } from '../src/contract.ts';
@@ -296,6 +296,53 @@ describe('клиент Plane', () => {
 			'https://plane.example.com/api/v1/workspaces/example-ws/projects/',
 		);
 		expect(read?.init.headers).toMatchObject({ Authorization: 'Bearer bot-token' });
+	});
+
+	// A window of 50 requests a minute would hold the 51st for a minute, past the 5 s limit of a test.
+	test('пределы graph доходят до транспорта: 200 страниц без ожидания окна', async () => {
+		const w = world();
+		let n = 0;
+		const reads: string[] = [];
+		w.options.plane = undefined;
+		w.options.fetch = async (input) => {
+			if (input.endsWith('/auth/o/token/'))
+				return Response.json({ access_token: 'bot-token', expires_in: 3600 });
+			reads.push(new URL(input).pathname);
+			return Response.json({ results: [], next_page_results: true, next_cursor: `100:${++n}:0` });
+		};
+		await start(w);
+		expect(reads).toHaveLength(200);
+		expect(new Set(reads)).toEqual(new Set(['/api/v1/workspaces/example-ws/projects/']));
+		expect(w.entries().find((e) => e.event === 'sync.failed')).toMatchObject({
+			error: 'Plane GET /projects/: more than 200 pages',
+		});
+	});
+
+	test('лимит бота: 300 запросов в минуту', async () => {
+		const w = world();
+		let n = 0;
+		w.options.plane = undefined;
+		w.options.drainMs = 0;
+		w.options.fetch = async (input) => {
+			if (input.endsWith('/auth/o/token/'))
+				return Response.json({ access_token: 'bot-token', expires_in: 3600 });
+			return Response.json({ results: [], next_page_results: true, next_cursor: `100:${++n}:0` });
+		};
+		// The window sleeps with Bun.sleep: caught here, so no timer of a minute outlives the test.
+		const sleep = spyOn(Bun, 'sleep').mockImplementation(() => new Promise<void>(() => {}));
+		try {
+			await start(w);
+			expect(n).toBe(200);
+			// The retry of the failed reconcile: 100 more requests fit the window, the 301st waits.
+			w.armed()[0]?.fire();
+			for (let i = 0; i < 1000 && sleep.mock.calls.length === 0; i++) await flush();
+			expect(n).toBe(300);
+			const waits = sleep.mock.calls[0]?.[0] as number;
+			expect(waits).toBeGreaterThan(55_000);
+			expect(waits).toBeLessThanOrEqual(60_000);
+		} finally {
+			sleep.mockRestore();
+		}
 	});
 });
 

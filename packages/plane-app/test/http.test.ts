@@ -116,6 +116,28 @@ describe('request', () => {
 		expect(t.calls).toHaveLength(2);
 	});
 
+	test('the retry after a 401 carries the fresh token', async () => {
+		let n = 0;
+		const sent: unknown[] = [];
+		const http = planeHttp({
+			planeUrl: 'https://plane.example.com',
+			workspace: 'example-ws',
+			auth: {
+				headers: () => Promise.resolve({ Authorization: `Bearer tok-${n}` }),
+				invalidate: () => {
+					n++;
+				},
+			},
+			limiter: { acquire: () => Promise.resolve() },
+			fetch: (_url, init) => {
+				sent.push((init.headers as Record<string, string>).Authorization);
+				return Promise.resolve(new Response('{}', { status: sent.length === 1 ? 401 : 200 }));
+			},
+		});
+		await http.request('GET', path`/projects/`);
+		expect(sent).toEqual(['Bearer tok-0', 'Bearer tok-1']);
+	});
+
 	test('an allowed status returns, others throw without the body', async () => {
 		const s = setup([{ status: 404, text: '<html>not found</html>' }]);
 		expect(await s.make().request('GET', path`/x/`, { allowed: [404] })).toEqual({
@@ -136,8 +158,10 @@ describe('request', () => {
 	});
 
 	test('a 2xx that is not JSON throws', async () => {
-		const s = setup([{ status: 200, text: '<html></html>' }]);
-		await expect(s.make().request('GET', path`/x/`)).rejects.toThrow('response is not JSON');
+		const s = setup([{ status: 200, text: '<html>secret-page</html>' }]);
+		await expect(s.make().request('GET', path`/x/`)).rejects.toThrow(
+			new Error('Plane GET /x/: response is not JSON'),
+		);
 	});
 
 	test('a refused connection or a timeout is status 0', async () => {
@@ -193,19 +217,24 @@ describe('listAll', () => {
 	});
 
 	test('takes a bare array as the whole list', async () => {
-		const s = setup([{ status: 200, body: [{ id: 'a' }, 5, { id: 'b' }] }]);
+		const s = setup([{ status: 200, body: [{ id: 'a' }, 5, 'junk', null, { id: 'b' }] }]);
 		expect(await s.make().listAll(path`/projects/`)).toEqual([{ id: 'a' }, { id: 'b' }]);
 	});
 
 	test('an unexpected shape throws', async () => {
-		for (const text of ['{"nope":1}', 'null', '"text"']) {
+		for (const text of ['', '{"nope":1}', 'null', '"text"']) {
 			const s = setup([{ status: 200, text }]);
-			await expect(s.make().listAll(path`/projects/`)).rejects.toThrow('unexpected list shape');
+			await expect(s.make().listAll(path`/projects/`)).rejects.toThrow(
+				new Error('Plane GET /projects/: unexpected list shape'),
+			);
 		}
 	});
 
 	test('keeps rows of earlier pages when a bare array ends the list; drops non-rows', async () => {
-		const s = setup([page([{ id: 'a' }, 7, [1]], 'c1'), { status: 200, body: [{ id: 'b' }] }]);
+		const s = setup([
+			page([{ id: 'a' }, 7, [1], null], 'c1'),
+			{ status: 200, body: [{ id: 'b' }] },
+		]);
 		expect(await s.make().listAll(path`/projects/`)).toEqual([{ id: 'a' }, { id: 'b' }]);
 	});
 
@@ -239,8 +268,17 @@ describe('listAll', () => {
 				'pagination does not advance',
 			);
 		}
-		const s = setup([page([], 'c1'), page([], 'c1')]);
-		await expect(s.make().listAll(path`/projects/`)).rejects.toThrow('pagination does not advance');
+		const s = setup([page([], 'c1'), page([], 'c1'), page([])]);
+		await expect(s.make().listAll(path`/projects/`)).rejects.toThrow(
+			new Error('Plane GET /projects/: pagination does not advance'),
+		);
+		expect(s.calls).toHaveLength(2);
+
+		// A page that promises another one and has no cursor at all.
+		const lost = setup([{ status: 200, body: { results: [], next_page_results: true } }]);
+		await expect(lost.make().listAll(path`/projects/`)).rejects.toThrow(
+			'pagination does not advance',
+		);
 	});
 });
 
