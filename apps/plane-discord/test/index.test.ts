@@ -36,6 +36,8 @@ import {
 	signed,
 	signer,
 	start,
+	TENANTS,
+	WORKSPACE,
 	world,
 } from './index-world.ts';
 
@@ -178,6 +180,97 @@ describe('startService', () => {
 		expect(w.discord.find((c) => c.path === '/users/@me/channels')?.body).toEqual({
 			recipient_id: DM_USER,
 		});
+	});
+
+	// Letters in the id on purpose: toUpperCase() leaves a digits-only UUID as it is.
+	const lower = '0000000e-0000-4000-8000-00000000000f';
+	const configured = (edit: (tenant: any) => void, w = world()) => {
+		const file = JSON.parse(TENANTS);
+		edit(file.tenants[0]);
+		w.options.readFile = () => JSON.stringify(file);
+		return start(w);
+	};
+	// The stock fake lists PROJECT only: an event of a project it does not list reaches no channel at all.
+	const listingLower = () => {
+		const w = world();
+		const stock = w.options.fetch;
+		w.options.fetch = async (url, init) =>
+			new URL(url).pathname.endsWith('/projects/')
+				? json({
+						results: [{ id: lower, identifier: 'LAB', name: 'Lab' }],
+						next_page_results: false,
+					})
+				: stock(url, init);
+		return w;
+	};
+
+	test('workspaceId конфига заглавными: доставка со строчным id принимается', async () => {
+		const { w, service, url } = configured((t) => {
+			expect(t.workspaceId).toBe(WORKSPACE);
+			t.workspaceId = lower.toUpperCase();
+		});
+		const res = await post(
+			url(''),
+			signed('plane-app-workitem-created', (b) => {
+				b.workspace_id = lower;
+			}),
+		);
+		expect(res.status).toBe(200);
+		await service.idle();
+		expect(w.entries().filter((e) => e.event === 'plane.rejected')).toEqual([]);
+		expect(messages(w)).toHaveLength(1);
+	});
+
+	test('hiddenProjects заглавными: событие скрытого проекта в Discord не уходит', async () => {
+		const { w, service, url } = configured((t) => {
+			t.channels[0].projectId = lower;
+			t.hiddenProjects = [lower.toUpperCase()];
+		}, listingLower());
+		const res = await post(
+			url(''),
+			signed('plane-app-workitem-created', (b) => {
+				b.data.project = lower;
+			}),
+		);
+		expect(res.status).toBe(200);
+		await service.idle();
+		expect(w.entries().some((e) => e.event === 'plane.accepted')).toBe(true);
+		expect(w.discord.filter((c) => c.method === 'POST')).toEqual([]);
+	});
+
+	test('channels.projectId заглавными: событие проекта приходит в канал', async () => {
+		const { w, service, url } = configured(
+			(t) => (t.channels[0].projectId = lower.toUpperCase()),
+			listingLower(),
+		);
+		const res = await post(
+			url(''),
+			signed('plane-app-workitem-created', (b) => {
+				b.data.project = lower;
+			}),
+		);
+		expect(res.status).toBe(200);
+		await service.idle();
+		expect(messages(w)).toHaveLength(1);
+	});
+
+	test('users.plane заглавными: назначенный получает личное сообщение', async () => {
+		const { w, service, url } = configured((t) => (t.users[0].plane = lower.toUpperCase()));
+		const res = await post(
+			url(''),
+			signed('plane-app-workitem-assigned', (b) => {
+				b.data.assignees = [{ id: lower }];
+				b.activity.field = 'assignees';
+				b.activity.old_value = '';
+				b.activity.new_value = 'User5';
+				b.activity.old_identifier = null;
+				b.activity.new_identifier = lower;
+			}),
+		);
+		expect(res.status).toBe(200);
+		await service.idle();
+		const dms = w.discord.filter((c) => c.method === 'POST' && c.path === '/channels/dm1/messages');
+		expect(dms).toHaveLength(1);
 	});
 
 	test('тип канала запоминается: два события — один GET /channels', async () => {

@@ -246,7 +246,7 @@ listing every problem; the message names variables and JSON paths, never values.
 Tenants: [`tenants.example.json`](tenants.example.json) shows every key (tenant id, Discord server,
 Plane workspace and its UUID, the app's client id and installation id, the service channel, the channel
 map with optional module and event set, the user table, hidden projects, `locale`). The tenant id matches
-`^[a-z][a-z0-9]{0,15}$`.
+`^[a-z][a-z0-9]{0,15}$`. UUIDs may be written in any case: they are read in lower case, as Plane sends them.
 
 `locale` is `en` (the default) or `ru`. Every text the bot writes (channel posts, cards, notifications, DMs, replies and command names) is in the tenant's language; logs, startup errors and the operator scripts are English. A request whose tenant is unknown is answered in English. A change takes effect after a restart.
 
