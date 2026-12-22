@@ -362,6 +362,50 @@ describe('клиент Plane', () => {
 			sleep.mockRestore();
 		}
 	});
+
+	test('у каждого тенанта своё окно запросов', async () => {
+		const w = world();
+		const acme = JSON.parse(TENANTS).tenants[0];
+		const beta = {
+			...acme,
+			id: 'beta',
+			workspaceSlug: 'second-ws',
+			workspaceId: '00000000-0000-4000-8000-000000000003',
+		};
+		w.options.readFile = () => JSON.stringify({ tenants: [acme, beta] });
+		Object.assign(w.env, {
+			PLANE_GRAPH_BETA_PLANE_SECRET: 'beta-plane-secret',
+			PLANE_GRAPH_BETA_WEBHOOK_SECRET: 'beta-webhook-secret',
+			PLANE_GRAPH_BETA_READ_KEY: 'beta-read-key',
+			PLANE_GRAPH_BETA_AGENT_KEY: 'beta-agent-key',
+		});
+		const reads: Record<string, number> = {};
+		let n = 0;
+		w.options.plane = undefined;
+		w.options.drainMs = 0;
+		w.options.fetch = async (input) => {
+			if (input.endsWith('/auth/o/token/'))
+				return Response.json({ access_token: 'bot-token', expires_in: 3600 });
+			const slug = new URL(input).pathname.split('/')[4] as string;
+			reads[slug] = (reads[slug] ?? 0) + 1;
+			return Response.json({ results: [], next_page_results: true, next_cursor: `100:${++n}:0` });
+		};
+		// The window sleeps with Bun.sleep: caught here, so a shared window shows as a call and nothing hangs.
+		const sleep = spyOn(Bun, 'sleep').mockImplementation(() => new Promise<void>(() => {}));
+		try {
+			const service = await startService(w.env, w.options);
+			running.push(service);
+			let idle = false;
+			void service.idle().then(() => {
+				idle = true;
+			});
+			for (let i = 0; i < 1000 && !idle && sleep.mock.calls.length === 0; i++) await flush();
+			expect(sleep).not.toHaveBeenCalled();
+			expect(reads).toEqual({ 'example-ws': 200, 'second-ws': 200 });
+		} finally {
+			sleep.mockRestore();
+		}
+	});
 });
 
 describe('сверка по таймеру', () => {
