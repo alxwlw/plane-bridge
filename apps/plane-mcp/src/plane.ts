@@ -1,4 +1,4 @@
-import { isRow, optStr, type PlaneHttp, type Row, str } from '@alxwlw/plane-app/http';
+import { isRow, optStr, path, type PlaneHttp, type Row, str } from '@alxwlw/plane-app/http';
 import { ttl } from '@alxwlw/plane-kit/ttl';
 
 export type Priority = 'urgent' | 'high' | 'medium' | 'low' | 'none';
@@ -76,11 +76,10 @@ export function planeMcpClient(
 	opts: { cacheMs?: number; now?: () => number } = {},
 ): PlaneMcpApi {
 	const cacheMs = opts.cacheMs ?? 600_000;
-	const seg = encodeURIComponent;
 
 	const projects = ttl(
 		async () =>
-			(await http.listAll('/projects/'))
+			(await http.listAll(path`/projects/`))
 				.filter((row) => optStr(row, 'archived_at') === null)
 				.map((row) => ({
 					id: str(row, 'id'),
@@ -93,7 +92,7 @@ export function planeMcpClient(
 
 	const members = ttl(
 		async () =>
-			(await http.listAll('/members/')).map((row) => ({
+			(await http.listAll(path`/members/`)).map((row) => ({
 				id: str(row, 'id'),
 				displayName: str(row, 'display_name'),
 			})),
@@ -107,7 +106,7 @@ export function planeMcpClient(
 		openItemsOf: async (userId) => {
 			// The id goes into the query text: only a UUID is allowed there.
 			if (!UUID.test(userId)) throw new Error('user id is not a UUID');
-			const rows = await http.listAll('/work-items/', {
+			const rows = await http.listAll(path`/work-items/`, {
 				pql: `assignee = "${userId}" AND stateGroup IN openStates()`,
 				expand: 'state,project',
 				fields: 'id,name,sequence_id,project,state,priority,target_date',
@@ -115,7 +114,7 @@ export function planeMcpClient(
 			return rows.map(itemRow);
 		},
 		itemByKey: async (key) => {
-			const res = await http.request('GET', `/work-items/${seg(key)}/`, {
+			const res = await http.request('GET', path`/work-items/${key}/`, {
 				query: { expand: 'state,project' },
 				allowed: [404],
 			});
@@ -134,7 +133,7 @@ export function planeMcpClient(
 			};
 		},
 		comments: async (projectId, itemId) =>
-			(await http.listAll(`/projects/${seg(projectId)}/work-items/${seg(itemId)}/comments/`)).map(
+			(await http.listAll(path`/projects/${projectId}/work-items/${itemId}/comments/`)).map(
 				(row) => ({
 					id: str(row, 'id'),
 					html: optStr(row, 'comment_html') ?? '',
@@ -150,13 +149,13 @@ export function planeMcpClient(
 				assignees: item.assignees,
 			};
 			if (item.targetDate !== null) body.target_date = item.targetDate;
-			const res = await http.request('POST', `/projects/${seg(projectId)}/work-items/`, { body });
+			const res = await http.request('POST', path`/projects/${projectId}/work-items/`, { body });
 			return { id: str(res.body, 'id'), sequenceId: num(res.body, 'sequence_id') };
 		},
 		createComment: async (projectId, itemId, html) => {
 			const res = await http.request(
 				'POST',
-				`/projects/${seg(projectId)}/work-items/${seg(itemId)}/comments/`,
+				path`/projects/${projectId}/work-items/${itemId}/comments/`,
 				{ body: { comment_html: html } },
 			);
 			return { id: str(res.body, 'id') };
