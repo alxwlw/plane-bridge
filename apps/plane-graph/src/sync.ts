@@ -200,7 +200,7 @@ function acceptRunNow(d: SyncDeps, run: AgentRunIn, refresh: (ev: PlaneEvent) =>
 }
 
 /**
- * The `enqueue` of the server: turns Plane events into jobs of the tenant's queue. It never throws, the
+ * The `accept` of `planeWebhook`: turns Plane events into jobs of the tenant's queue. It never throws, the
  * delivery key is already claimed when it is called.
  */
 export function createRefresher(d: SyncDeps, queue: SerialQueue): (ev: PlaneEvent) => void {
