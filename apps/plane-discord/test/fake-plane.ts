@@ -142,8 +142,15 @@ export class FakePlane implements PlaneApi {
 		return found ? { id: found.id } : null;
 	}
 
-	/** Plane does not dedupe comments: a repeat creates a second one. */
+	/** 409 on a repeated external_source + external_id in the project, whatever the work item: `created: false` and the existing id. */
 	async createComment(projectId: string, workItemId: string, comment: NewComment): Promise<Upsert> {
+		const existing = this.comments.find(
+			(c) =>
+				c.projectId === projectId &&
+				c.externalSource === comment.external_source &&
+				c.externalId === comment.external_id,
+		);
+		if (existing) return { id: existing.id, created: false };
 		const id = `fake-c-${++this.#seq}`;
 		this.comments.push({
 			id,

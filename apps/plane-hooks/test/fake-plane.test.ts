@@ -42,6 +42,30 @@ describe('FakePlane: доставка', () => {
 		);
 	});
 
+	test('повтор external_id комментария в проекте — created false и id первого, и на другой задаче; другой source или проект — новый', async () => {
+		const plane = FakePlane.delivery();
+		const item = plane.addWorkItem('ENG-1', 'Todo');
+		const second = plane.addWorkItem('ENG-2', 'Todo');
+		const elsewhere = plane.addWorkItem('OPS-1', 'Todo');
+		const comment = (source: string) => ({
+			comment_html: '<p>c</p>',
+			external_id: 'x',
+			external_source: source,
+		});
+		const first = await plane.createComment('p-eng', item, comment('plane-hooks'));
+		expect(first.created).toBe(true);
+		const repeat = { id: first.id, created: false };
+		expect(await plane.createComment('p-eng', item, comment('plane-hooks'))).toEqual(repeat);
+		expect(await plane.createComment('p-eng', second, comment('plane-hooks'))).toEqual(repeat);
+		expect((await plane.createComment('p-eng', item, comment('other'))).created).toBe(true);
+		expect((await plane.createComment('p-ops', elsewhere, comment('plane-hooks'))).created).toBe(
+			true,
+		);
+		expect(plane.commentsOf(item)).toHaveLength(2);
+		expect(plane.commentsOf(second)).toHaveLength(0);
+		expect(plane.commentsOf(elsewhere)).toHaveLength(1);
+	});
+
 	test('createLink дважды — exists', async () => {
 		const plane = FakePlane.delivery();
 		const id = plane.addWorkItem('ENG-1', 'Todo');

@@ -16,8 +16,9 @@ import {
 /**
  * In-memory Plane. scripts/probe-plane.ts checks part of its semantics on the
  * real instance: a duplicate external_id answers 409 with the existing id (a
- * work item in its project; a comment repeated on the same work item), and a
- * lookup by external_id or by key answers 404 → null when nothing matches.
+ * work item in its project; a comment anywhere in the same project, per
+ * external_source), and a lookup by external_id or by key answers 404 → null
+ * when nothing matches.
  *
  * Archive (probe rows 14, same on a Business and a Free workspace): archiving
  * answers 400 unless the item's state group is completed/cancelled; an archived
@@ -28,8 +29,7 @@ import {
  * archived answers 404.
  *
  * Not checked by the probe, taken from Plane's source (`apps/api/plane/api/views/issue.py`):
- * the comment duplicate check spans the whole project, and a project the bot is
- * not a member of answers 403.
+ * a project the bot is not a member of answers 403.
  *
  * Duplicate checks are read-then-insert with a yield in between — like Plane's
  * own view code — so concurrent calls race here exactly as they would in prod.
