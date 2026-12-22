@@ -352,6 +352,40 @@ describe('planeWebhook', () => {
 			}
 	});
 
+	test('parse получает id из заголовка доставки, а без него — из сырого тела', async () => {
+		const { handler, accepted, logs } = setup({
+			parse: (d) => ({ kind: 'seen', tenant: d.tenant, eventKey: d.id }),
+		});
+		const raw = body();
+		for (const id of ['d-1', 'd-2', 'd-1'])
+			await handler(post(raw, sign(raw), { 'x-plane-delivery': id }));
+		await handler(signed(raw));
+		const digest = createHash('sha256').update(raw).digest('hex').slice(0, 32);
+		expect(accepted.map((e) => e.eventKey)).toEqual(['d-1', 'd-2', digest]);
+		expect(logs.map((l) => [l.event, l.eventKey])).toEqual([
+			['plane.accepted', 'd-1'],
+			['plane.accepted', 'd-2'],
+			['plane.duplicate', 'd-1'],
+			['plane.accepted', digest],
+		]);
+	});
+
+	test('accept бросил → internal, повтор той же доставки — дубликат', async () => {
+		let calls = 0;
+		const { handler, logs } = setup({
+			accept: () => {
+				if (++calls === 1) throw new Error('queue is full');
+			},
+		});
+		await handler(signed(body()));
+		await handler(signed(body()));
+		expect(logs).toStrictEqual([
+			rejected('internal'),
+			{ event: 'plane.duplicate', tenant: 'initech', kind: 'issue.created', eventKey: ITEM },
+		]);
+		expect(calls).toBe(1);
+	});
+
 	test('now по умолчанию — Date.now', async () => {
 		setSystemTime(new Date(5_000_000));
 		try {
