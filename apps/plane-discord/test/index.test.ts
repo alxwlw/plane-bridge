@@ -6,6 +6,8 @@ import { connect } from 'node:net';
 import { EventEmitter } from 'node:events';
 import { createHmac } from 'node:crypto';
 
+import { PlaneApiError } from '@alxwlw/plane-app/http';
+
 import {
 	installProcessHandlers,
 	intervalEvery,
@@ -14,8 +16,10 @@ import {
 	startService,
 } from '../src/index.ts';
 import { DEFAULT_LOCALE } from '@alxwlw/plane-kit/locale';
+import { describe as describeError } from '../src/discord/ix-common.ts';
 import { messages as catalog } from '../src/i18n.ts';
-import { commandPayload, submitPayload } from './discord-harness.ts';
+import { PlaneAuthError } from '../src/plane/auth.ts';
+import { chatInputPayload, commandPayload, submitPayload } from './discord-harness.ts';
 import { Store } from '../src/store.ts';
 import { fixture } from './fixtures.ts';
 import {
@@ -584,6 +588,63 @@ describe('startService: Plane и лимиты', () => {
 			body: new Uint8Array(9 * 1024 * 1024),
 		});
 		expect(post9.status).toBe(413);
+	});
+});
+
+describe('startService: Plane не отвечает', () => {
+	/** `/plane LAB-7` on a service whose Plane is down: what the user reads and the `ix.failed` line. */
+	async function card(w: ReturnType<typeof world>, base: string) {
+		await ask(
+			base,
+			chatInputPayload({
+				id: '800000000000000020',
+				guildId: GUILD,
+				name: 'plane',
+				options: [{ name: 'key', type: 3, value: 'LAB-7' }],
+			}),
+		);
+		const followup = () =>
+			w.discord.find((c) => c.method === 'POST' && c.path.startsWith('/webhooks/'));
+		await w.until(
+			() => followup() !== undefined && w.entries().some((e) => e.event === 'ix.failed'),
+		);
+		return {
+			reply: followup()?.body?.content,
+			line: w.entries().find((e) => e.event === 'ix.failed'),
+		};
+	}
+
+	test('Plane недоступен → «Plane не отвечает»: и когда токен уже есть, и когда его не выдали', async () => {
+		const warm = start();
+		await warm.w.until(() => warm.w.entries().some((e) => e.event === 'warm.ok'));
+		warm.w.behaviour.planeDown = true;
+		const withToken = await card(warm.w, warm.url(''));
+		expect(withToken.reply).toBe('Не получилось: Plane не отвечает.');
+		expect(withToken.line).toMatchObject({ error: 'PlaneApiError', status: 0 });
+
+		const down = world();
+		down.behaviour.planeDown = true;
+		const cold = start(down);
+		const withoutToken = await card(down, cold.url(''));
+		expect(withoutToken.reply).toBe('Не получилось: Plane не отвечает.');
+		expect(withoutToken.line).toMatchObject({ error: 'PlaneAuthError' });
+		expect(withoutToken.line).not.toHaveProperty('status');
+	});
+
+	test('текст ошибки Plane на обоих языках: статус 0 — «не отвечает», ответ и отказ в токене — прежние', () => {
+		const said = (error: unknown) =>
+			[catalog('en'), catalog('ru')].map((m) => describeError(m, error));
+		const silent = ['Plane is not responding', 'Plane не отвечает'];
+		expect(said(new PlaneApiError(0, 'GET', '/projects/'))).toEqual(silent);
+		expect(said(new PlaneAuthError(0))).toEqual(silent);
+		expect(said(new PlaneApiError(503, 'GET', '/projects/'))).toEqual([
+			'Plane answered 503',
+			'Plane ответил 503',
+		]);
+		const internal = ['internal error', 'внутренняя ошибка'];
+		expect(said(new PlaneAuthError(401))).toEqual(internal);
+		// 200 with a body that carries no token.
+		expect(said(new PlaneAuthError(200))).toEqual(internal);
 	});
 });
 

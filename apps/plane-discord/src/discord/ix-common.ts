@@ -6,6 +6,7 @@ import type { Log } from '@alxwlw/plane-kit/log';
 
 import { type Messages, messages } from '../i18n.ts';
 import type { TenantRuntime } from '../notify.ts';
+import { PlaneAuthError } from '../plane/auth.ts';
 import { workItemKey } from '../text.ts';
 import { CHANNEL, DiscordApiError } from './rest.ts';
 
@@ -50,6 +51,9 @@ export class Failure extends Error {}
 
 /** What the user is told; never the response body, never a path. */
 export function describe(m: Messages, error: unknown): string {
+	// Status 0, of a request or of the token request: no answer came.
+	if ((error instanceof PlaneApiError || error instanceof PlaneAuthError) && error.status === 0)
+		return m.planeNotResponding;
 	if (error instanceof PlaneApiError) return m.planeAnswered(error.status);
 	if (error instanceof DiscordApiError) return m.discordAnswered(error.status);
 	if (error instanceof Failure) return error.message;
