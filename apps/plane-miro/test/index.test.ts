@@ -1,6 +1,6 @@
 import { planeHttp } from '@alxwlw/plane-app/http';
 import { createHmac } from 'node:crypto';
-import { appendFileSync, cpSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -341,19 +341,22 @@ describe('startService', () => {
 	});
 
 	test('ошибка сборки фронта → исключение, порт не открыт, журнал пуст', async () => {
-		const webDir = mkdtempSync(join(tmpdir(), 'plane-miro-web-'));
-		try {
-			cpSync(join(import.meta.dir, '..', 'web'), webDir, { recursive: true });
-			appendFileSync(join(webDir, 'panel.ts'), '\nconst = ;\n');
-			const w = world();
-			w.options.webDir = webDir;
-			const file = dbFile();
-			await expect(startService({ ...ENV, PLANE_MIRO_DB: file }, w.options)).rejects.toThrow();
-			expect(w.lines).toEqual([]);
-			expect(existsSync(file)).toBe(false);
-		} finally {
-			rmSync(webDir, { recursive: true, force: true });
+		const webDir = dirname(dbFile());
+		for (const name of ['app', 'panel', 'card']) {
+			writeFileSync(join(webDir, `${name}.ts`), 'console.log(1);\n');
+			writeFileSync(join(webDir, `${name}.html`), '');
 		}
+		// контроль: с целыми заглушками тот же каталог собирается и сервис стартует
+		const valid = world();
+		valid.options.webDir = webDir;
+		await start(valid);
+		writeFileSync(join(webDir, 'panel.ts'), 'const = ;\n');
+		const w = world();
+		w.options.webDir = webDir;
+		const file = dbFile();
+		await expect(startService({ ...ENV, PLANE_MIRO_DB: file }, w.options)).rejects.toThrow();
+		expect(w.lines).toEqual([]);
+		expect(existsSync(file)).toBe(false);
 	});
 
 	test('запуск процесса с плохим конфигом → код 1 и имена переменных в stderr', async () => {
