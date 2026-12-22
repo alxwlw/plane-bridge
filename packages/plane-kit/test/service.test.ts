@@ -125,10 +125,10 @@ describe('serve: start and requests', () => {
 	});
 
 	test('/healthz is answered before the app', async () => {
-		let asked = 0;
+		const asked: string[] = [];
 		const { url } = start({
-			fetch: () => {
-				asked++;
+			fetch: (req) => {
+				asked.push(new URL(req.url).pathname);
 				return new Response('app');
 			},
 		});
@@ -140,10 +140,10 @@ describe('serve: start and requests', () => {
 		const post = await fetch(url('/healthz'), { method: 'POST' });
 		expect(post.status).toBe(405);
 		expect(await post.text()).toBe('method not allowed');
-		expect(asked).toBe(0);
+		expect(asked).not.toContain('/healthz');
 		// Only that path: its neighbours belong to the app.
 		expect(await (await fetch(url('/healthz/deep'))).text()).toBe('app');
-		expect(asked).toBe(1);
+		expect(asked).toContain('/healthz/deep');
 	});
 
 	test('a throwing handler is a 500 without the message', async () => {
@@ -197,14 +197,26 @@ describe('serve: start and requests', () => {
 	}, 10_000);
 
 	test('after a long request the connection is under the timeout again', async () => {
-		const { service } = start({ longRequest: () => true }, { idleTimeoutS: 1 });
-		const connection = await connect(service.port);
-		connection.socket.write('GET / HTTP/1.1\r\nHost: x\r\n\r\n');
-		await connection.until('app');
-		expect(connection.state).toMatchObject({ closed: false });
-		connection.socket.write('GET / HTTP/1.1\r\n');
-		// A connection left without a timeout is never closed: the test times out.
-		await connection.closed;
+		const { service } = start(
+			{
+				fetch: (req) => {
+					if (new URL(req.url).pathname === '/throws') throw new TypeError('secret-from-a-request');
+					return new Response('app');
+				},
+				longRequest: () => true,
+			},
+			{ idleTimeoutS: 1 },
+		);
+		const afterAnswer = async (path: string, answer: string) => {
+			const connection = await connect(service.port);
+			connection.socket.write(`GET ${path} HTTP/1.1\r\nHost: x\r\n\r\n`);
+			await connection.until(answer);
+			expect(connection.state).toMatchObject({ closed: false });
+			connection.socket.write('GET / HTTP/1.1\r\n');
+			// A connection left without a timeout is never closed: the test times out.
+			await connection.closed;
+		};
+		await Promise.all([afterAnswer('/', 'app'), afterAnswer('/throws', 'internal error')]);
 	}, 8_000);
 });
 
@@ -261,6 +273,35 @@ describe('serve: ticks', () => {
 			{ event: 'watchdog.failed', level: 'error', error: 'RangeError', at },
 		]);
 		expect(runs).toBe(3);
+	});
+
+	test('a failed run at start is one line and the service starts', async () => {
+		const { service, lines, url } = start({
+			ticks: [
+				{
+					name: 'prune',
+					everyMs: 60_000,
+					atStart: true,
+					run: () => {
+						throw new TypeError('secret-from-a-request');
+					},
+				},
+				{
+					name: 'warm',
+					everyMs: 60_000,
+					atStart: true,
+					run: () => Promise.reject(new RangeError('secret-from-a-request')),
+				},
+			],
+		});
+		await turn();
+		expect(lines.map((line) => [line.event, line['error']])).toEqual([
+			['listening', undefined],
+			['prune.failed', 'TypeError'],
+			['warm.failed', 'RangeError'],
+		]);
+		expect(service.port).toBeGreaterThan(0);
+		expect((await fetch(url('/'))).status).toBe(200);
 	});
 });
 
@@ -320,6 +361,85 @@ describe('serve: stop', () => {
 		expect(calls).toEqual(['job halffull', 'close']);
 		await connection.until('accepted');
 		expect(connection.state.received).toStartWith('HTTP/1.1 200');
+	});
+
+	/** A request whose handler waits on `release`, then queues a job; its sender hangs up. */
+	const hungUp = async (fail = false) => {
+		const queue = newQueue();
+		const entered = gate();
+		const release = gate();
+		const calls: string[] = [];
+		const { service, lines } = start({
+			fetch: async () => {
+				entered.open();
+				await release.wait;
+				queue.push('job', async () => void calls.push('job done'));
+				if (fail) throw new TypeError('secret-from-a-request');
+				return new Response('accepted');
+			},
+			idle: () => queue.idle(),
+			close: () => void calls.push('close'),
+		});
+		const connection = await connect(service.port);
+		connection.socket.write('GET / HTTP/1.1\r\nHost: x\r\n\r\n');
+		await entered.wait;
+		return { service, lines, calls, release, connection };
+	};
+
+	test.each(['before', 'after'])(
+		'waits for a handler whose sender hung up %s the stop',
+		async (when) => {
+			const { service, lines, calls, release, connection } = await hungUp();
+			if (when === 'before') {
+				connection.socket.destroy();
+				await Bun.sleep(20);
+			}
+			const stop = service.stop();
+			connection.socket.destroy();
+			await Bun.sleep(20);
+			expect(calls).toEqual([]);
+			release.open();
+			await stop;
+			expect(calls).toEqual(['job done', 'close']);
+			expect(lines.at(-1)).toEqual({ event: 'stopped', drained: true });
+		},
+	);
+
+	test('a handler that fails after its sender hung up does not fail the stop', async () => {
+		const { service, lines, calls, release, connection } = await hungUp(true);
+		connection.socket.destroy();
+		await Bun.sleep(20);
+		lines.length = 0;
+		const stop = service.stop();
+		await Bun.sleep(20);
+		release.open();
+		await expect(stop).resolves.toBeUndefined();
+		expect(calls).toEqual(['job done', 'close']);
+		// Bun does not call `error()` for a sender that is gone: no `server.error` either.
+		expect(lines).toEqual([{ event: 'stopped', drained: true }]);
+	});
+
+	test('a handler that never ends is given up after drainMs', async () => {
+		const entered = gate();
+		let closed = 0;
+		const { service, lines } = start(
+			{
+				fetch: () => {
+					entered.open();
+					return new Promise<Response>(() => {});
+				},
+				close: () => void closed++,
+			},
+			{ drainMs: 20 },
+		);
+		const connection = await connect(service.port);
+		connection.socket.write('GET / HTTP/1.1\r\nHost: x\r\n\r\n');
+		await entered.wait;
+		connection.socket.destroy();
+		await Bun.sleep(20);
+		await service.stop();
+		expect(closed).toBe(1);
+		expect(lines.at(-1)).toEqual({ event: 'stopped', level: 'warn', drained: false });
 	});
 
 	test('stops in order', async () => {
@@ -478,6 +598,18 @@ describe('serve: stop', () => {
 		]);
 	});
 
+	test('a source that throws does not leave the next one running', async () => {
+		let stopped = 0;
+		const { service } = start({
+			sources: [
+				{ start: () => {}, stop: throwing },
+				{ start: () => {}, stop: () => void stopped++ },
+			],
+		});
+		await expect(service.stop()).rejects.toBe(boom);
+		expect(stopped).toBe(1);
+	});
+
 	test('a source that rejects after the stop is logged and changes nothing', async () => {
 		const late = Promise.withResolvers<void>();
 		const { service, lines } = start({ sources: source(() => late.promise) });
@@ -496,6 +628,8 @@ function spawn(mode: string) {
 	const child = Bun.spawn([process.execPath, join('test', 'service-process.ts')], {
 		cwd: dirname(import.meta.dir),
 		env: { ...process.env, MODE: mode },
+		// Held open by this process: the child ends itself when the pipe does.
+		stdin: 'pipe',
 		stdout: 'pipe',
 		stderr: 'pipe',
 	});

@@ -6,6 +6,9 @@ import { runProcess, serve, type Service } from '@alxwlw/plane-kit/service';
 
 const mode = process.env['MODE'];
 
+// The test holds stdin open: a test run that dies takes this process with it.
+process.stdin.on('end', () => process.exit(99)).resume();
+
 const up = (): Service =>
 	serve(
 		{
@@ -28,8 +31,6 @@ await runProcess(() => {
 	if (mode === 'start-rejects') return Promise.reject(new Error('PORT is missing'));
 	if (mode === 'start-throws-a-string') return Promise.reject('PORT=secret');
 	if (mode === 'hang') {
-		// A pending promise alone does not keep a process alive.
-		setInterval(() => {}, 1_000);
 		process.stderr.write('starting\n');
 		return new Promise<Service>(() => {});
 	}

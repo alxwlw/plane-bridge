@@ -19,9 +19,10 @@ left). `serve` takes that with `log`, `port`, `tenants`, `idleTimeoutS` and `clo
 signals, the line about a rejection nobody awaited and the exit code.
 
 Start: the port, the `listening` line, the `atStart` ticks, the periodic ticks, the sources. Stop: the ticks are
-cancelled, the sources are told to stop and not awaited, the requests in flight finish, `idle` resolves, `close` runs,
-the `stopped` line is written. The requests and `idle` share one limit of 8 s, below the 10 s after which Docker kills
-a container, so keep `stop_grace_period` at 10 s or more.
+cancelled, the sources are told to stop and not awaited, the requests in flight finish, the handlers still running
+(their sender hung up) end, `idle` resolves, `close` runs, the `stopped` line is written. The requests, the handlers
+and `idle` share one limit of 8 s, below the 10 s after which Docker kills a container, so keep `stop_grace_period` at
+10 s or more.
 
 - `/healthz` is answered before the app: GET and HEAD give 200 `ok`, any other method 405.
 - A request body is up to 8 MiB; a connection that stays idle for `idleTimeoutS` (10 s) is cut.

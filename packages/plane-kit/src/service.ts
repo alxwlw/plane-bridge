@@ -21,7 +21,10 @@ export type Tick = {
 	atStart?: boolean;
 };
 
-/** Makes work on its own: started once the port is open, stopped before the drain. */
+/**
+ * Makes work on its own: started once the port is open, stopped before the drain. A `start` that throws makes `serve`
+ * throw with the port open and the ticks running.
+ */
 export type Source = { start: () => void; stop: () => void | Promise<void> };
 
 /** What an app is made of; the order in which the parts start and stop belongs to `serve`. */
@@ -71,24 +74,33 @@ export function serve(
 	options: ServeOptions = {},
 ): Service {
 	const idleTimeoutS = options.idleTimeoutS ?? app.idleTimeoutS ?? IDLE_TIMEOUT_S;
+	const answer = async (req: Request, srv: Bun.Server<unknown>) => {
+		if (!app.longRequest?.(req)) return app.fetch(req);
+		srv.timeout(req, 0);
+		try {
+			return await app.fetch(req);
+		} finally {
+			// The connection may stay open for the next request: it goes back under the normal timeout.
+			srv.timeout(req, idleTimeoutS);
+		}
+	};
+	// The handlers still running: the server forgets a request whose connection is gone, its handler goes on.
+	const running = new Set<Promise<Response>>();
 	const server = Bun.serve({
 		port: options.listenPort ?? app.port,
 		development: false,
 		maxRequestBodySize: MAX_REQUEST_BODY,
 		idleTimeout: idleTimeoutS,
-		async fetch(req, srv) {
+		fetch(req, srv) {
 			if (new URL(req.url).pathname === '/healthz')
 				return req.method === 'GET' || req.method === 'HEAD'
 					? plain(200, 'ok')
 					: plain(405, 'method not allowed');
-			if (!app.longRequest?.(req)) return app.fetch(req);
-			srv.timeout(req, 0);
-			try {
-				return await app.fetch(req);
-			} finally {
-				// The connection may stay open for the next request: it goes back under the normal timeout.
-				srv.timeout(req, idleTimeoutS);
-			}
+			const answered = answer(req, srv);
+			running.add(answered);
+			const done = () => void running.delete(answered);
+			answered.then(done, done);
+			return answered;
 		},
 		error(error) {
 			app.log({ event: 'server.error', level: 'error', ...failure(error) });
@@ -126,10 +138,15 @@ export function serve(
 				failed(error);
 			}
 		}
-		// The requests in flight first: a request queues its work before it answers.
+		// The requests in flight first: a request queues its work before it answers. `server.stop()` waits for the
+		// connections, so the handlers of a sender that hung up are awaited apart; their failures are not the stop's.
 		const drain = async () => {
 			let clean = true;
-			for (const step of [() => server.stop(), () => app.idle?.()]) {
+			for (const step of [
+				() => server.stop(),
+				() => Promise.allSettled(running),
+				() => app.idle?.(),
+			]) {
 				try {
 					await step();
 				} catch (error) {
