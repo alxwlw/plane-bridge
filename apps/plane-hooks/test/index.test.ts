@@ -158,6 +158,52 @@ describe('startService', () => {
 		after.close();
 	});
 
+	test.failing('остановка ждёт запрос в работе: все алерты пачки Grafana записаны', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'plane-hooks-index-'));
+		dirs.push(dir);
+		// A slow Plane: the batch is still being written when the stop begins.
+		const plane = FakePlane.delivery();
+		const createWorkItem = plane.createWorkItem.bind(plane);
+		const entered = Promise.withResolvers<void>();
+		plane.createWorkItem = async (projectId, item) => {
+			entered.resolve();
+			await Bun.sleep(50);
+			return createWorkItem(projectId, item);
+		};
+		const service = startService(envOf(join(dir, 'hooks.sqlite')), {
+			readFile: () => EXAMPLE,
+			write: () => {},
+			listenPort: 0,
+			every: () => () => {},
+			runtime: { plane: () => plane, sleep: async () => {} },
+		});
+		const reply = fetch(`http://localhost:${service.port}/hooks/acme/grafana`, {
+			method: 'POST',
+			headers: { authorization: `Bearer ph_${'b'.repeat(48)}` },
+			body: JSON.stringify({
+				alerts: ['one', 'two', 'three'].map((fingerprint) => ({
+					status: 'firing',
+					fingerprint,
+					labels: { alertname: fingerprint, severity: 'warning' },
+					annotations: {},
+					startsAt: '2026-10-06T10:00:00Z',
+				})),
+			}),
+		});
+		try {
+			await entered.promise;
+			await service.stop();
+			expect(
+				plane.workItems.filter((item) => item.project === 'p-inc').map((item) => item.external_id),
+			).toEqual(['one', 'two', 'three']);
+			expect((await reply).status).toBe(200);
+		} finally {
+			// The batch outlives the stop: it ends here, not under the next test.
+			await reply;
+			await service.stop();
+		}
+	});
+
 	test('плохой конфиг — одна ошибка с переменными, без значений', () => {
 		const env = envOf(':memory:');
 		const start = () =>

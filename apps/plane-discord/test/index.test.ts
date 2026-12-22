@@ -626,6 +626,40 @@ describe('startService: остановка', () => {
 		await stopping;
 		expect(messages(w)).toHaveLength(1);
 	});
+
+	test.failing('остановка ждёт работу после ответа: задача из формы создана', async () => {
+		const w = world();
+		const planeAndDiscord = w.options.fetch;
+		// A slow Plane: the form is answered long before the work item is made.
+		w.options.fetch = async (url, init) => {
+			if (init.method === 'POST' && new URL(url).pathname.endsWith('/work-items/'))
+				await Bun.sleep(50);
+			return planeAndDiscord(url, init);
+		};
+		const { service, url } = start(w);
+		const opened = await ask(url(''), command(CHANNEL, '800000000000000024'));
+		const sent = await ask(
+			url(''),
+			submitPayload({
+				id: '800000000000000025',
+				guildId: GUILD,
+				customId: opened.body.data.custom_id as string,
+				texts: { title: 'Fix login', description: 'text' },
+			}),
+		);
+		const over = () => w.entries().some((e) => e.event === 'ix.done' || e.event === 'ix.failed');
+		try {
+			expect(sent.body.type).toBe(5);
+			await service.stop();
+			expect(
+				w.planeRequests.filter((r) => r.method === 'POST' && r.path.endsWith('/work-items/')),
+			).toHaveLength(1);
+			expect(w.entries().filter((e) => e.event === 'ix.done')).toHaveLength(1);
+		} finally {
+			// The work outlives the stop: it ends here, not under the next test.
+			await w.until(over);
+		}
+	});
 });
 
 describe('startService: срок остановки', () => {
