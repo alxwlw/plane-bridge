@@ -4,9 +4,10 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 
-import { startService } from '../src/index.ts';
+import { setupState } from '../src/github/setup.ts';
+import { createApp, startService } from '../src/index.ts';
 import { Store } from '../src/store.ts';
-import { TEST_KEY_PEM } from './config-fixture.ts';
+import { serviceConfigOf, TEST_KEY_PEM, tenantOf } from './config-fixture.ts';
 import { FakePlane } from './fake-plane.ts';
 
 const EXAMPLE = readFileSync(join(import.meta.dir, '..', 'tenants.example.json'), 'utf8');
@@ -26,6 +27,14 @@ function envOf(db: string): Record<string, string> {
 		PLANE_HOOKS_GH_ACME_PRIVATE_KEY: Buffer.from(TEST_KEY_PEM).toString('base64'),
 		PLANE_HOOKS_GH_ACME_WEBHOOK_SECRET: 'gh-secret',
 	};
+}
+
+/** A port nothing listens on right now. */
+async function freePort(): Promise<number> {
+	const probe = Bun.serve({ port: 0, fetch: () => new Response() });
+	const port = probe.port as number;
+	await probe.stop();
+	return port;
 }
 
 describe('startService', () => {
@@ -322,6 +331,84 @@ describe('startService', () => {
 			await service.stop();
 		} finally {
 			served.mockRestore();
+		}
+	});
+
+	test('тенант без GitHub App: в строке listening нет входа github', async () => {
+		const file = JSON.parse(EXAMPLE);
+		file.tenants[0].github = [];
+		delete file.tenants[0].delivery;
+		delete file.tenants[0].checks;
+		delete file.tenants[0].dokploy;
+		delete file.tenants[0].silenceHours;
+		const lines: string[] = [];
+		const service = startService(envOf(':memory:'), {
+			readFile: () => JSON.stringify(file),
+			write: (line) => lines.push(line),
+			listenPort: 0,
+			every: () => () => {},
+		});
+		try {
+			expect(JSON.parse(lines[0] as string).tenants).toEqual([
+				{ id: 'acme', inputs: ['grafana', 'dokploy'], apps: [] },
+			]);
+		} finally {
+			await service.stop();
+		}
+	});
+
+	test('без подмены fetch обмен кода GitHub App идёт настоящим fetch', async () => {
+		const store = new Store(':memory:');
+		const now = Date.parse('2026-10-29T00:00:00Z');
+		const app = createApp(serviceConfigOf(), { store, log: () => {}, now: () => now });
+		const real = spyOn(globalThis, 'fetch').mockImplementation(
+			(async () => new Response('{}', { status: 404 })) as unknown as typeof fetch,
+		);
+		try {
+			const state = setupState(tenantOf(), now / 1000);
+			const res = await app.fetch(
+				new Request(`https://hooks.example.com/github/callback?code=abc&state=${state}`),
+			);
+			expect(res.status).toBe(400);
+			expect(real.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
+				['https://api.github.com/app-manifests/abc/conversions', 'POST'],
+			]);
+		} finally {
+			real.mockRestore();
+			store.close();
+		}
+	});
+
+	test('запуск модулем: строка listening, по SIGTERM строка stopped и код 0', async () => {
+		const child = Bun.spawn([process.execPath, join('src', 'index.ts')], {
+			cwd: join(import.meta.dir, '..'),
+			env: {
+				...envOf(':memory:'),
+				PLANE_HOOKS_CONFIG: join(import.meta.dir, '..', 'tenants.example.json'),
+				// A free port: the process takes it from the config, as in the image.
+				PORT: String(await freePort()),
+			},
+			stdout: 'pipe',
+			stderr: 'pipe',
+		});
+		try {
+			let out = '';
+			const decoder = new TextDecoder();
+			for await (const chunk of child.stdout) {
+				const first = out === '';
+				out += decoder.decode(chunk, { stream: true });
+				// The handlers are set before the service starts: the first line says a signal will be heard.
+				if (first) child.kill('SIGTERM');
+			}
+			expect(await child.exited).toBe(0);
+			expect(
+				out
+					.split('\n')
+					.filter(Boolean)
+					.map((line) => JSON.parse(line).event),
+			).toEqual(['listening', 'stopped']);
+		} finally {
+			child.kill('SIGKILL');
 		}
 	});
 
