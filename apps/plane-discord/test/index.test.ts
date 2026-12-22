@@ -325,6 +325,24 @@ describe('startService', () => {
 		});
 	});
 
+	test('прогрев: токен выдан, а API не отвечает — строка warm.failed называет статус 0 и причину', async () => {
+		const w = world();
+		const reached = w.options.fetch;
+		w.options.fetch = async (url, init) => {
+			if (new URL(url).pathname === '/auth/o/token/') return reached(url, init);
+			throw Object.assign(new TypeError('connect refused'), { code: 'ECONNREFUSED' });
+		};
+		start(w);
+		await w.until(() => w.entries().some((e) => e.event === 'warm.failed'));
+		expect(w.entries().find((e) => e.event === 'warm.failed')).toMatchObject({
+			level: 'warn',
+			tenant: 'acme',
+			error: 'PlaneApiError',
+			status: 0,
+			reason: 'ECONNREFUSED',
+		});
+	});
+
 	test('логгер, который бросает, не роняет ни запуск, ни ответ', async () => {
 		const w = world();
 		w.options.write = () => {
