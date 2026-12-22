@@ -176,7 +176,8 @@ describe('serve: start and requests', () => {
 	test('an idle connection is cut, a long request is not', async () => {
 		const { service } = start(
 			{
-				fetch: async () => {
+				fetch: async (req) => {
+					if (req.method === 'POST') return new Response(await req.text());
 					await Bun.sleep(SLOW_MS);
 					return new Response('slow answer');
 				},
@@ -190,10 +191,18 @@ describe('serve: start and requests', () => {
 			await connection.until('slow answer');
 			return connection.state;
 		};
-		const [long, short] = await Promise.all([ask('/long'), ask('/short')]);
+		// The sender of the body hangs: the handler waits for it, the connection is idle.
+		const stall = async () => {
+			const connection = await connect(service.port);
+			connection.socket.write('POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\n');
+			await connection.closed;
+			return connection.state;
+		};
+		const [long, short, stalled] = await Promise.all([ask('/long'), ask('/short'), stall()]);
 		expect(long.received).toStartWith('HTTP/1.1 200');
 		expect(long.received).toEndWith('slow answer');
 		expect(short).toEqual({ received: '', closed: true });
+		expect(stalled).toEqual({ received: '', closed: true });
 	}, 10_000);
 
 	test('after a long request the connection is under the timeout again', async () => {
