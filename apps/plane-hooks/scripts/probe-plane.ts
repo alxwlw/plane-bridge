@@ -358,7 +358,7 @@ async function planeAppSection(): Promise<void> {
 	if (linkItemId === null) return;
 	const itemUrl = `${project}/work-items/${linkItemId}`;
 
-	// The id of the "work items" section's comment, sent to another work item of the same project.
+	// The external_id of the "work items" section's comment, sent to another work item of the same project.
 	const repeated = {
 		comment_html: '<p>plane-hooks probe</p>',
 		external_id: `${tag}:c`,
@@ -378,12 +378,13 @@ async function planeAppSection(): Promise<void> {
 		external_source: `${SOURCE}-other`,
 	});
 	const otherId = typeof otherSource.body?.id === 'string' ? otherSource.body.id : null;
+	const newId = firstCommentId !== null && otherId !== null && otherId !== firstCommentId;
 	row(
 		'5',
 		'POST /comments/ repeated with another external_source',
 		'201, a new id',
-		`${otherSource.status}, id ${otherId === firstCommentId ? 'matched' : 'did not match'}`,
-		otherSource.status === 201 && otherId !== null && otherId !== firstCommentId,
+		`${otherSource.status}, id ${newId ? 'did not match' : 'matched or missing'}`,
+		otherSource.status === 201 && newId,
 	);
 
 	const link = {
