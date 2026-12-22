@@ -110,17 +110,29 @@ test('у тенантов свои пороги и свои отметки', asy
 	expect(lines).toStrictEqual([{ ...silent, hours: 2 }]);
 	// Nor does the open alert of one tenant hold back the alert of another, counted from its own delivery.
 	await check(T0 + 76 * HOUR, { tenant: 'other', silenceHours: 72 });
-	expect(lines).toStrictEqual([
+	const both = [
 		{ ...silent, hours: 2 },
 		{ ...silent, tenant: 'other', hours: 73 },
-	]);
+	];
+	expect(lines).toStrictEqual(both);
+	// The mark of that alert is its own too: the next check stays quiet.
+	await check(T0 + 77 * HOUR, { tenant: 'other', silenceHours: 72 });
+	expect(lines).toStrictEqual(both);
 });
 
 test('tell идёт раньше строки лога и получает новость', async () => {
-	const { deliveries, check } = fresh();
+	const { db, deliveries, check } = fresh();
 	const steps: string[] = [];
+	/** `alerted_at` as stored when the line is written: the mark comes after it. */
+	const marks: (number | null)[] = [];
+	const stored = db.query<{ alerted_at: number | null }, []>(
+		"SELECT alerted_at FROM heartbeat WHERE tenant = 'initech'",
+	);
 	const over = {
-		log: (entry: LogEntry) => void steps.push(`log:${entry.event}`),
+		log: (entry: LogEntry) => {
+			steps.push(`log:${entry.event}`);
+			marks.push(stored.get()?.alerted_at ?? null);
+		},
 		tell: async (news: SilenceNews) => {
 			await Promise.resolve();
 			steps.push(news.kind === 'silent' ? `tell:silent:${news.hours}` : 'tell:alive');
@@ -130,6 +142,7 @@ test('tell идёт раньше строки лога и получает но�
 	deliveries.touch('initech', T0 + 74 * HOUR);
 	await check(T0 + 74 * HOUR + 1, over);
 	expect(steps).toEqual(['tell:silent:73', 'log:plane.silent', 'tell:alive', 'log:plane.alive']);
+	expect(marks).toEqual([null, T0 + 73 * HOUR + 1]);
 });
 
 test('tell бросил → ошибка у вызывающего, ни строки, ни отметки; следующая проверка повторяет', async () => {
