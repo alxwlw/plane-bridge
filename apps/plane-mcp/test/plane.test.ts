@@ -238,7 +238,7 @@ describe('planeMcpClient', () => {
 		expect(card?.assignees).toEqual([USER, OTHER]);
 		await expect(api.itemByKey('WEB-31')).rejects.toThrow('work item is not an object');
 		await expect(api.itemByKey('WEB-31')).rejects.toThrow('no object field "project"');
-		await expect(api.itemByKey('WEB-31')).rejects.toThrow('no number field "sequence_id"');
+		expect((await api.itemByKey('WEB-31'))?.sequenceId).toBe(31);
 		await expect(api.itemByKey('WEB-31')).rejects.toThrow('no number field "sequence_id"');
 	});
 

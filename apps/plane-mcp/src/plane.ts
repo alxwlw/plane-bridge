@@ -1,4 +1,4 @@
-import { isRow, optStr, path, type PlaneHttp, type Row, str } from '@alxwlw/plane-app/http';
+import { isRow, num, optStr, path, type PlaneHttp, type Row, str } from '@alxwlw/plane-app/http';
 import { ttl } from '@alxwlw/plane-kit/ttl';
 
 export type Priority = 'urgent' | 'high' | 'medium' | 'low' | 'none';
@@ -41,13 +41,6 @@ export type PlaneMcpApi = {
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function num(row: unknown, key: string): number {
-	const found = isRow(row) ? row[key] : undefined;
-	if (typeof found !== 'number' || !Number.isFinite(found))
-		throw new Error(`Plane response: no number field "${key}"`);
-	return found;
-}
 
 function obj(row: Row, key: string): Row {
 	const found = row[key];

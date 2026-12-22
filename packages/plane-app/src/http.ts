@@ -183,3 +183,13 @@ export function optStr(row: unknown, key: string): string | null {
 	const found = isRow(row) ? row[key] : undefined;
 	return typeof found === 'string' && found !== '' ? found : null;
 }
+
+/** A finite number, or a numeric string: a Plane instance (Commercial v3.3.0) sends a state's `sequence` as "15000". */
+export function num(row: unknown, key: string): number {
+	let found = isRow(row) ? row[key] : undefined;
+	// Number('') is 0: a blank string is not a number.
+	if (typeof found === 'string' && found.trim() !== '') found = Number(found);
+	if (typeof found !== 'number' || !Number.isFinite(found))
+		throw new Error(`Plane response: no number field "${key}"`);
+	return found;
+}

@@ -1,7 +1,16 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 
 import type { PlaneAuth } from '../src/auth.ts';
-import { isRow, optStr, path, PlaneApiError, type PlaneHttp, planeHttp, str } from '../src/http.ts';
+import {
+	isRow,
+	num,
+	optStr,
+	path,
+	PlaneApiError,
+	type PlaneHttp,
+	planeHttp,
+	str,
+} from '../src/http.ts';
 
 type Call = { url: string; init: RequestInit };
 type Reply = { status: number; body?: unknown; text?: string };
@@ -484,4 +493,22 @@ test('str and optStr', () => {
 	expect(optStr({ a: '' }, 'a')).toBeNull();
 	expect(optStr({ a: 1 }, 'a')).toBeNull();
 	expect(optStr(undefined, 'a')).toBeNull();
+});
+
+test('num accepts a finite number or a numeric string', () => {
+	for (const [value, read] of [
+		[0, 0],
+		[12, 12],
+		[-1, -1],
+		[1.5, 1.5],
+		['15000', 15_000],
+		[' 7 ', 7],
+	] as const)
+		expect(num({ sequence_id: value }, 'sequence_id')).toBe(read);
+
+	const refused = new Error('Plane response: no number field "sequence_id"');
+	for (const value of ['', '  ', 'abc', 'Infinity', Infinity, NaN, null, true, [1]])
+		expect(() => num({ sequence_id: value }, 'sequence_id')).toThrow(refused);
+	for (const row of [{}, null, undefined, 'x', 7, [1]])
+		expect(() => num(row, 'sequence_id')).toThrow(refused);
 });
