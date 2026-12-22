@@ -1,16 +1,11 @@
-import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
 
 import type { Fetch } from '@alxwlw/plane-app';
 import type { LogEntry } from '@alxwlw/plane-kit/log';
+import type { Service } from '@alxwlw/plane-kit/service';
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 
-import {
-	IDLE_TIMEOUT_S,
-	installProcessHandlers,
-	type Service,
-	startService,
-} from '../src/index.ts';
+import { IDLE_TIMEOUT_S, startService } from '../src/index.ts';
 import { callTool } from './rpc.ts';
 
 const APP = join(import.meta.dir, '..');
@@ -177,7 +172,17 @@ describe('startService', () => {
 
 	test('each tenant gets its own token and workspace', async () => {
 		const plane = fakePlane();
-		const { service } = await start(tenantsFile(ACME, BETA), plane.fetch);
+		const lines: string[] = [];
+		const { service } = await start(tenantsFile(ACME, BETA), plane.fetch, (line) =>
+			lines.push(line),
+		);
+		expect(JSON.parse(lines[0] ?? '{}')).toMatchObject({
+			event: 'listening',
+			tenants: [
+				{ id: 'acme', workspace: 'example-ws' },
+				{ id: 'beta', workspace: 'beta-ws' },
+			],
+		});
 		const answer = await callTool({ port: service.port }, 'plane_projects');
 		expect(JSON.parse(answer.text)).toEqual({
 			projects: [
@@ -281,6 +286,43 @@ describe('startService', () => {
 		expect(after).toBe('refused');
 	});
 
+	test('a call that outlives the limit does not hold the stop', async () => {
+		const plane = fakePlane();
+		const answered = Promise.withResolvers<void>();
+		const reached = Promise.withResolvers<void>();
+		// Plane does not answer until the stop is over.
+		const hanging: Fetch = async (url, init) => {
+			reached.resolve();
+			await answered.promise;
+			return plane.fetch(url, init);
+		};
+		const lines: string[] = [];
+		const service = await startService(ENV, {
+			readFile: () => tenantsFile(ACME),
+			fetch: hanging,
+			write: (line) => lines.push(line),
+			listenPort: 0,
+			drainMs: 20,
+		});
+		const call = callTool({ port: service.port }, 'plane_projects');
+		await reached.promise;
+		const outcome = await Promise.race([
+			service.stop().then(() => 'stopped'),
+			Bun.sleep(1_000).then(() => 'held'),
+		]);
+		const last: unknown = JSON.parse(lines.at(-1) ?? '{}');
+		// Lets the call end before the assertions, so that nothing outlives the test.
+		answered.resolve();
+		await call;
+		expect(outcome).toBe('stopped');
+		expect(last).toEqual({
+			ts: expect.any(String),
+			event: 'stopped',
+			level: 'warn',
+			drained: false,
+		});
+	});
+
 	test('a bad config is a rejection, not a throw', async () => {
 		let started: Promise<Service> | undefined;
 		expect(() => {
@@ -298,14 +340,21 @@ describe('startService', () => {
 
 	test('without listenPort the service listens on PORT of the env it was given', async () => {
 		const port = freePort();
+		const lines: string[] = [];
 		// Not the runner's own environment: Bun.serve would read PORT there by itself.
 		const service = await startService(
 			{ ...ENV, PORT: String(port) },
-			{ readFile: () => tenantsFile(ACME), fetch: fakePlane().fetch, write: () => {} },
+			{
+				readFile: () => tenantsFile(ACME),
+				fetch: fakePlane().fetch,
+				write: (line) => lines.push(line),
+			},
 		);
 		running.push(service);
 		expect(service.port).toBe(port);
+		// 127.0.0.1 is not an allowed host: the container health check calls the service by its own address.
 		expect(await (await fetch(`http://127.0.0.1:${port}/healthz`)).text()).toBe('ok');
+		expect(lines.map((line) => (JSON.parse(line) as LogEntry).event)).toEqual(['listening']);
 	});
 
 	test('a broken log does not break the service or a tool call', async () => {
@@ -321,30 +370,6 @@ describe('startService', () => {
 	});
 });
 
-describe('installProcessHandlers', () => {
-	test('a stray rejection is one line with its class name; SIGTERM and SIGINT shut down', () => {
-		const proc = new EventEmitter();
-		const lines: LogEntry[] = [];
-		let shutdowns = 0;
-		installProcessHandlers(
-			proc,
-			(entry) => lines.push(entry),
-			() => void shutdowns++,
-		);
-		proc.emit('unhandledRejection', new RangeError('the text of a title'));
-		proc.emit('unhandledRejection', 'not an error');
-		expect(lines).toEqual([
-			{ event: 'unhandled.rejection', level: 'error', error: 'RangeError' },
-			{ event: 'unhandled.rejection', level: 'error', error: 'unknown' },
-		]);
-		expect(shutdowns).toBe(0);
-		proc.emit('SIGTERM');
-		expect(shutdowns).toBe(1);
-		proc.emit('SIGINT');
-		expect(shutdowns).toBe(2);
-	});
-});
-
 // The real entry point in a child process.
 function freePort(): number {
 	const probe = Bun.serve({ port: 0, fetch: () => new Response('') });
@@ -355,7 +380,7 @@ function freePort(): number {
 
 function spawn(env: Record<string, string>) {
 	// process.execPath is the bun running this test: no PATH lookup, no shim that needs its own HOME.
-	return Bun.spawn([process.execPath, ENTRY], {
+	return Bun.spawn([process.execPath, '--no-orphans', ENTRY], {
 		cwd: APP,
 		env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', ...env },
 		stdout: 'pipe',

@@ -1,3 +1,5 @@
-import { main } from './index.ts';
+import { runProcess } from '@alxwlw/plane-kit/service';
 
-void main();
+import { startService } from './index.ts';
+
+void runProcess(() => startService(process.env));
