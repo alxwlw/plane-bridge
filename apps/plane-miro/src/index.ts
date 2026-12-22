@@ -1,5 +1,4 @@
 // Adapted from apps/plane-discord/src/index.ts.
-import type { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,13 +6,22 @@ import { fileURLToPath } from 'node:url';
 import { planeWebhook } from '@alxwlw/plane-app/webhook';
 import { jsonLog, type Log } from '@alxwlw/plane-kit/log';
 import { SerialQueue } from '@alxwlw/plane-kit/queue';
+import {
+	type App,
+	runProcess,
+	serve,
+	type ServeOptions,
+	type Service,
+} from '@alxwlw/plane-kit/service';
 
 import { createApi } from './api.ts';
 import { type Config, loadConfig, type Tenant } from './config.ts';
 import { handleCommentLinks, handleLinkCreated } from './links.ts';
 import { verifyIdToken } from './miro/jwt.ts';
 import { miroOauthHandler } from './miro/oauth.ts';
+import type { MiroApi } from './miro/rest.ts';
 import type { Fetch } from './plane/auth.ts';
+import type { PlaneApi } from './plane/client.ts';
 import { parsePlaneDelivery, type PlaneEvent } from './plane/webhook.ts';
 import { createRuntime, type TenantRuntime } from './runtime.ts';
 import { createHandler } from './server.ts';
@@ -25,93 +33,57 @@ import { buildWeb, createWeb } from './web.ts';
 const MINUTE_MS = 60_000;
 const HEALTH_CHECK_MS = 15 * MINUTE_MS;
 const PRUNE_MS = 24 * 60 * MINUTE_MS;
-/** Above MAX_PLANE_BODY, so an oversized delivery gets our 200 + log line instead of Bun's own 413. */
-const MAX_REQUEST_BODY = 8 * 1024 * 1024;
 /**
- * Seconds Bun waits on an idle connection: a stalled body must not hold a request for ever.
- * Measured on Bun 1.4.2: body bytes do not reset the timer, so even a slow drip is cut after
- * about IDLE_TIMEOUT_S + 2 s; no separate body-read deadline is needed.
- */
-const IDLE_TIMEOUT_S = 10;
-const DRAIN_MS = 10_000;
-/**
- * Convert and bind may wait minutes on the Plane rate limiter: the idle timeout is lifted for them (see `longCall`).
+ * Convert and bind may wait minutes on the Plane rate limiter: the idle timeout is lifted for them (see `longRequest`).
  * Measured on Bun 1.4.2: a handler still running is not cut by `idleTimeout` anyway, so this guards a version that does.
  */
 const LONG_ROUTES: readonly string[] = ['/miro/api/convert', '/miro/api/bind'];
 const BEARER = /^Bearer (\S+)$/;
 
-export type Service = {
-	port: number;
-	config: Config;
-	/** Resolves when the delivery queue is empty (tests, shutdown). */
-	idle: () => Promise<void>;
-	stop: () => Promise<void>;
-};
-export type ServiceOptions = {
-	readFile?: (path: string) => string;
+export type AppDeps = {
+	store: Store;
+	/** The built pages of the front. */
+	web: (url: URL) => Response | null;
+	log: Log;
+	now: () => number;
 	fetch?: Fetch;
-	write?: (line: string) => void;
-	/** Tests: 0 picks a free port. */
-	listenPort?: number;
-	now?: () => number;
-	/** Shutdown wait for jobs in flight, ms (default 10 s). */
-	drainMs?: number;
-	/** Runs `tick` every `ms`; returns the canceller. Tests drive the ticks by hand. */
-	every?: (tick: () => void, ms: number) => () => void;
-	/** Tests: a runtime with FakePlane/FakeMiro instead of the real clients. */
-	runtimeFor?: (tenant: Tenant, store: Store) => TenantRuntime;
-	/** Default: <app>/web. */
-	webDir?: string;
-	/** Bun's idle timeout in seconds (default 10); tests shorten it to show that convert and bind outlive it. */
-	idleTimeoutS?: number;
+	/** Tests: Plane in memory instead of the real client. */
+	plane?: (tenant: Tenant) => PlaneApi;
+	/** Tests: Miro in memory instead of the real client. */
+	miro?: (tenant: Tenant) => MiroApi;
 };
-
-/** The production `every`: a real interval; the returned function cancels it. */
-export function intervalEvery(tick: () => void, ms: number): () => void {
-	const timer = setInterval(tick, ms);
-	return () => clearInterval(timer);
-}
-
-/** The error's class name is all a log line gets: messages of failed calls may quote payloads. */
-const errorName = (error: unknown): string => {
-	try {
-		return error instanceof Error ? error.name : 'unknown';
-	} catch {
-		return 'unknown';
-	}
-};
-
-/** Throws on a bad config (loadConfig lists every problem) or a failed web build; otherwise returns a running service. */
-export async function startService(
-	env: Record<string, string | undefined>,
-	options: ServiceOptions = {},
-): Promise<Service> {
-	const config = loadConfig(env, options.readFile ?? ((path) => readFileSync(path, 'utf8')));
-	const webDir = options.webDir ?? join(dirname(fileURLToPath(import.meta.url)), '..', 'web');
-	// Built before anything is opened: a build error leaves no store and no port behind.
-	const web = createWeb(webDir, await buildWeb(webDir));
-	const sink = jsonLog(options.write);
-	// A failing stdout (EPIPE) must not take a response, a job or the process down.
-	const log: Log = (entry) => {
-		try {
-			sink(entry);
-		} catch {
-			// nothing else to do with a broken log
-		}
+export type ServiceOptions = ServeOptions &
+	Partial<Omit<AppDeps, 'store' | 'web' | 'log'>> & {
+		readFile?: (path: string) => string;
+		write?: (line: string) => void;
+		/** Default: <app>/web. */
+		webDir?: string;
 	};
-	const now = options.now ?? Date.now;
-	const every = options.every ?? intervalEvery;
+
+/**
+ * What plane-miro is made of, on an open store: the handler, the watchdog and prune ticks, and `idle` over the
+ * delivery queue.
+ */
+export function createApp(
+	config: Config,
+	deps: AppDeps,
+): App & { runtimes: ReadonlyMap<string, TenantRuntime> } {
+	const { store, web, log, now } = deps;
+	const doFetch: Fetch = deps.fetch ?? ((input, init) => fetch(input, init));
 	const startedAt = now();
-	const store = new Store(config.dbPath);
-	const doFetch: Fetch = options.fetch ?? ((input, init) => fetch(input, init));
 
 	const runtimes = new Map<string, TenantRuntime>();
 	for (const tenant of config.tenants)
 		runtimes.set(
 			tenant.id,
-			options.runtimeFor?.(tenant, store) ??
-				createRuntime(tenant, { planeUrl: config.planeUrl, store, fetch: options.fetch, now }),
+			createRuntime(tenant, {
+				planeUrl: config.planeUrl,
+				store,
+				fetch: deps.fetch,
+				now,
+				plane: deps.plane?.(tenant),
+				miro: deps.miro?.(tenant),
+			}),
 		);
 
 	const queue = new SerialQueue({
@@ -155,7 +127,7 @@ export async function startService(
 
 	/** A signed-in front's convert or bind: only these may outlive the idle timeout, so an anonymous stalled body cannot.
 	 * The API also answers 401/403/405 before it reads a body, which keeps an anonymous stalled body under the timeout. */
-	const longCall = (req: Request): boolean => {
+	const longRequest = (req: Request): boolean => {
 		if (req.method !== 'POST' || !LONG_ROUTES.includes(new URL(req.url).pathname)) return false;
 		const token = BEARER.exec(req.headers.get('authorization') ?? '')?.[1];
 		return (
@@ -163,104 +135,50 @@ export async function startService(
 		);
 	};
 
-	const idleTimeoutS = options.idleTimeoutS ?? IDLE_TIMEOUT_S;
-	const server = Bun.serve({
-		port: options.listenPort ?? config.port,
-		development: false,
-		maxRequestBodySize: MAX_REQUEST_BODY,
-		idleTimeout: idleTimeoutS,
-		async fetch(req, srv) {
-			if (!longCall(req)) return handler(req);
-			srv.timeout(req, 0);
-			try {
-				return await handler(req);
-			} finally {
-				// The connection may stay open for the next request: it goes back under the normal timeout.
-				srv.timeout(req, idleTimeoutS);
-			}
-		},
-		error(error) {
-			log({ event: 'server.error', level: 'error', error: errorName(error) });
-			return new Response('internal error', { status: 500 });
-		},
-	});
-
 	const tokenOk = new Map<string, boolean>();
-	const cancel = [
-		every(() => {
-			checkHealth({ runtimes, store, log, now: now(), startedAt, tokenOk }).catch(
-				(error: unknown) =>
-					log({ event: 'watchdog.failed', level: 'error', error: errorName(error) }),
-			);
-		}, HEALTH_CHECK_MS),
-		every(() => {
-			try {
-				store.deliveries.prune(now());
-			} catch (error) {
-				log({ event: 'prune.failed', level: 'error', error: errorName(error) });
-			}
-		}, PRUNE_MS),
-	];
-
-	log({
-		event: 'listening',
-		port: server.port ?? 0,
-		tenants: config.tenants.map((t) => ({ id: t.id, locale: t.locale })),
-	});
-
 	return {
-		port: server.port ?? 0,
-		config,
+		runtimes,
+		fetch: handler,
+		longRequest,
+		ticks: [
+			{
+				name: 'watchdog',
+				everyMs: HEALTH_CHECK_MS,
+				run: () => checkHealth({ runtimes, store, log, now: now(), startedAt, tokenOk }),
+			},
+			{
+				name: 'prune',
+				everyMs: PRUNE_MS,
+				atStart: true,
+				run: () => store.deliveries.prune(now()),
+			},
+		],
 		idle: () => queue.idle(),
-		async stop() {
-			for (const stopTimer of cancel) stopTimer();
-			// Not awaited: it resolves only when keep-alive connections close. New connections are refused at once.
-			server.stop().catch(() => {});
-			// Jobs in flight get a few seconds; the rest is lost (the queue is in memory by design).
-			let giveUp: ReturnType<typeof setTimeout> | undefined;
-			await Promise.race([
-				queue.idle(),
-				new Promise<void>((resolve) => {
-					giveUp = setTimeout(resolve, options.drainMs ?? DRAIN_MS);
-				}),
-			]);
-			clearTimeout(giveUp);
-			store.close();
+	};
+}
+
+/** Throws on a bad config (loadConfig lists every problem) or a failed web build; otherwise returns a running service. */
+export async function startService(
+	env: Record<string, string | undefined>,
+	options: ServiceOptions = {},
+): Promise<Service> {
+	const config = loadConfig(env, options.readFile ?? ((path) => readFileSync(path, 'utf8')));
+	const webDir = options.webDir ?? join(dirname(fileURLToPath(import.meta.url)), '..', 'web');
+	// Built before anything is opened: a build error leaves no store and no port behind.
+	const web = createWeb(webDir, await buildWeb(webDir));
+	const log = jsonLog(options.write);
+	const store = new Store(config.dbPath);
+	const app = createApp(config, { ...options, store, web, log, now: options.now ?? Date.now });
+	return serve(
+		{
+			...app,
+			log,
+			port: config.port,
+			tenants: config.tenants.map((t) => ({ id: t.id, locale: t.locale })),
+			close: () => store.close(),
 		},
-	};
+		options,
+	);
 }
 
-/** The handler for `unhandledRejection`: logs the error class and carries on; a broken log changes nothing. */
-export function logUnhandled(sink: Log): (reason: unknown) => void {
-	return (reason) => {
-		try {
-			sink({ event: 'unhandled.rejection', level: 'error', error: errorName(reason) });
-		} catch {
-			// nothing else to do with a broken log
-		}
-	};
-}
-
-/** Wires the process-level handlers: a stray rejection is logged, SIGTERM and SIGINT shut down. */
-export function installProcessHandlers(proc: EventEmitter, sink: Log, shutdown: () => void): void {
-	// A rejection nobody awaits must not kill the process.
-	proc.on('unhandledRejection', logUnhandled(sink));
-	proc.on('SIGTERM', shutdown);
-	proc.on('SIGINT', shutdown);
-}
-
-async function main(): Promise<void> {
-	let service: Service | undefined;
-	installProcessHandlers(process, jsonLog(), () => {
-		(service?.stop() ?? Promise.resolve()).catch(() => {}).finally(() => process.exit(0));
-	});
-	try {
-		service = await startService(process.env);
-	} catch (error) {
-		// loadConfig names env vars and JSON paths, never values; a build error names the file.
-		process.stderr.write(`${error instanceof Error ? error.message : 'startup failed'}\n`);
-		process.exit(1);
-	}
-}
-
-if (import.meta.main) void main();
+if (import.meta.main) void runProcess(() => startService(process.env));

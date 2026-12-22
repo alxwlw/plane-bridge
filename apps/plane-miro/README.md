@@ -138,6 +138,13 @@ Miro account is connected (step 9). Below, `acme` is the tenant id, `example-ws`
    a change of `tenants.json` needs `docker compose restart plane-miro`; a change of env needs
    `docker compose up -d --force-recreate plane-miro`.
 
+   A stop (`SIGTERM` or `SIGINT`: a new image, a restart) refuses new connections, waits up to 8 s for the requests
+   in flight and the queued events, then closes the database and logs `stopped` with `"drained":true`; if the work
+   did not fit, the line is a `warn` with `"drained":false` and what was left of the queue is lost. A step of the
+   stop that fails logs `stop.failed`, the other steps still run and the exit code is 1. Do not set
+   `stop_grace_period` (or `docker stop -t`) below 10 s, the Docker default: the container could be killed before
+   the database is closed.
+
    You see the `listening` line with `"id":"acme"` in `docker logs plane-miro`, and
    `curl https://plane-miro.example.com/healthz` answers `ok`. All variables are in
    [Configuration](#configuration); a wrong value stops the start with one message that names it.
@@ -184,7 +191,7 @@ Miro account is connected (step 9). Below, `acme` is the tenant id, `example-ws`
 | `GET /miro/api/projects`, `/search`, `/card`                        | The front's API (read)                                                                      |
 | `GET /miro/api/locale`                                              | The tenant's language for the panel and the card viewer, from the Miro team of the id token |
 | `POST /miro/api/convert`, `/bind`                                   | The front's API (write); may run for minutes under the Plane limits                         |
-| `GET /healthz`                                                      | `ok`                                                                                        |
+| `GET /healthz`, `HEAD /healthz`                                     | `ok`; any other method answers 405                                                          |
 
 The API accepts only `Authorization: Bearer <id token>` (`miro.board.getIdToken()`), checks it against the
 Miro app's client secret and serves the tenant of the token's team. `POST /plane/webhook` always answers `200`,
@@ -315,13 +322,13 @@ Until the account is connected the API answers that Miro is not connected and th
 
 ## Operations
 
-- **Logs** are one JSON line per event on stdout: `{ts, event, tenant?, …ids, ms?, error?}`. Secrets, tokens, id
+- **Logs** are one JSON line per event on stdout: `{ts, event, tenant?, …ids, ms?, error?, code?, at?}`. Secrets, tokens, id
   tokens and the text of stickers, work items and comments never reach them.
 - **State** is one SQLite file (`/data`, a named volume): deduplication keys, links between stickers, work items
   and cards, the service account's token, the watchdog heartbeat. It is not backed up. Losing it costs the token
   (connect the account again), the card links (new events stop updating existing cards) and the deduplication
   window. Nothing in Plane or Miro is lost.
-- **Queue** is in memory: a restart drops the Plane events not yet handled. A retryable failure (Miro or Plane
+- **Queue** is in memory: a restart drops the Plane events not handled within the 8 s of the stop. A retryable failure (Miro or Plane
   429, 5xx, a dropped connection) is retried after 1 s, 5 s and 30 s.
 - **Long calls.** `POST /miro/api/convert` and `/bind` can wait minutes on the Plane rate limit, so the idle
   timeout of Bun (10 s) is lifted for them once the id token checks out; every other request keeps it.

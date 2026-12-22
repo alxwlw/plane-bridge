@@ -121,7 +121,13 @@ describe('checkHealth: токен Miro', () => {
 		miro('b').setTokenValid(false);
 		await check(2);
 		expect(logs).toEqual([
-			{ event: 'watchdog.failed', level: 'error', tenant: 'a', error: 'MiroApiError' },
+			{
+				event: 'watchdog.failed',
+				level: 'error',
+				tenant: 'a',
+				error: 'MiroApiError',
+				at: expect.stringMatching(/^test\/watchdog\.test\.ts:\d+$/),
+			},
 			{ event: 'miro.token_invalid', level: 'error', tenant: 'b' },
 		]);
 		expect(tokenOk.get('a')).toBe(true);
@@ -140,7 +146,13 @@ describe('checkHealth: токен Miro', () => {
 		miro('b').setTokenValid(false);
 		await check(1);
 		expect(logs).toEqual([
-			{ event: 'watchdog.failed', level: 'error', tenant: 'a', error: 'TypeError' },
+			{
+				event: 'watchdog.failed',
+				level: 'error',
+				tenant: 'a',
+				error: 'TypeError',
+				at: expect.stringMatching(/^test\/watchdog\.test\.ts:\d+$/),
+			},
 			{ event: 'miro.token_invalid', level: 'error', tenant: 'b' },
 		]);
 		// the silence check runs first: its failure is the end of that tenant's turn

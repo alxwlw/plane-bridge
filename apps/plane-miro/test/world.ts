@@ -2,9 +2,9 @@ import { createHmac } from 'node:crypto';
 
 import type { LogEntry } from '@alxwlw/plane-kit/log';
 
-import { createApi } from '../src/api.ts';
 import type { Tenant } from '../src/config.ts';
-import { createRuntime } from '../src/runtime.ts';
+import { createApp } from '../src/index.ts';
+import type { TenantRuntime } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
 import { configOf } from './config-fixture.ts';
 import { FakeMiro } from './fake-miro.ts';
@@ -31,7 +31,7 @@ export function jwt(over: Record<string, unknown> = {}, secret = 'miro-sec'): st
 }
 
 /**
- * One tenant with FakePlane, FakeMiro, an in-memory Store and the real runtime and API on top.
+ * One tenant with FakePlane, FakeMiro, an in-memory Store and the app of index.ts on top.
  * Board `uXjVb1=` ("Доска") holds frame 77 ("Фрейм") with stickers 101 and 102 inside, and connector c1 101 → 102.
  * Project p1 (LAB) is visible; p-hidden is hidden by the tenant config, p-arch is archived.
  */
@@ -70,15 +70,16 @@ export function world(over: Partial<Tenant> = {}) {
 	const store = new Store(':memory:');
 	const logs: LogEntry[] = [];
 	const log = (e: LogEntry) => logs.push(e);
-	const rt = createRuntime(tenant, { planeUrl: config.planeUrl, store, plane, miro });
-	const api = createApi({
-		config,
-		runtimes: new Map([[tenant.id, rt]]),
+	const app = createApp(config, {
 		store,
+		web: () => null,
 		log,
-		nowSec: () => NOW_SEC,
+		now: () => NOW_SEC * 1000,
+		plane: () => plane,
+		miro: () => miro,
 	});
-	const call = (
+	const rt = app.runtimes.get(tenant.id) as TenantRuntime;
+	const call = async (
 		method: string,
 		path: string,
 		opts: {
@@ -89,7 +90,7 @@ export function world(over: Partial<Tenant> = {}) {
 		} = {},
 	) => {
 		const token = opts.token === undefined ? jwt() : opts.token;
-		return api(
+		return app.fetch(
 			new Request(`http://x${path}`, {
 				method,
 				headers: {
@@ -102,10 +103,9 @@ export function world(over: Partial<Tenant> = {}) {
 						? { body: JSON.stringify(opts.body) }
 						: {}),
 			}),
-			new URL(`http://x${path}`),
 		);
 	};
-	return { tenant, config, plane, miro, board, store, logs, log, rt, api, call };
+	return { tenant, config, plane, miro, board, store, logs, log, rt, fetch: app.fetch, call };
 }
 
 export function sticky(

@@ -1,34 +1,25 @@
 import { planeHttp } from '@alxwlw/plane-app/http';
 import { createHmac } from 'node:crypto';
-import { EventEmitter } from 'node:events';
-import { appendFileSync, cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { LogEntry } from '@alxwlw/plane-kit/log';
-import { afterEach, describe, expect, jest, test } from 'bun:test';
+import type { Service } from '@alxwlw/plane-kit/service';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 
 import { fieldsHash } from '../src/card.ts';
-import type { Tenant } from '../src/config.ts';
-import {
-	installProcessHandlers,
-	intervalEvery,
-	logUnhandled,
-	type Service,
-	type ServiceOptions,
-	startService,
-} from '../src/index.ts';
+import { createApp, type ServiceOptions, startService } from '../src/index.ts';
 import { MiroNotConnected } from '../src/miro/rest.ts';
 import type { Fetch, PlaneAuth } from '../src/plane/auth.ts';
 import { PlaneClient } from '../src/plane/client.ts';
-import { createRuntime } from '../src/runtime.ts';
-import type { Store } from '../src/store.ts';
-import { env, read } from './config-fixture.ts';
+import { Store } from '../src/store.ts';
+import { configOf, env, read } from './config-fixture.ts';
 import { FakeMiro } from './fake-miro.ts';
 import { FakePlane } from './fake-plane.ts';
 import { fixture } from './fixtures.ts';
-import { jwt, sticky } from './world.ts';
+import { jwt, NOW_SEC, sticky } from './world.ts';
 
 const WORKSPACE = '00000000-0000-4000-8000-000000000002';
 const PROJECT = '00000000-0000-4000-8000-000000000007';
@@ -56,11 +47,36 @@ const nowSec = () => Math.floor(Date.now() / 1000);
 const token = () => jwt({ exp: nowSec() + 600 }, MIRO_SECRET);
 
 const running: Service[] = [];
+const dirs: string[] = [];
 afterEach(async () => {
 	for (const service of running.splice(0)) await service.stop();
+	for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-/** The tenant's runtime on FakePlane / FakeMiro; the card of work item ITEM on `BOARD` is seeded in the store. */
+/** A database file the test opens beside the service. */
+function dbFile(): string {
+	const dir = mkdtempSync(join(tmpdir(), 'plane-miro-index-'));
+	dirs.push(dir);
+	return join(dir, 'miro.sqlite');
+}
+
+/** A card of work item ITEM on `BOARD`, written into the database before the service opens it. */
+function seeded(fieldsHash: string): Record<string, string> {
+	const file = dbFile();
+	const store = new Store(file);
+	store.putCard({
+		tenant: 'acme',
+		boardId: BOARD,
+		cardId: '900',
+		workItemId: ITEM,
+		projectId: PROJECT,
+		fieldsHash,
+	});
+	store.close();
+	return { ...ENV, PLANE_MIRO_DB: file };
+}
+
+/** The service's options with FakePlane and FakeMiro behind the tenant. */
 function world() {
 	const plane = new FakePlane();
 	plane.projects = [{ id: PROJECT, identifier: 'LAB', name: 'Лаборатория', archived: false }];
@@ -70,7 +86,6 @@ function world() {
 	const lines: string[] = [];
 	const entries = (): LogEntry[] => lines.map((l) => JSON.parse(l) as LogEntry);
 	const ticks: Array<{ tick: () => void; ms: number }> = [];
-	const stores: Store[] = [];
 	const options: ServiceOptions = {
 		listenPort: 0,
 		readFile: read(TENANTS),
@@ -79,12 +94,10 @@ function world() {
 			ticks.push({ tick, ms });
 			return () => {};
 		},
-		runtimeFor: (tenant: Tenant, store: Store) => {
-			stores.push(store);
-			return createRuntime(tenant, { planeUrl: 'https://plane.example.com', store, plane, miro });
-		},
+		plane: () => plane,
+		miro: () => miro,
 	};
-	return { plane, miro, lines, entries, ticks, stores, options };
+	return { plane, miro, lines, entries, ticks, options };
 }
 
 async function start(w = world(), environment: Record<string, string> = ENV) {
@@ -127,7 +140,8 @@ describe('startService', () => {
 	test('PLANE_WEB_URL only changes links: every Plane request of the real runtime goes to PLANE_URL', async () => {
 		const urls: string[] = [];
 		const w = world();
-		w.options.runtimeFor = undefined;
+		w.options.plane = undefined;
+		w.options.miro = undefined;
 		w.options.fetch = async (input) => {
 			urls.push(input);
 			if (input.endsWith('/auth/o/token/'))
@@ -168,27 +182,12 @@ describe('startService', () => {
 			title: 'LAB-102 plane-miro probe A2',
 			fields: [{ value: 'Backlog' }, { value: '—' }],
 		};
-		w.options.runtimeFor = (tenant, store) => {
-			store.putCard({
-				tenant: 'acme',
-				boardId: BOARD,
-				cardId: '900',
-				workItemId: ITEM,
-				projectId: PROJECT,
-				fieldsHash: fieldsHash({ ...old, status: 'connected' }),
-			});
-			return createRuntime(tenant, {
-				planeUrl: 'https://plane.example.com',
-				store,
-				plane: w.plane,
-				miro: w.miro,
-			});
-		};
 		w.miro.boards.get(BOARD)?.cards.set('900', {
 			card: { ...old, status: 'connected' },
 			place: { x: 0, y: 0, parentId: null },
 		});
-		const { service, url } = await start(w);
+		const environment = seeded(fieldsHash({ ...old, status: 'connected' }));
+		const { service, url } = await start(w, environment);
 		const res = await fetch(url('/plane/webhook'), stateDelivery());
 		expect(res.status).toBe(200);
 		await service.idle();
@@ -225,27 +224,11 @@ describe('startService', () => {
 
 	test('сервис: удаление задачи → карточка disabled', async () => {
 		const w = world();
-		w.options.runtimeFor = (tenant, store) => {
-			store.putCard({
-				tenant: 'acme',
-				boardId: BOARD,
-				cardId: '900',
-				workItemId: ITEM,
-				projectId: PROJECT,
-				fieldsHash: 'x',
-			});
-			return createRuntime(tenant, {
-				planeUrl: 'https://plane.example.com',
-				store,
-				plane: w.plane,
-				miro: w.miro,
-			});
-		};
 		w.miro.boards.get(BOARD)?.cards.set('900', {
 			card: { title: 't', fields: [], status: 'connected' },
 			place: { x: 0, y: 0, parentId: null },
 		});
-		const { service, url } = await start(w);
+		const { service, url } = await start(w, seeded('x'));
 		const body = structuredClone(fixture('plane-issue-deleted').body) as any;
 		body.workspace_id = WORKSPACE;
 		body.data.id = ITEM;
@@ -334,12 +317,15 @@ describe('startService', () => {
 	test('плохой конфиг → исключение с именами переменных, порт не занят, журнал пуст', async () => {
 		const w = world();
 		const { PLANE_MIRO_ACME_WEBHOOK_SECRET: _a, PLANE_MIRO_PUBLIC_URL: _b, ...partial } = ENV;
-		const failed = await startService(partial, w.options).catch((error: Error) => error);
+		const file = dbFile();
+		const failed = await startService({ ...partial, PLANE_MIRO_DB: file }, w.options).catch(
+			(error: Error) => error,
+		);
 		expect(failed).toBeInstanceOf(Error);
 		expect((failed as Error).message).toContain('PLANE_MIRO_ACME_WEBHOOK_SECRET');
 		expect((failed as Error).message).toContain('PLANE_MIRO_PUBLIC_URL');
 		expect(w.lines).toEqual([]);
-		expect(w.stores).toEqual([]);
+		expect(existsSync(file)).toBe(false);
 	});
 
 	test('ошибка сборки фронта → исключение, порт не открыт, журнал пуст', async () => {
@@ -349,20 +335,25 @@ describe('startService', () => {
 			appendFileSync(join(webDir, 'panel.ts'), '\nconst = ;\n');
 			const w = world();
 			w.options.webDir = webDir;
-			await expect(startService(ENV, w.options)).rejects.toThrow();
+			const file = dbFile();
+			await expect(startService({ ...ENV, PLANE_MIRO_DB: file }, w.options)).rejects.toThrow();
 			expect(w.lines).toEqual([]);
-			expect(w.stores).toEqual([]);
+			expect(existsSync(file)).toBe(false);
 		} finally {
 			rmSync(webDir, { recursive: true, force: true });
 		}
 	});
 
 	test('запуск процесса с плохим конфигом → код 1 и имена переменных в stderr', async () => {
-		const proc = Bun.spawn(['bun', join(import.meta.dir, '..', 'src', 'index.ts')], {
-			env: { PATH: process.env.PATH ?? '' },
-			stdout: 'pipe',
-			stderr: 'pipe',
-		});
+		// `--no-orphans`: a runner that is killed takes the process with it.
+		const proc = Bun.spawn(
+			[process.execPath, '--no-orphans', join(import.meta.dir, '..', 'src', 'index.ts')],
+			{
+				env: { PATH: process.env.PATH ?? '' },
+				stdout: 'pipe',
+				stderr: 'pipe',
+			},
+		);
 		const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
 		expect(code).toBe(1);
 		expect(stderr).toContain('PLANE_MIRO_PLANE_URL');
@@ -412,22 +403,17 @@ describe('startService: сквозная конвертация дольше idl
 	function slowWorld() {
 		const w = world();
 		w.options.idleTimeoutS = 1;
-		w.options.runtimeFor = (tenant, store) =>
-			createRuntime(tenant, {
-				planeUrl: 'https://plane.example.com',
-				store,
-				miro: w.miro,
-				plane: new PlaneClient(
-					planeHttp({
-						planeUrl: 'https://plane.example.com',
-						workspace: tenant.workspace,
-						auth,
-						fetch: planeFetch,
-						limiter: slow,
-					}),
-					'inst-1',
-				),
-			});
+		w.options.plane = (tenant) =>
+			new PlaneClient(
+				planeHttp({
+					planeUrl: 'https://plane.example.com',
+					workspace: tenant.workspace,
+					auth,
+					fetch: planeFetch,
+					limiter: slow,
+				}),
+				'inst-1',
+			);
 		const board = w.miro.boards.get(BOARD);
 		for (const id of itemIds) board?.items.set(id, sticky(id, `<p>Стикер ${id}</p>`, 10, 20, null));
 		return w;
@@ -449,57 +435,115 @@ describe('startService: сквозная конвертация дольше idl
 		// longer than the idle timeout plus Bun's slack of about 2 s
 		expect(elapsed).toBeGreaterThan(4_000);
 	}, 30_000);
+});
 
-	/** Writes a raw HTTP request, reads everything the server sends; `closed` says whether the server hung up within `waitMs`. */
-	const probe = (port: number, request: string, waitMs: number) =>
-		new Promise<{ closed: boolean; received: string }>((resolve) => {
-			const socket = connect(port, '127.0.0.1');
-			let received = '';
-			const gaveUp = setTimeout(() => {
-				socket.destroy();
-				resolve({ closed: false, received });
-			}, waitMs);
-			socket.on('connect', () => socket.write(request));
-			socket.on('data', (chunk) => (received += String(chunk)));
-			socket.on('error', () => {});
-			socket.on('close', () => {
-				clearTimeout(gaveUp);
-				resolve({ closed: true, received });
-			});
+describe('createApp', () => {
+	const build = (over: { fetch?: Fetch } = {}) => {
+		const store = new Store(':memory:');
+		const app = createApp(configOf(), {
+			store,
+			web: () => null,
+			log: () => {},
+			now: () => NOW_SEC * 1000,
+			plane: () => new FakePlane(),
+			miro: () => new FakeMiro(),
+			...over,
 		});
-	const post = (auth: string, body: string, declared = body.length, path = '/miro/api/convert') =>
-		`POST ${path} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer ${auth}\r\nContent-Length: ${declared}\r\n\r\n${body}`;
+		return { app, store };
+	};
 
-	test('запрос без действительного JWT с зависшим телом отсекается idleTimeout', async () => {
-		const { service } = await start(slowWorld());
-		const { closed } = await probe(service.port, post('bad', '', 10), 8_000);
-		expect(closed).toBe(true);
-	}, 15_000);
+	test('longRequest: convert и bind с действительным JWT — долгие, остальные — нет', () => {
+		const { app, store } = build();
+		const long = (path: string, auth: string | null, method = 'POST') =>
+			app.longRequest?.(
+				new Request(`https://plane-miro.example.com${path}`, {
+					method,
+					headers: auth === null ? {} : { authorization: `Bearer ${auth}` },
+				}),
+			);
+		for (const path of ['/miro/api/convert', '/miro/api/bind']) {
+			expect(long(path, jwt()), path).toBe(true);
+			expect(long(path, null), path).toBe(false);
+			expect(long(path, jwt({}, 'another-secret')), path).toBe(false);
+			expect(long(path, jwt(), 'GET'), path).toBe(false);
+		}
+		expect(long('/miro/api/search', jwt())).toBe(false);
+		store.close();
+	});
 
-	test('запрос с действительным JWT и зависшим телом idleTimeout не отсекает', async () => {
-		const { service } = await start(slowWorld());
-		const { closed } = await probe(service.port, post(token(), '', 10), 6_000);
-		expect(closed).toBe(false);
-	}, 15_000);
+	test('без подмены fetch обмен кода Miro идёт настоящим fetch', async () => {
+		const { app, store } = build();
+		const real = spyOn(globalThis, 'fetch').mockImplementation(
+			(async () => new Response('{}', { status: 401 })) as unknown as typeof fetch,
+		);
+		try {
+			const setup = await app.fetch(new Request('http://x/miro/setup?tenant=acme'));
+			const state = new URL(setup.headers.get('location') as string).searchParams.get('state');
+			await app.fetch(
+				new Request(
+					`http://x/miro/oauth/callback?code=c1&state=${encodeURIComponent(state ?? '')}`,
+				),
+			);
+			expect(real.mock.calls).toHaveLength(1);
+			expect(String(real.mock.calls[0]?.[0])).toStartWith('https://api.miro.com/');
+		} finally {
+			real.mockRestore();
+			store.close();
+		}
+	});
 
-	test('JWT действителен: bind с зависшим телом idleTimeout тоже не отсекает', async () => {
-		const { service } = await start(slowWorld());
-		const { closed } = await probe(service.port, post(token(), '', 10, '/miro/api/bind'), 6_000);
-		expect(closed).toBe(false);
-	}, 15_000);
-
-	test('после ответа на convert соединение снова под idleTimeout', async () => {
-		const { service } = await start(slowWorld());
-		const { closed, received } = await probe(service.port, post(token(), '{}'), 8_000);
-		expect(received).toContain('400 Bad Request');
-		expect(closed).toBe(true);
-	}, 15_000);
+	test('idle не разрешается, пока задача очереди не выполнена', async () => {
+		const plane = new FakePlane();
+		const release = Promise.withResolvers<void>();
+		const entered = Promise.withResolvers<void>();
+		plane.listStates = async () => {
+			entered.resolve();
+			await release.promise;
+			return [];
+		};
+		plane.projects = [{ id: PROJECT, identifier: 'LAB', name: 'Лаборатория', archived: false }];
+		const store = new Store(':memory:');
+		store.putCard({
+			tenant: 'acme',
+			boardId: BOARD,
+			cardId: '900',
+			workItemId: ITEM,
+			projectId: PROJECT,
+			fieldsHash: 'x',
+		});
+		const config = configOf();
+		const tenant = config.tenants[0];
+		if (tenant !== undefined) {
+			tenant.workspaceId = WORKSPACE;
+			tenant.webhookSecret = WEBHOOK_SECRET;
+		}
+		const app = createApp(config, {
+			store,
+			web: () => null,
+			log: () => {},
+			now: () => NOW_SEC * 1000,
+			plane: () => plane,
+			miro: () => new FakeMiro(),
+		});
+		await app.fetch(new Request('http://x/plane/webhook', stateDelivery()));
+		await entered.promise;
+		let idle = false;
+		const waiting = app.idle?.().then(() => (idle = true));
+		for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+		expect(idle).toBe(false);
+		release.resolve();
+		await waiting;
+		expect(idle).toBe(true);
+		store.close();
+	});
 });
 
 describe('startService: таймеры', () => {
 	test('периоды: сторож 15 мин, чистка раз в сутки', async () => {
 		const { w } = await start();
 		expect(w.ticks.map((t) => t.ms)).toEqual([15 * 60_000, 24 * 60 * 60_000]);
+		// the watchdog does not run at the start
+		expect(w.miro.calls).toEqual([]);
 	});
 
 	test('тик сторожа: нет токена Miro → miro.not_connected один раз за два тика', async () => {
@@ -536,25 +580,8 @@ describe('startService: таймеры', () => {
 
 	test('задача очереди не выполнена → job.dropped на уровне error с меткой <kind>:<tenant>', async () => {
 		const w = world();
-		w.options.runtimeFor = (tenant, store) => {
-			store.putCard({
-				tenant: 'acme',
-				boardId: BOARD,
-				cardId: '900',
-				workItemId: ITEM,
-				projectId: PROJECT,
-				fieldsHash: 'x',
-			});
-			const rt = createRuntime(tenant, {
-				planeUrl: 'https://plane.example.com',
-				store,
-				plane: w.plane,
-				miro: w.miro,
-			});
-			rt.state = () => Promise.reject(new Error('x'));
-			return rt;
-		};
-		const { service, url } = await start(w);
+		w.plane.listStates = () => Promise.reject(new Error('x'));
+		const { service, url } = await start(w, seeded('x'));
 		await fetch(url('/plane/webhook'), stateDelivery());
 		await service.idle();
 		expect(w.entries().find((e) => e.event === 'job.dropped')).toMatchObject({
@@ -568,8 +595,14 @@ describe('startService: таймеры', () => {
 		let clock = 100 * DAY;
 		const w = world();
 		w.options.now = () => clock;
-		await start(w);
-		const store = w.stores[0] as Store;
+		const file = dbFile();
+		const earlier = new Store(file);
+		expect(earlier.deliveries.claim('stale', clock - 31 * DAY)).toBe(true);
+		earlier.close();
+		await start(w, { ...ENV, PLANE_MIRO_DB: file });
+		const store = new Store(file);
+		// pruned right at the start, before any tick
+		expect(store.deliveries.claim('stale', clock)).toBe(true);
 		expect(store.deliveries.claim('old', clock)).toBe(true);
 		clock += DAY + 3_600_000;
 		expect(store.deliveries.claim('edge', clock)).toBe(true);
@@ -581,6 +614,7 @@ describe('startService: таймеры', () => {
 		expect(store.deliveries.claim('edge', clock)).toBe(false);
 		expect(store.deliveries.claim('old', clock)).toBe(true);
 		expect(store.deliveries.claim('young', clock)).toBe(false);
+		store.close();
 	});
 
 	test('тик чистки на закрытом хранилище → prune.failed, а не исключение', async () => {
@@ -598,11 +632,16 @@ describe('startService: остановка', () => {
 		const w = world();
 		let cancelled = 0;
 		w.options.every = () => () => void cancelled++;
+		const closed = spyOn(Store.prototype, 'close');
 		const { service } = await start(w);
 		running.pop();
-		await service.stop();
+		try {
+			await service.stop();
+			expect(closed).toHaveBeenCalledTimes(1);
+		} finally {
+			closed.mockRestore();
+		}
 		expect(cancelled).toBe(2);
-		expect(() => (w.stores[0] as Store).deliveries.claim('k', 0)).toThrow();
 		await new Promise<void>((resolve, reject) => {
 			const socket = connect(service.port, '127.0.0.1');
 			socket.on('connect', () => {
@@ -612,93 +651,52 @@ describe('startService: остановка', () => {
 			socket.on('error', () => resolve());
 		});
 	});
+});
 
-	test('задача висит: stop() с drainMs отпускает', async () => {
+describe('startService: оболочка', () => {
+	test('тики, упавшие целиком, — строки watchdog.failed и prune.failed', async () => {
+		let broken = false;
 		const w = world();
-		w.options.drainMs = 20;
-		const gate = Promise.withResolvers<void>();
-		w.options.runtimeFor = (tenant, store) => {
-			store.putCard({
-				tenant: 'acme',
-				boardId: BOARD,
-				cardId: '900',
-				workItemId: ITEM,
-				projectId: PROJECT,
-				fieldsHash: 'x',
-			});
-			const plane = new FakePlane();
-			plane.projects = w.plane.projects;
-			plane.states = w.plane.states;
-			const stuck = createRuntime(tenant, {
-				planeUrl: 'https://plane.example.com',
-				store,
-				plane,
-				miro: w.miro,
-			});
-			stuck.state = async () => {
-				await gate.promise;
-				return null;
-			};
-			return stuck;
+		w.options.now = () => {
+			if (broken) throw new TypeError('secret-from-a-request');
+			return NOW_SEC * 1000;
 		};
-		const { service, url } = await start(w);
-		running.pop();
-		await fetch(url('/plane/webhook'), stateDelivery());
-		await service.stop();
-		gate.resolve();
-		await service.idle();
-	});
-});
-
-describe('intervalEvery', () => {
-	test('тикает каждые ms, отмена останавливает', () => {
-		jest.useFakeTimers();
-		try {
-			let ticks = 0;
-			const cancel = intervalEvery(() => void ticks++, 5);
-			jest.advanceTimersByTime(4);
-			expect(ticks).toBe(0);
-			jest.advanceTimersByTime(6);
-			expect(ticks).toBe(2);
-			cancel();
-			jest.advanceTimersByTime(50);
-			expect(ticks).toBe(2);
-		} finally {
-			jest.useRealTimers();
+		await start(w);
+		w.lines.length = 0;
+		broken = true;
+		for (const { tick } of w.ticks) {
+			tick();
+			await new Promise((resolve) => setImmediate(resolve));
 		}
-	});
-});
-
-describe('installProcessHandlers', () => {
-	test('rejection логируется, процесс жив; SIGTERM и SIGINT вызывают shutdown', () => {
-		const proc = new EventEmitter();
-		const lines: unknown[] = [];
-		let shutdowns = 0;
-		installProcessHandlers(
-			proc,
-			(entry) => lines.push(entry),
-			() => void shutdowns++,
+		broken = false;
+		expect(w.entries()).toEqual(
+			['watchdog.failed', 'prune.failed'].map((event) => ({
+				ts: expect.any(String),
+				event,
+				level: 'error',
+				error: 'TypeError',
+				at: expect.stringMatching(/^test\/index\.test\.ts:\d+$/),
+			})),
 		);
-		proc.emit('unhandledRejection', new RangeError('x'));
-		expect(lines).toEqual([{ event: 'unhandled.rejection', level: 'error', error: 'RangeError' }]);
-		expect(shutdowns).toBe(0);
-		proc.emit('SIGTERM');
-		expect(shutdowns).toBe(1);
-		proc.emit('SIGINT');
-		expect(shutdowns).toBe(2);
 	});
-});
 
-describe('logUnhandled', () => {
-	test('пишет класс ошибки, не текст; сбой журнала не пробрасывается', () => {
-		const lines: unknown[] = [];
-		logUnhandled((entry) => lines.push(entry))(new RangeError('секрет в тексте'));
-		expect(lines).toEqual([{ event: 'unhandled.rejection', level: 'error', error: 'RangeError' }]);
-		logUnhandled((entry) => lines.push(entry))('не ошибка');
-		expect(lines[1]).toEqual({ event: 'unhandled.rejection', level: 'error', error: 'unknown' });
-		const broken = logUnhandled(() => {
-			throw new Error('EPIPE');
-		});
-		expect(() => broken(new Error('x'))).not.toThrow();
+	test('без listenPort порт берётся из конфига; таймаут простоя — 10 с', async () => {
+		const served = spyOn(Bun, 'serve').mockImplementation(
+			(options) =>
+				({
+					port: (options as { port: number }).port,
+					stop: async () => {},
+				}) as unknown as ReturnType<typeof Bun.serve>,
+		);
+		try {
+			const w = world();
+			w.options.listenPort = undefined;
+			const service = await startService({ ...ENV, PORT: '9123' }, w.options);
+			expect(service.port).toBe(9123);
+			expect(served.mock.calls[0]?.[0]).toMatchObject({ port: 9123, idleTimeout: 10 });
+			await service.stop();
+		} finally {
+			served.mockRestore();
+		}
 	});
 });

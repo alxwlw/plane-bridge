@@ -1,12 +1,9 @@
 // Adapted from apps/plane-discord/src/watchdog.ts; the silence rule is plane-app's, the Miro token check is new.
-import type { Log } from '@alxwlw/plane-kit/log';
+import { failure, type Log } from '@alxwlw/plane-kit/log';
 
 import { MiroNotConnected } from './miro/rest.ts';
 import type { TenantRuntime } from './runtime.ts';
 import type { Store } from './store.ts';
-
-/** The error's class name is all a log line gets: messages of failed calls may quote payloads. */
-const errorName = (error: unknown): string => (error instanceof Error ? error.name : 'unknown');
 
 /**
  * Per tenant: Plane silence (log only) and the Miro service token. One tenant's failure never stops the others.
@@ -32,7 +29,7 @@ export async function checkHealth(deps: {
 			});
 			await checkToken(deps, id, runtime);
 		} catch (error) {
-			deps.log({ event: 'watchdog.failed', level: 'error', tenant: id, error: errorName(error) });
+			deps.log({ event: 'watchdog.failed', level: 'error', tenant: id, ...failure(error) });
 		}
 	}
 }
