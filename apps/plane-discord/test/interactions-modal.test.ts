@@ -56,6 +56,15 @@ describe('createInteractionHandler: подпись и служебные отв�
 		expect(w.store.deliveries.claim('ix:probe', 0)).toBe(true);
 	});
 
+	test('повтор узнаётся по ключу ix:<id>, записанному со временем обработки', async () => {
+		const w = await setup();
+		const id = '900000000000000001';
+		await w.ask({ type: 2, id, guild_id: NOCONF_GUILD });
+		// the handler's clock in this world stands at 1 000 000
+		w.store.deliveries.prune(1_000_000 + 30 * 24 * 3_600_000);
+		expect(w.store.deliveries.claim(`ix:${id}`, 0)).toBe(false);
+	});
+
 	test('тело больше лимита → 413 без проверки подписи', async () => {
 		const w = await setup();
 		const big = 'x'.repeat(4 * 1024 * 1024 + 1);

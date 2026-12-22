@@ -112,6 +112,28 @@ describe('маршруты установки приложения', () => {
 });
 
 describe('лог', () => {
+	test('log бросает → сбой interactions всё равно 500, callback установки — 200', async () => {
+		let calls = 0;
+		const handler = createHandler({
+			webhook: async () => new Response('ok'),
+			interactions: async () => {
+				throw new Error('boom');
+			},
+			config: configOf(),
+			log: () => {
+				calls++;
+				throw new Error('EPIPE');
+			},
+		});
+		const failed = await handler(new Request('http://x/discord/interactions', { method: 'POST' }));
+		expect(failed.status).toBe(500);
+		const callback = await handler(
+			new Request('http://x/plane/oauth/callback?app_installation_id=inst-1'),
+		);
+		expect(callback.status).toBe(200);
+		expect(calls).toBe(2);
+	});
+
 	test('ни одна строка лога не содержит текст из тела доставки', async () => {
 		const logs: LogEntry[] = [];
 		const log = (entry: LogEntry) => logs.push(entry);
