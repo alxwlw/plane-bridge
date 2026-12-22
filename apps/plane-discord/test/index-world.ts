@@ -214,6 +214,16 @@ export function start(w = world(), env: Record<string, string | undefined> = ENV
 	return { w, service, url: (path: string) => `http://localhost:${service.port}${path}` };
 }
 
+/** An interaction signed by the test key, delivered to the real server over HTTP. */
+export async function ask(base: string, payload: unknown) {
+	const signed = await signer.request(JSON.stringify(payload));
+	const res = await fetch(`${base}/discord/interactions`, {
+		method: 'POST',
+		body: await signed.text(),
+		headers: signed.headers,
+	});
+	return { status: res.status, body: (await res.json()) as any };
+}
 export const sign = (raw: string) => createHmac('sha256', SECRET).update(raw).digest('hex');
 /** The captured "issue created" delivery with another work item id, signed with the test secret. */
 export function delivery(id: string): Request & { raw: string } {
