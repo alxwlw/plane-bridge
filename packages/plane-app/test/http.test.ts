@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 
-import type { PlaneAuth } from '../src/auth.ts';
+import { type PlaneAuth, PlaneAuthError } from '../src/auth.ts';
 import {
 	isRow,
 	num,
@@ -8,6 +8,7 @@ import {
 	path,
 	PlaneApiError,
 	type PlaneHttp,
+	planeFailure,
 	planeHttp,
 	str,
 } from '../src/http.ts';
@@ -547,6 +548,15 @@ test('the global fetch is the default', async () => {
 		globalThis.fetch = real;
 	}
 	expect(urls).toEqual([`${BASE}/projects/`]);
+});
+
+test('planeFailure gives the status and the reason of a failed Plane call only', () => {
+	const silent = new PlaneApiError(0, 'GET', '/projects/', 'ECONNREFUSED');
+	expect(planeFailure(silent)).toStrictEqual({ status: 0, reason: 'ECONNREFUSED' });
+	// Strict: a `reason` key holding undefined is not the same as no key.
+	expect(planeFailure(new PlaneApiError(500, 'GET', '/projects/'))).toStrictEqual({ status: 500 });
+	for (const other of [new PlaneAuthError(0), new TypeError('x'), { status: 0 }, 'x', undefined])
+		expect(planeFailure(other)).toStrictEqual({});
 });
 
 test('isRow accepts objects only', () => {

@@ -48,6 +48,13 @@ export class PlaneApiError extends Error {
 	}
 }
 
+/** Log fields of a failed Plane call: neither holds a path or an id. Empty for any other error. */
+export function planeFailure(error: unknown): { status?: number; reason?: string } {
+	if (!(error instanceof PlaneApiError)) return {};
+	const { status, reason } = error;
+	return reason === undefined ? { status } : { status, reason };
+}
+
 /** A network failure has a string `code`; a timeout's is a number, so its name says what happened. */
 function reasonOf(error: unknown): string | undefined {
 	if (isRow(error) && typeof error.code === 'string' && error.code !== '') return error.code;

@@ -1,6 +1,6 @@
 // Adapted from apps/plane-miro/src/watchdog.ts: silence per input, Plane access and GitHub App health.
 import { PlaneAuthError } from '@alxwlw/plane-app';
-import { PlaneApiError } from '@alxwlw/plane-app/http';
+import { PlaneApiError, planeFailure } from '@alxwlw/plane-app/http';
 import type { Log } from '@alxwlw/plane-kit/log';
 
 import { SILENCE_INPUTS } from './config.ts';
@@ -32,7 +32,10 @@ export function watchdogState(): WatchdogState {
 	};
 }
 
-/** The error's class name is all a log line gets: messages of failed calls may quote paths with ids. */
+/**
+ * A log line gets the error's class name, and for a failed Plane call the fields of `planeFailure`, never the message:
+ * messages of failed calls may quote paths with ids.
+ */
 const errorName = (error: unknown): string => (error instanceof Error ? error.name : 'unknown');
 
 /**
@@ -61,6 +64,7 @@ export async function checkHealth(deps: {
 				tenant: id,
 				check: 'plane',
 				error: errorName(error),
+				...planeFailure(error),
 			});
 		}
 	}
