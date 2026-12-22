@@ -144,8 +144,8 @@ describe('startService', () => {
 		const stopping = service.stop().then(() => {
 			stopped = true;
 		});
-		await Promise.resolve();
-		await Promise.resolve();
+		// Turns of the event loop: a stop that skipped the queue would have finished within them.
+		for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
 		expect(stopped).toBe(false);
 		release();
 		await stopping;
