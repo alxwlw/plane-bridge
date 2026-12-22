@@ -95,6 +95,18 @@ describe('createRuntime: кэши', () => {
 		expect(w.count('/states/')).toBe(3);
 	});
 
+	test('токен бота живёт по часам сервиса: после его срока выдаётся новый', async () => {
+		const w = world();
+		await w.runtime.projects();
+		w.advance(CACHE_TTL_MS + 1);
+		await w.runtime.projects();
+		expect(w.count('/auth/o/token/')).toBe(1);
+		// The token lives 36 000 s and is renewed 600 s early.
+		w.advance(36_000_000);
+		await w.runtime.projects();
+		expect(w.count('/auth/o/token/')).toBe(2);
+	});
+
 	test('members: из кэша до TTL', async () => {
 		const w = world();
 		expect(await w.runtime.members()).toEqual([{ id: 'u1', displayName: 'Ann', avatarUrl: null }]);
