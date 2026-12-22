@@ -172,9 +172,9 @@ describe('a tenant without locale sends no Cyrillic', () => {
 				now,
 				startedAt: 0,
 			});
-		store.touchEvent('initech', 0);
+		store.deliveries.touch('initech', 0);
 		await check(73 * HOUR + 5);
-		store.touchEvent('initech', 81 * HOUR);
+		store.deliveries.touch('initech', 81 * HOUR);
 		await check(82 * HOUR);
 		expect(discord.callsOf('sendMessage')).toHaveLength(2);
 		const bodies = calls(discord);

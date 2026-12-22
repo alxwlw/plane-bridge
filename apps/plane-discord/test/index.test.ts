@@ -410,13 +410,13 @@ describe('startService: таймеры', () => {
 		});
 	});
 
-	test('тик чистки: ключ дедупликации старше 7 суток забыт, моложе — нет', async () => {
+	test('тик чистки: ключ дедупликации старше 30 суток забыт, моложе — нет', async () => {
 		const { w, service, url } = start();
 		const prune = w.ticks[2]!;
 		const req = () => delivery('00000000-0000-4000-8000-0000000000a1');
 		await post(url(''), req());
 		await service.idle();
-		w.advance(6 * 24 * 3_600_000);
+		w.advance(29 * 24 * 3_600_000);
 		prune.tick();
 		await post(url(''), req());
 		expect(w.entries().filter((e) => e.event === 'plane.duplicate')).toHaveLength(1);

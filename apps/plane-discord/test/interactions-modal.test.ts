@@ -53,7 +53,7 @@ describe('createInteractionHandler: подпись и служебные отв�
 			new Request('http://x.test/', { method: 'POST', body: 'not json{' }),
 		);
 		expect(unsignedJunk.status).toBe(401);
-		expect(w.store.claim('ix:probe')).toBe(true);
+		expect(w.store.deliveries.claim('ix:probe', 0)).toBe(true);
 	});
 
 	test('тело больше лимита → 413 без проверки подписи', async () => {
@@ -61,6 +61,9 @@ describe('createInteractionHandler: подпись и служебные отв�
 		const big = 'x'.repeat(4 * 1024 * 1024 + 1);
 		const res = await w.handler(await w.signer.request(big));
 		expect(res.status).toBe(413);
+		// exactly 4 MiB is read and verified: the answer is about the content
+		const exact = await w.handler(await w.signer.request(big.slice(1)));
+		expect(exact.status).toBe(400);
 	});
 
 	test('a guild without a tenant gets the ephemeral notConfigured of the default locale', async () => {

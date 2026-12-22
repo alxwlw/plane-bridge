@@ -216,7 +216,7 @@ describe('createInteractionHandler: враждебный ввод', () => {
 
 	test('claim бросает → ephemeral «внутренняя ошибка», 200', async () => {
 		const w = await setup();
-		w.store.claim = () => {
+		w.store.deliveries.claim = () => {
 			throw new Error('db locked');
 		};
 		const id = w.ids.next();

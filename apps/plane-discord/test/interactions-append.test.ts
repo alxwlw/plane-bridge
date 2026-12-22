@@ -7,7 +7,6 @@ import { CYRILLIC } from '@alxwlw/plane-kit/testing';
 import { DiscordApiError } from '../src/discord/rest.ts';
 import { PlaneApiError } from '../src/plane/client.ts';
 import { createHandler } from '../src/server.ts';
-import { Store } from '../src/store.ts';
 import {
 	field,
 	GUILD,
@@ -367,9 +366,7 @@ describe('createHandler: маршрут /discord/interactions', () => {
 	async function serverWith(interactions?: (req: Request) => Promise<Response>) {
 		const logs: LogEntry[] = [];
 		const handler = createHandler({
-			tenantsByWorkspace: new Map(),
-			store: new Store(':memory:'),
-			enqueue: () => {},
+			webhook: async () => new Response('ok'),
 			interactions,
 			log: (e) => logs.push(e),
 		});

@@ -1,21 +1,17 @@
-import { createHmac } from 'node:crypto';
+import { BadDelivery, readDelivery } from '@alxwlw/plane-app/webhook';
 import { describe, expect, test } from 'bun:test';
-import {
-	BadDelivery,
-	deliveryWorkspace,
-	parsePlaneDelivery,
-	verifyPlaneSignature,
-	type PlaneEvent,
-} from '../src/plane/webhook.ts';
+import { parsePlaneDelivery, type PlaneEvent } from '../src/plane/webhook.ts';
 import { fixture } from './fixtures.ts';
 
 const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const parseRaw = (headers: Headers, raw: string): PlaneEvent | null =>
+	parsePlaneDelivery(readDelivery('initech', headers, raw));
 const parse = (name: string): PlaneEvent | null => {
 	const fx = fixture(name);
-	return parsePlaneDelivery('initech', new Headers(fx.headers), fx.raw);
+	return parseRaw(new Headers(fx.headers), fx.raw);
 };
 const parseBody = (body: unknown): PlaneEvent | null =>
-	parsePlaneDelivery('initech', new Headers(), JSON.stringify(body));
+	parseRaw(new Headers(), JSON.stringify(body));
 /** The fixture body after `edit` (deep copy). */
 function edited(name: string, edit: (body: any) => void): unknown {
 	const body = structuredClone(fixture(name).body) as any;
@@ -333,56 +329,10 @@ describe('parsePlaneDelivery', () => {
 		];
 		for (const [i, body] of hostile.entries())
 			expect(() => parseBody(body), String(i)).toThrow(BadDelivery);
-		expect(() => parsePlaneDelivery('initech', new Headers(), 'not json')).toThrow(BadDelivery);
-	});
-});
-
-describe('deliveryWorkspace', () => {
-	test('workspace_id из JSON; не JSON, не объект, не строка → null', () => {
-		expect(deliveryWorkspace(fixture('plane-app-workitem-created').raw)).toBe(ID(2));
-		for (const raw of [
-			'',
-			'nope',
-			'null',
-			'[]',
-			'"x"',
-			'{}',
-			'{"workspace_id":5}',
-			'{"workspace_id":null}',
-		])
-			expect(deliveryWorkspace(raw)).toBeNull();
-	});
-});
-
-describe('verifyPlaneSignature', () => {
-	const raw = new TextEncoder().encode('{"a":1}');
-	const sign = (secret: string, bytes: Uint8Array) =>
-		createHmac('sha256', secret).update(bytes).digest('hex');
-	test('верная — true; другой секрет, пустая, не-hex, другая длина — false', () => {
-		const good = sign('s3cret', raw);
-		expect(verifyPlaneSignature('s3cret', good, raw)).toBe(true);
-		expect(verifyPlaneSignature('s3cret', good.toUpperCase(), raw)).toBe(true);
-		expect(verifyPlaneSignature('other', good, raw)).toBe(false);
-		expect(
-			verifyPlaneSignature('s3cret', sign('s3cret', new TextEncoder().encode('{"a":2}')), raw),
-		).toBe(false);
-		expect(verifyPlaneSignature('s3cret', null, raw)).toBe(false);
-		expect(verifyPlaneSignature('s3cret', '', raw)).toBe(false);
-		expect(verifyPlaneSignature('s3cret', 'z'.repeat(64), raw)).toBe(false);
-		expect(verifyPlaneSignature('s3cret', good.slice(0, 62), raw)).toBe(false);
-		expect(verifyPlaneSignature('s3cret', `${good}00`, raw)).toBe(false);
-		expect(verifyPlaneSignature('s3cret', ` ${good.slice(1)}`, raw)).toBe(false);
-	});
-	test('фикстуры подписаны test-secret', () => {
-		for (const name of ['plane-app-workitem-created', 'plane-app-comment-mentions']) {
-			const fx = fixture(name);
-			expect(
-				verifyPlaneSignature(
-					'test-secret',
-					fx.headers['x-plane-signature']!,
-					new TextEncoder().encode(fx.raw),
-				),
-			).toBe(true);
-		}
+		expect(() => parseRaw(new Headers(), 'not json')).toThrow(BadDelivery);
+		// the message names the field, and reaches the log as `detail`
+		expect(() =>
+			parseBody(edited('plane-app-workitem-created', (b) => (b.data.sequence_id = 1e300))),
+		).toThrow('data.sequence_id is not an integer');
 	});
 });
