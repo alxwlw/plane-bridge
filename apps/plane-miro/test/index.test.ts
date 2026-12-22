@@ -1,3 +1,4 @@
+import { planeHttp } from '@alxwlw/plane-app/http';
 import { createHmac } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { appendFileSync, cpSync, mkdtempSync, rmSync } from 'node:fs';
@@ -416,14 +417,16 @@ describe('startService: сквозная конвертация дольше idl
 				planeUrl: 'https://plane.example.com',
 				store,
 				miro: w.miro,
-				plane: new PlaneClient({
-					baseUrl: 'https://plane.example.com',
-					workspace: tenant.workspace,
-					appInstallationId: 'inst-1',
-					auth,
-					fetch: planeFetch,
-					limiter: slow,
-				}),
+				plane: new PlaneClient(
+					planeHttp({
+						planeUrl: 'https://plane.example.com',
+						workspace: tenant.workspace,
+						auth,
+						fetch: planeFetch,
+						limiter: slow,
+					}),
+					'inst-1',
+				),
 			});
 		const board = w.miro.boards.get(BOARD);
 		for (const id of itemIds) board?.items.set(id, sticky(id, `<p>Стикер ${id}</p>`, 10, 20, null));

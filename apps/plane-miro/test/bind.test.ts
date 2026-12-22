@@ -1,9 +1,9 @@
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
 import { boardLink, fieldsHash } from '../src/card.ts';
 import { bindItem, type BindRequest, convertItems } from '../src/convert.ts';
 import { type AppCardInput, MiroApiError } from '../src/miro/rest.ts';
-import { PlaneApiError } from '../src/plane/client.ts';
 import { syncWorkItem } from '../src/sync.ts';
 import { BOARD, gateCreateAppCard, MIRO_WRITES, seedItem, sticky, world } from './world.ts';
 

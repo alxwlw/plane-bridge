@@ -1,4 +1,3 @@
-// Adapted from apps/plane-miro/src/plane/client.ts.
 import { isRow, num, path, type PlaneHttp, type Row, str } from '@alxwlw/plane-app/http';
 
 import type {

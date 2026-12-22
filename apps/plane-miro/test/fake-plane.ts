@@ -1,4 +1,5 @@
 // Adapted from apps/plane-discord/test/fake-plane.ts.
+import { PlaneApiError, type Upsert } from '@alxwlw/plane-app/http';
 import type {
 	MemberSummary,
 	NewComment,
@@ -7,10 +8,8 @@ import type {
 	ProjectSummary,
 	SearchHit,
 	StateSummary,
-	Upsert,
 	WorkItem,
 } from '../src/plane/client.ts';
-import { PlaneApiError } from '../src/plane/client.ts';
 
 type StoredComment = {
 	id: string;

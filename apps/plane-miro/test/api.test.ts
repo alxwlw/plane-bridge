@@ -1,9 +1,9 @@
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
 import { createApi } from '../src/api.ts';
 import { MiroApiError, MiroNotConnected } from '../src/miro/rest.ts';
 import { PlaneAuthError } from '../src/plane/auth.ts';
-import { PlaneApiError } from '../src/plane/client.ts';
 import { createRuntime } from '../src/runtime.ts';
 import { BOARD, jwt, MIRO_WRITES, NOW_SEC, seedItem, world } from './world.ts';
 
@@ -484,6 +484,45 @@ describe('POST /miro/api/convert', () => {
 		expect([res.status, await res.json()]).toEqual([502, { error: 'plane_failed' }]);
 		expect(res.headers.get('content-type')).toBe('application/json; charset=utf-8');
 		expect(w.logs.filter((l) => l.event === 'api.failed')).toHaveLength(1);
+	});
+
+	test('отказ соединения при чтении проектов → 502 и причина в логе', async () => {
+		const w = world();
+		const rt = createRuntime(w.tenant, {
+			planeUrl: 'https://plane.example.com',
+			store: w.store,
+			miro: w.miro,
+			fetch: async (url) => {
+				if (url.includes('/projects/'))
+					throw Object.assign(new TypeError('connect to https://secret.example'), {
+						code: 'ECONNREFUSED',
+					});
+				return Response.json({ access_token: 'bot', expires_in: 3600 });
+			},
+		});
+		const api = createApi({
+			config: w.config,
+			runtimes: new Map([[w.tenant.id, rt]]),
+			store: w.store,
+			log: w.log,
+			nowSec: () => NOW_SEC,
+		});
+		const res = await api(
+			new Request('http://x/miro/api/projects', { headers: { authorization: `Bearer ${jwt()}` } }),
+			new URL('http://x/miro/api/projects'),
+		);
+		expect([res.status, await res.json()]).toEqual([502, { error: 'plane_failed' }]);
+		expect(w.logs).toEqual([
+			{
+				event: 'api.failed',
+				level: 'error',
+				tenant: 'acme',
+				route: 'projects',
+				error: 'plane_failed',
+				detail: 'Plane GET /projects/ → 0 (ECONNREFUSED)',
+			},
+		]);
+		expect(JSON.stringify(w.logs)).not.toContain('secret.example');
 	});
 
 	test('известный проект не перечитывает список проектов', async () => {

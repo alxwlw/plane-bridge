@@ -1,3 +1,4 @@
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { readBounded } from '@alxwlw/plane-kit/body';
 import { workItemUrl } from '@alxwlw/plane-kit/links';
 import type { Log } from '@alxwlw/plane-kit/log';
@@ -8,7 +9,7 @@ import { type Messages, messages } from './i18n.ts';
 import { verifyIdToken } from './miro/jwt.ts';
 import { MiroApiError, MiroNotConnected } from './miro/rest.ts';
 import { PlaneAuthError } from './plane/auth.ts';
-import { PlaneApiError, type SearchHit } from './plane/client.ts';
+import type { SearchHit } from './plane/client.ts';
 import { type TenantRuntime, UnknownProject } from './runtime.ts';
 import type { Store } from './store.ts';
 
