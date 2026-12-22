@@ -1,19 +1,20 @@
 import { planeHttp } from '@alxwlw/plane-app/http';
 import { createHmac } from 'node:crypto';
-import { appendFileSync, cpSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import type { LogEntry } from '@alxwlw/plane-kit/log';
 import type { Service } from '@alxwlw/plane-kit/service';
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 
 import { fieldsHash } from '../src/card.ts';
-import { createApp, type ServiceOptions, startService } from '../src/index.ts';
+import { type AppDeps, createApp, type ServiceOptions, startService } from '../src/index.ts';
 import { MiroNotConnected } from '../src/miro/rest.ts';
 import type { Fetch, PlaneAuth } from '../src/plane/auth.ts';
 import { PlaneClient } from '../src/plane/client.ts';
+import { CACHE_TTL_MS } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
 import { configOf, env, read } from './config-fixture.ts';
 import { FakeMiro } from './fake-miro.ts';
@@ -328,6 +329,17 @@ describe('startService', () => {
 		expect(existsSync(file)).toBe(false);
 	});
 
+	test('без readFile конфиг читается из файла PLANE_MIRO_CONFIG', async () => {
+		const config = join(dirname(dbFile()), 'tenants.json');
+		writeFileSync(config, TENANTS);
+		const w = world();
+		w.options.readFile = undefined;
+		await start(w, { ...ENV, PLANE_MIRO_CONFIG: config });
+		expect(w.entries().find((e) => e.event === 'listening')).toMatchObject({
+			tenants: [{ id: 'acme', locale: 'ru' }],
+		});
+	});
+
 	test('ошибка сборки фронта → исключение, порт не открыт, журнал пуст', async () => {
 		const webDir = mkdtempSync(join(tmpdir(), 'plane-miro-web-'));
 		try {
@@ -438,7 +450,7 @@ describe('startService: сквозная конвертация дольше idl
 });
 
 describe('createApp', () => {
-	const build = (over: { fetch?: Fetch } = {}) => {
+	const build = (over: Partial<AppDeps> = {}) => {
 		const store = new Store(':memory:');
 		const app = createApp(configOf(), {
 			store,
@@ -490,6 +502,39 @@ describe('createApp', () => {
 			real.mockRestore();
 			store.close();
 		}
+	});
+
+	test('настоящий MiroClient берёт токен из базы, что отдана createApp', async () => {
+		const sent: Array<string | null> = [];
+		const { app, store } = build({ miro: undefined });
+		store.putMiroToken('3458764500000000001', '42', 'token-from-the-store');
+		const real = spyOn(globalThis, 'fetch').mockImplementation((async (
+			_url: string,
+			init?: RequestInit,
+		) => {
+			sent.push(new Headers(init?.headers).get('authorization'));
+			return new Response('{}');
+		}) as unknown as typeof fetch);
+		try {
+			expect(await app.runtimes.get('acme')?.miro.tokenValid()).toBe(true);
+			expect(sent).toEqual(['Bearer token-from-the-store']);
+		} finally {
+			real.mockRestore();
+			store.close();
+		}
+	});
+
+	test('кеш проектов runtime стареет по часам createApp', async () => {
+		let clock = NOW_SEC * 1000;
+		const plane = new FakePlane();
+		const { app, store } = build({ now: () => clock, plane: () => plane });
+		const runtime = app.runtimes.get('acme');
+		await runtime?.projects();
+		await runtime?.projects();
+		clock += CACHE_TTL_MS + 1;
+		await runtime?.projects();
+		expect(plane.calls.filter((call) => call.startsWith('listProjects'))).toHaveLength(2);
+		store.close();
 	});
 
 	test('idle не разрешается, пока задача очереди не выполнена', async () => {
