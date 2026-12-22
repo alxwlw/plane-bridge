@@ -1,4 +1,5 @@
-// The service of index.ts — createApp on one Store — with FakePlane and FakeGitHub behind it, and requests signed the way each real sender signs them.
+// The service of index.ts — createApp on one Store — with FakePlane and FakeGitHub behind it, and requests
+// signed the way each real sender signs them.
 import { createHmac } from 'node:crypto';
 
 import type { LogEntry } from '@alxwlw/plane-kit/log';

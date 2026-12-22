@@ -380,7 +380,8 @@ describe('startService', () => {
 	});
 
 	test('запуск модулем: строка listening, по SIGTERM строка stopped и код 0', async () => {
-		const child = Bun.spawn([process.execPath, join('src', 'index.ts')], {
+		// `--no-orphans`: a runner that is killed takes the server with it, which has no end of its own.
+		const child = Bun.spawn([process.execPath, '--no-orphans', join('src', 'index.ts')], {
 			cwd: join(import.meta.dir, '..'),
 			env: {
 				...envOf(':memory:'),
@@ -409,6 +410,87 @@ describe('startService', () => {
 			).toEqual(['listening', 'stopped']);
 		} finally {
 			child.kill('SIGKILL');
+		}
+	});
+
+	test('idle ждёт очереди всех тенантов, а не только первого', async () => {
+		const store = new Store(':memory:');
+		const plane = FakePlane.delivery();
+		const listProjects = plane.listProjects.bind(plane);
+		const release = Promise.withResolvers<void>();
+		const entered = Promise.withResolvers<void>();
+		plane.listProjects = async () => {
+			entered.resolve();
+			await release.promise;
+			return listProjects();
+		};
+		const app = createApp(serviceConfigOf([tenantOf(), tenantOf({ id: 'beta', github: [] })]), {
+			store,
+			log: () => {},
+			now: () => Date.parse('2026-10-29T00:00:00Z'),
+			plane: (tenant) => (tenant.id === 'beta' ? plane : FakePlane.delivery()),
+			sleep: async () => {},
+		});
+		const pull = {
+			repo: 'acme/api',
+			number: 1,
+			url: 'https://github.com/acme/api/pull/1',
+			title: 'no key here',
+			body: '',
+			head: 'h',
+			base: 'main',
+			draft: false,
+			state: 'open',
+			merged: false,
+			mergeSha: null,
+		};
+		app.runtimes.tenants
+			.get('beta')
+			?.submit('github', 'd-beta', { kind: 'pull_request', action: 'opened', pull });
+		await entered.promise;
+		let idle = false;
+		const waiting = app.idle?.().then(() => (idle = true));
+		for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+		expect(idle).toBe(false);
+		release.resolve();
+		await waiting;
+		expect(idle).toBe(true);
+		store.close();
+	});
+
+	test('тик сторожа, отклонённый целиком, — строка watchdog.failed', async () => {
+		const lines: string[] = [];
+		let watchdog: (() => void) | undefined;
+		let broken = false;
+		const service = startService(envOf(':memory:'), {
+			readFile: () => EXAMPLE,
+			write: (line) => lines.push(line),
+			listenPort: 0,
+			now: () => {
+				if (broken) throw new TypeError('secret-from-a-request');
+				return Date.parse('2026-10-29T00:00:00Z');
+			},
+			every: (tick, ms) => {
+				if (ms === 15 * 60_000) watchdog = tick;
+				return () => {};
+			},
+		});
+		try {
+			lines.length = 0;
+			broken = true;
+			watchdog?.();
+			await new Promise((resolve) => setImmediate(resolve));
+			expect(lines.map((line) => JSON.parse(line))).toEqual([
+				{
+					ts: expect.any(String),
+					event: 'watchdog.failed',
+					level: 'error',
+					error: 'TypeError',
+					at: expect.stringMatching(/^test\/index\.test\.ts:\d+$/),
+				},
+			]);
+		} finally {
+			await service.stop();
 		}
 	});
 
