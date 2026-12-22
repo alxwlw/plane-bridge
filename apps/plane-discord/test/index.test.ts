@@ -335,6 +335,37 @@ describe('startService', () => {
 		});
 	});
 
+	test('прогрев идёт у каждого тенанта: сбой первого пишет warm.failed, второй — warm.ok', async () => {
+		const file = JSON.parse(TENANTS);
+		const acme = file.tenants[0];
+		file.tenants.unshift({
+			...acme,
+			id: 'globex',
+			guildId: '111111111111111112',
+			workspace: 'broken-ws',
+			workspaceId: '00000000-0000-4000-8000-0000000000b2',
+		});
+		const w = world();
+		w.options.readFile = () => JSON.stringify(file);
+		const reached = w.options.fetch;
+		w.options.fetch = async (url, init) => {
+			if (new URL(url).pathname.startsWith('/api/v1/workspaces/broken-ws/'))
+				throw new TypeError('network down');
+			return reached(url, init);
+		};
+		start(w, {
+			...ENV,
+			PLANE_DISCORD_GLOBEX_PLANE_SECRET: 'globex-client-secret',
+			PLANE_DISCORD_GLOBEX_WEBHOOK_SECRET: 'globex-webhook-secret',
+		});
+		const warmed = () => w.entries().filter((e) => String(e.event).startsWith('warm.'));
+		await w.until(() => warmed().length === 2);
+		expect(warmed().filter((e) => e.event === 'warm.failed')).toMatchObject([
+			{ level: 'warn', tenant: 'globex' },
+		]);
+		expect(warmed().filter((e) => e.event === 'warm.ok')).toMatchObject([{ tenant: 'acme' }]);
+	});
+
 	test('логгер, который бросает, не роняет ни запуск, ни ответ', async () => {
 		const w = world();
 		w.options.write = () => {
@@ -662,7 +693,7 @@ describe('startService: остановка', () => {
 				w.entries().filter((e) => /^ix\.(failed|reply_failed)$/.test(String(e.event))),
 			).toEqual([]);
 		} finally {
-			// The work outlives the stop: it ends here, not under the next test.
+			// If the stop ever returns early, the work ends here, not under the next test.
 			await w.until(over);
 		}
 	});
