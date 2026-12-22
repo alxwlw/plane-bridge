@@ -118,6 +118,11 @@ test('у тенантов свои пороги и свои отметки', asy
 	// The mark of that alert is its own too: the next check stays quiet.
 	await check(T0 + 77 * HOUR, { tenant: 'other', silenceHours: 72 });
 	expect(lines).toStrictEqual(both);
+	// The return of the second tenant clears its own mark: the next check says nothing more.
+	deliveries.touch('other', T0 + 78 * HOUR);
+	await check(T0 + 78 * HOUR + 1, { tenant: 'other', silenceHours: 72 });
+	await check(T0 + 78 * HOUR + 2, { tenant: 'other', silenceHours: 72 });
+	expect(lines).toStrictEqual([...both, { ...alive, tenant: 'other' }]);
 });
 
 test('tell идёт раньше строки лога и получает новость', async () => {
