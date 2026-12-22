@@ -12,11 +12,19 @@ declare const encoded: unique symbol;
 /** A path whose interpolated values are encoded. Only `path` makes one. */
 export type PlanePath = string & { readonly [encoded]: true };
 
-/** path`/projects/${projectId}/labels/`: every interpolated value goes through encodeURIComponent. */
+/**
+ * path`/projects/${projectId}/labels/`: every interpolated value goes through encodeURIComponent. A value `.` or `..`
+ * throws: URL normalisation collapses such a segment, even written as %2E, and the request would go elsewhere.
+ */
 export function path(parts: TemplateStringsArray, ...values: readonly string[]): PlanePath {
 	return String.raw(
 		{ raw: parts },
-		...values.map((value) => encodeURIComponent(value)),
+		...values.map((value) => {
+			// The message does not carry the value: it may reach a log.
+			if (value === '.' || value === '..')
+				throw new Error('Plane path: a dot segment cannot be a value');
+			return encodeURIComponent(value);
+		}),
 	) as PlanePath;
 }
 

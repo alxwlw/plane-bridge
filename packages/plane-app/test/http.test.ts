@@ -251,6 +251,17 @@ describe('path', () => {
 		expect(plain).toBe('/projects/');
 	});
 
+	test('a dot segment is refused as a value', () => {
+		for (const value of ['.', '..']) {
+			expect(() => path`/projects/${value}/labels/`).toThrow(
+				new Error('Plane path: a dot segment cannot be a value'),
+			);
+			expect(() => path`/projects/${'p1'}/work-items/${value}/`).toThrow('dot segment');
+		}
+		const kept: string = path`/a/${'a..b'}/${'...'}/${'.x'}/`;
+		expect(kept).toBe('/a/a..b/.../.x/');
+	});
+
 	test('a plain string is not a path', () => {
 		// Never called: `typecheck` is the assertion here, an unused directive fails it.
 		const misuse = (http: PlaneHttp) => [
