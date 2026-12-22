@@ -178,6 +178,10 @@ describe('planeWebhook', () => {
 			'',
 			'zz',
 			sign(raw).slice(2),
+			// the right signature with something around it, and the right length without hex
+			`${sign(raw)}00`,
+			'z'.repeat(64),
+			` ${sign(raw).slice(1)}`,
 			null,
 		];
 		const requests = [
