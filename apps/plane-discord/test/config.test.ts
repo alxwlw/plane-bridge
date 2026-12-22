@@ -317,6 +317,12 @@ describe('loadConfig', () => {
 		expect(tenant?.users[0]?.plane).toBe('User-A');
 	});
 
+	test('элемент hiddenProjects не строкой — ошибка с путём, даже если он печатается как UUID', () => {
+		const file = example();
+		file.tenants[0]!.hiddenProjects = [['0000000c-0000-4000-8000-00000000000c']];
+		expect(errorOf(() => load(file))).toContain('tenants[0].hiddenProjects[0] must be a UUID');
+	});
+
 	test('повтор workspaceId и users.plane в другом регистре — ошибка', () => {
 		const workspaceId = '0000000a-0000-4000-8000-00000000000a';
 		const plane = '0000000f-0000-4000-8000-00000000000f';
