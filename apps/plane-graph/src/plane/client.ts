@@ -160,13 +160,13 @@ function labelIdsOf(labels: unknown): string[] {
 
 /** `sequence_id` as a number or a numeric string; a whole number, not below zero. */
 function sequenceIdOf(row: Row): number {
-	let found: number | undefined;
+	let found = Number.NaN;
 	try {
 		found = num(row, 'sequence_id');
 	} catch {
 		// refused below, with the same text as every other bad number
 	}
-	if (found === undefined || !Number.isSafeInteger(found) || found < 0)
+	if (!Number.isSafeInteger(found) || found < 0)
 		throw new Error('Plane response: no integer field "sequence_id"');
 	return found;
 }

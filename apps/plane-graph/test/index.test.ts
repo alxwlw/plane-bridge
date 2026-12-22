@@ -298,6 +298,24 @@ describe('клиент Plane', () => {
 		expect(read?.init.headers).toMatchObject({ Authorization: 'Bearer bot-token' });
 	});
 
+	test('срок токена считается по часам сервиса: после него — новый токен', async () => {
+		const w = world();
+		let tokens = 0;
+		w.options.plane = undefined;
+		w.options.fetch = async (input) => {
+			if (!input.endsWith('/auth/o/token/'))
+				return Response.json({ results: [], next_page_results: false });
+			tokens++;
+			return Response.json({ access_token: 'bot-token', expires_in: 3600 });
+		};
+		const { service } = await start(w);
+		expect(tokens).toBe(1);
+		w.clock.ms += 2 * 3_600_000;
+		w.armed()[0]?.fire();
+		await service.idle();
+		expect(tokens).toBe(2);
+	});
+
 	// A window of 50 requests a minute would hold the 51st for a minute, past the 5 s limit of a test.
 	test('пределы graph доходят до транспорта: 200 страниц без ожидания окна', async () => {
 		const w = world();
