@@ -294,6 +294,10 @@ describe('no answer', () => {
 		expect(thrown.status).toBe(0);
 		expect(thrown.reason).toBeUndefined();
 		expect(thrown.message).toBe('Plane GET /projects/ → 0');
+
+		const nothing = await get(undefined);
+		expect(nothing.status).toBe(0);
+		expect(nothing.reason).toBeUndefined();
 	});
 
 	test('an answered status has no reason', async () => {
