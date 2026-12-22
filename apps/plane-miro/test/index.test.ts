@@ -699,6 +699,54 @@ describe('startService: остановка', () => {
 });
 
 describe('startService: оболочка', () => {
+	test('convert с действительным JWT и зависшим телом idleTimeout не отсекает', async () => {
+		const w = world();
+		w.options.idleTimeoutS = 1;
+		const { service } = await start(w);
+		const socket = connect(service.port, '127.0.0.1');
+		const closed = new Promise<boolean>((resolve) => socket.on('close', () => resolve(true)));
+		socket.on('error', () => {});
+		socket.write(
+			`POST /miro/api/convert HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer ${token()}\r\nContent-Length: 10\r\n\r\n`,
+		);
+		try {
+			// Bun sweeps every 4 s: a connection left under a 1 s timeout is cut within about 5 s.
+			expect(await Promise.race([closed, Bun.sleep(6_000).then(() => false)])).toBe(false);
+		} finally {
+			socket.destroy();
+		}
+	}, 15_000);
+
+	test('остановка ждёт событие в очереди: карточка обновлена, drained: true', async () => {
+		const w = world();
+		const release = Promise.withResolvers<void>();
+		const entered = Promise.withResolvers<void>();
+		const listStates = w.plane.listStates.bind(w.plane);
+		w.plane.listStates = async (projectId) => {
+			entered.resolve();
+			await release.promise;
+			return listStates(projectId);
+		};
+		w.miro.boards.get(BOARD)?.cards.set('900', {
+			card: { title: 't', fields: [], status: 'connected' },
+			place: { x: 0, y: 0, parentId: null },
+		});
+		const { service, url } = await start(w, seeded('x'));
+		await fetch(url('/plane/webhook'), stateDelivery());
+		await entered.promise;
+		let stopped = false;
+		const stopping = service.stop().then(() => {
+			stopped = true;
+		});
+		// Turns of the event loop: a stop that skipped the queue would have finished within them.
+		for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+		expect(stopped).toBe(false);
+		release.resolve();
+		await stopping;
+		expect(w.miro.calls).toContain('updateAppCard');
+		expect(w.entries().find((e) => e.event === 'stopped')).toMatchObject({ drained: true });
+	});
+
 	test('тики, упавшие целиком, — строки watchdog.failed и prune.failed', async () => {
 		let broken = false;
 		const w = world();
