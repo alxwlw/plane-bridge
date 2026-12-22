@@ -431,6 +431,7 @@ describe('startService: сквозная конвертация дольше idl
 		return w;
 	}
 
+	// Не сторож снятия таймаута: тело этого POST уже пришло, и Bun 1.5.0 его не рвёт. Сторож — «зависшим телом».
 	test('11 стикеров, реальный PlaneClient с медленным лимитером, idleTimeout 1 с → 200 и 11 результатов', async () => {
 		const { url } = await start(slowWorld());
 		const started = Date.now();

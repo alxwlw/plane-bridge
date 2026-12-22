@@ -330,8 +330,9 @@ Until the account is connected the API answers that Miro is not connected and th
   window. Nothing in Plane or Miro is lost.
 - **Queue** is in memory: a restart drops the Plane events not handled within the 8 s of the stop. A retryable failure (Miro or Plane
   429, 5xx, a dropped connection) is retried after 1 s, 5 s and 30 s.
-- **Long calls.** `POST /miro/api/convert` and `/bind` can wait minutes on the Plane rate limit, so the idle
-  timeout of Bun (10 s) is lifted for them once the id token checks out; every other request keeps it.
+- **Long calls.** `POST /miro/api/convert` and `/bind` can wait minutes on the Plane rate limit. The idle timeout
+  of Bun (10 s) is lifted for them once the id token checks out, which keeps such a request alive while its body is
+  still arriving (on Bun 1.5.0 a request whose body has arrived is not cut anyway); every other request keeps it.
 
 ## Image
 

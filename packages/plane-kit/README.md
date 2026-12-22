@@ -25,7 +25,9 @@ and `idle` share one limit of 8 s, below the 10 s after which Docker kills a con
 10 s or more.
 
 - `/healthz` is answered before the app: GET and HEAD give 200 `ok`, any other method 405.
-- A request body is up to 8 MiB; a connection that stays idle for `idleTimeoutS` (10 s) is cut.
+- A request body is up to 8 MiB; a connection that stays idle for `idleTimeoutS` (10 s) is cut. On Bun 1.5.0 that
+  reaches a GET, an empty POST, a stalled body and a streamed response that sends nothing, but not a POST whose body
+  has arrived and whose handler is still running.
 - `stopped` carries `drained: true`; when the limit passed or the wait failed, `level: "warn"` and `drained: false`.
 - A step of the stop that fails gets a `stop.failed` line, the other steps still run and `stop()` rejects.
 - Exit codes of `runProcess`: 0 after SIGTERM or SIGINT (also before the service is up), 1 when the stop failed, and 1

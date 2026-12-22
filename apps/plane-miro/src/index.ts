@@ -35,7 +35,9 @@ const HEALTH_CHECK_MS = 15 * MINUTE_MS;
 const PRUNE_MS = 24 * 60 * MINUTE_MS;
 /**
  * Convert and bind may wait minutes on the Plane rate limiter: the idle timeout is lifted for them (see `longRequest`).
- * Lifting it is what keeps them alive: Bun 1.5.0 closes an idle connection even while its handler runs.
+ * Measured on Bun 1.5.0 under the 10 s limit: a POST whose body has arrived is not cut while its handler runs; a GET,
+ * an empty POST and a stalled body are cut at about 12 s. Lifting keeps a signed-in request alive while its body is
+ * still arriving.
  */
 const LONG_ROUTES: readonly string[] = ['/miro/api/convert', '/miro/api/bind'];
 const BEARER = /^Bearer (\S+)$/;
