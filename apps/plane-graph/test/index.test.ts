@@ -1,6 +1,13 @@
 // Adapted from apps/plane-miro/test/index.test.ts.
 import { createHmac } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import {
+	appendFileSync,
+	cpSync,
+	existsSync,
+	mkdtempSync,
+	rmSync,
+	writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
@@ -846,6 +853,37 @@ describe('оболочка', () => {
 		expect(callback.status).toBe(200);
 		expect(events).toContain('http.failed');
 		expect(events).toContain('plane.installed');
+	});
+
+	test('без readFile конфиг читается из файла PLANE_GRAPH_CONFIG', async () => {
+		const w = world();
+		const config = `${w.dbPath}.tenants.json`;
+		writeFileSync(config, TENANTS);
+		w.env.PLANE_GRAPH_CONFIG = config;
+		w.options.readFile = undefined;
+		await start(w);
+		expect(w.entries().find((e) => e.event === 'listening')).toMatchObject({
+			tenants: [{ id: 'acme', locale: 'ru' }],
+		});
+	});
+
+	test('сервис отдаёт собранный фронт: /assets/graph.js', async () => {
+		const { url } = await start();
+		const res = await fetch(url('/assets/graph.js'));
+		expect(res.status).toBe(200);
+		expect(res.headers.get('content-type')).toContain('javascript');
+		expect((await res.text()).length).toBeGreaterThan(0);
+	});
+
+	test('ошибка сборки фронта → исключение, база не открыта, журнал пуст', async () => {
+		const w = world();
+		const webDir = `${w.dbPath}.web`;
+		cpSync(join(import.meta.dir, '..', 'web'), webDir, { recursive: true });
+		appendFileSync(join(webDir, 'graph.ts'), '\nconst = ;\n');
+		w.options.webDir = webDir;
+		await expect(startService(w.env, w.options)).rejects.toThrow();
+		expect(w.lines).toEqual([]);
+		expect(existsSync(w.dbPath)).toBe(false);
 	});
 
 	test('запуск процесса с плохим конфигом → код 1 и имена переменных в stderr', async () => {
