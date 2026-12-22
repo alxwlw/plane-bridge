@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 
 import { installationBot } from '../src/index.ts';
 import { PlaneApiError, planeHttp } from '../src/http.ts';
@@ -55,6 +55,21 @@ describe('installationBot', () => {
 		expect(await Promise.all([s.bot(), s.bot()])).toEqual(['bot-1', 'bot-1']);
 		expect(await s.bot()).toBe('bot-1');
 		expect(s.urls).toHaveLength(1);
+	});
+
+	test('the id is remembered with no expiry', async () => {
+		let at = 0;
+		// ttl takes Date.now when it is created: the spy has to be in place before installationBot.
+		const now = spyOn(Date, 'now').mockImplementation(() => at);
+		try {
+			const s = setup([{ body: { app_bot: 'bot-1' } }]);
+			expect(await s.bot()).toBe('bot-1');
+			at = 86_400_000;
+			expect(await s.bot()).toBe('bot-1');
+			expect(s.urls).toHaveLength(1);
+		} finally {
+			now.mockRestore();
+		}
 	});
 
 	test('a failure is not remembered', async () => {

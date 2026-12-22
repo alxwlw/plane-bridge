@@ -503,11 +503,13 @@ test('num accepts a finite number or a numeric string', () => {
 		[1.5, 1.5],
 		['15000', 15_000],
 		[' 7 ', 7],
+		['1.5', 1.5],
+		['-1', -1],
 	] as const)
 		expect(num({ sequence_id: value }, 'sequence_id')).toBe(read);
 
 	const refused = new Error('Plane response: no number field "sequence_id"');
-	for (const value of ['', '  ', 'abc', 'Infinity', Infinity, NaN, null, true, [1]])
+	for (const value of ['', '  ', 'abc', '12abc', 'Infinity', Infinity, NaN, null, true, [1]])
 		expect(() => num({ sequence_id: value }, 'sequence_id')).toThrow(refused);
 	for (const row of [{}, null, undefined, 'x', 7, [1]])
 		expect(() => num(row, 'sequence_id')).toThrow(refused);
