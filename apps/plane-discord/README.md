@@ -169,6 +169,13 @@ that field waits until the service is up; and the Plane installation id exists o
    ways. With compose, a change of `tenants.json` needs `docker compose restart plane-discord`; a change of env
    needs `docker compose up -d --force-recreate plane-discord`.
 
+   A stop (`SIGTERM` or `SIGINT`: a new image, a restart) refuses new connections, waits up to 8 s for the requests
+   in flight, the work that runs after an answered form or command and the queued deliveries, then closes the
+   database and logs `stopped` with `"drained":true`; if the work did not fit, the line is a `warn` with
+   `"drained":false` and what was left is lost. A step of the stop that fails logs `stop.failed`, the other steps
+   still run and the exit code is 1. Do not set `stop_grace_period` (or `docker stop -t`) below 10 s, the Docker
+   default: the container could be killed before the database is closed.
+
    You see the `listening` line with `"id":"acme"` in `docker logs plane-discord`, and
    `curl https://plane-discord.example.com/healthz` answers `ok`. All variables are in
    [Configuration](#configuration); a wrong value stops the start with one message that names it.
@@ -203,13 +210,13 @@ that field waits until the service is up; and the Plane installation id exists o
 
 ## Routes
 
-| Path                         | Purpose                                                                |
-| ---------------------------- | ---------------------------------------------------------------------- |
-| `POST /plane/webhook`        | Plane App webhook, signed with the app's webhook secret                |
-| `GET /plane/setup`           | `?tenant=<id>`: redirects to the Plane consent screen of the app       |
-| `GET /plane/oauth/callback`  | Prints the `app_installation_id` for `tenants.json`; exchanges nothing |
-| `POST /discord/interactions` | Discord interactions endpoint, Ed25519-verified                        |
-| `GET /healthz`               | `ok`                                                                   |
+| Path                            | Purpose                                                                |
+| ------------------------------- | ---------------------------------------------------------------------- |
+| `POST /plane/webhook`           | Plane App webhook, signed with the app's webhook secret                |
+| `GET /plane/setup`              | `?tenant=<id>`: redirects to the Plane consent screen of the app       |
+| `GET /plane/oauth/callback`     | Prints the `app_installation_id` for `tenants.json`; exchanges nothing |
+| `POST /discord/interactions`    | Discord interactions endpoint, Ed25519-verified                        |
+| `GET /healthz`, `HEAD /healthz` | `ok`; any other method answers 405                                     |
 
 `POST /plane/webhook` always answers `200`, accepted or not: a non-2xx counts as a failure at Plane,
 and after five of them Plane disables the webhook. What cannot be accepted (bad signature, unknown
@@ -337,7 +344,7 @@ docker exec <container> bun scripts/list-channels.ts       # id, type, parent an
 
 ## Operations
 
-- **Logs** are one JSON line per event on stdout: `{ts, event, tenant?, …ids, ms?, error?}`. Secrets and
+- **Logs** are one JSON line per event on stdout: `{ts, event, tenant?, …ids, ms?, error?, code?, at?}`. Secrets and
   the text of messages, descriptions and comments never reach them.
 - **State** is one SQLite file (`/data`, a named volume): deduplication keys, links between work items and
   Discord threads or messages, the ids and tokens of the webhooks the bot created for thread messages, the
@@ -347,7 +354,7 @@ docker exec <container> bun scripts/list-channels.ts       # id, type, parent an
   adopts its own webhook found in a channel, or creates a new one; webhooks created earlier stay in the
   channels (Discord allows 15 per channel, so remove stale ones by hand). Nothing in Plane or Discord is
   lost.
-- **Queue** is in memory: a restart drops the deliveries not yet sent. A Discord form open in a modal is
+- **Queue** is in memory: a restart drops the deliveries not sent within the 8 s of the stop. A Discord form open in a modal is
   also in memory; after a restart it answers "The form has expired, run the command again.", and the command is run again.
 
 ## Image

@@ -1,5 +1,5 @@
 import type { Locale } from '@alxwlw/plane-kit/locale';
-import { type LogEntry } from '@alxwlw/plane-kit/log';
+import { jsonLog, type LogEntry } from '@alxwlw/plane-kit/log';
 
 import type { Tenant } from '../src/config.ts';
 import { messages } from '../src/i18n.ts';
@@ -70,9 +70,9 @@ export async function setup(
 	opts: {
 		cached?: ProjectSummary[] | null;
 		store?: Store;
-		withDefer?: boolean;
 		/** Leave `now` and `nonce` to the handler's own defaults. */
 		realClockAndNonce?: boolean;
+		/** The sink of the log fails on every line, after the line is kept for the test. */
 		throwingLog?: boolean;
 		/** The tenant's language; `ru` when left out. */
 		locale?: Locale;
@@ -124,14 +124,14 @@ export async function setup(
 		store,
 		planeWebUrl: opts.planeWebUrl ?? PLANE_URL,
 		projectsCached: () => (opts.cached === undefined ? [LAB, ENG, HIDDEN] : opts.cached),
-		log: (e) => {
-			logs.push(e);
-			if (opts.throwingLog) throw new Error('EPIPE');
-		},
+		log: opts.throwingLog
+			? jsonLog((line) => {
+					logs.push(JSON.parse(line) as LogEntry);
+					throw new Error('EPIPE');
+				})
+			: (e) => logs.push(e),
 		...(opts.realClockAndNonce === true ? {} : { now: () => clock, nonce: () => `n${++nonces}` }),
-		...(opts.withDefer === false
-			? {}
-			: { defer: (work: () => Promise<void>) => void pending.push(work()) }),
+		defer: (work) => void pending.push(work()),
 	});
 	let seq = 0;
 	const ids = { next: () => String(900_000_000_000_000_000n + BigInt(++seq)) };

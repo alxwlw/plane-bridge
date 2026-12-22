@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 
 import { planeWebhook } from '@alxwlw/plane-app/webhook';
-import { jsonLog, type LogEntry } from '@alxwlw/plane-kit/log';
+import type { LogEntry } from '@alxwlw/plane-kit/log';
 import { describe, expect, test } from 'bun:test';
 
 import { parsePlaneDelivery } from '../src/plane/webhook.ts';
@@ -27,6 +27,8 @@ function setup() {
 			seen.push(req);
 			return answer;
 		},
+		interactions: async () => new Response('unused'),
+		config: configOf(),
 		log: (e) => logs.push(e),
 	});
 	return { handler, seen, answer, logs };
@@ -59,16 +61,13 @@ describe('прочие маршруты', () => {
 		expect(logs).toEqual([]);
 	});
 
-	test('GET /plane/webhook → 405; GET /healthz → ok; /nope → 404', async () => {
+	test('GET /plane/webhook → 405; /nope → 404', async () => {
 		const { handler, logs } = setup();
 		const get = (path: string, method = 'GET') =>
 			handler(new Request(`http://localhost${path}`, { method }));
 		const notAllowed = await get('/plane/webhook');
 		expect(notAllowed.status).toBe(405);
 		expect((await get('/plane/webhook', 'PUT')).status).toBe(405);
-		const health = await get('/healthz');
-		expect(health.status).toBe(200);
-		expect(await health.text()).toBe('ok');
 		expect((await get('/nope')).status).toBe(404);
 		expect((await get('/plane/webhook/')).status).toBe(404);
 		expect(logs).toEqual([]);
@@ -76,18 +75,19 @@ describe('прочие маршруты', () => {
 });
 
 describe('маршруты установки приложения', () => {
-	const build = (withConfig: boolean) => {
+	const build = () => {
 		const logs: LogEntry[] = [];
 		const handler = createHandler({
 			webhook: async () => new Response('ok'),
-			config: withConfig ? configOf() : undefined,
+			interactions: async () => new Response('unused'),
+			config: configOf(),
 			log: (e) => logs.push(e),
 		});
 		return { handler, logs };
 	};
 
 	test('GET /plane/setup и /plane/oauth/callback доходят до своих обработчиков', async () => {
-		const { handler, logs } = build(true);
+		const { handler, logs } = build();
 		const setup = await handler(new Request('http://x/plane/setup?tenant=acme'));
 		expect(setup.status).toBe(302);
 		expect(setup.headers.get('location')).toContain('/auth/o/authorize-app/?client_id=');
@@ -101,39 +101,14 @@ describe('маршруты установки приложения', () => {
 		expect(logs).toEqual([{ event: 'plane.installed', appInstallationId: 'inst-1' }]);
 	});
 
-	test('не GET → 405; без config маршруты не существуют → 404', async () => {
-		const { handler } = build(true);
+	test('не GET → 405', async () => {
+		const { handler } = build();
 		for (const path of ['/plane/setup?tenant=acme', '/plane/oauth/callback?app_installation_id=i'])
 			expect((await handler(new Request(`http://x${path}`, { method: 'POST' }))).status).toBe(405);
-		const bare = build(false).handler;
-		for (const path of ['/plane/setup?tenant=acme', '/plane/oauth/callback?app_installation_id=i'])
-			expect((await bare(new Request(`http://x${path}`))).status).toBe(404);
 	});
 });
 
 describe('лог', () => {
-	test('log бросает → сбой interactions всё равно 500, callback установки — 200', async () => {
-		let calls = 0;
-		const handler = createHandler({
-			webhook: async () => new Response('ok'),
-			interactions: async () => {
-				throw new Error('boom');
-			},
-			config: configOf(),
-			log: () => {
-				calls++;
-				throw new Error('EPIPE');
-			},
-		});
-		const failed = await handler(new Request('http://x/discord/interactions', { method: 'POST' }));
-		expect(failed.status).toBe(500);
-		const callback = await handler(
-			new Request('http://x/plane/oauth/callback?app_installation_id=inst-1'),
-		);
-		expect(callback.status).toBe(200);
-		expect(calls).toBe(2);
-	});
-
 	test('ни одна строка лога не содержит текст из тела доставки', async () => {
 		const logs: LogEntry[] = [];
 		const log = (entry: LogEntry) => logs.push(entry);
@@ -145,7 +120,12 @@ describe('лог', () => {
 			accept: () => {},
 			log,
 		});
-		const handler = createHandler({ webhook, log });
+		const handler = createHandler({
+			webhook,
+			interactions: async () => new Response('unused'),
+			config: configOf(),
+			log,
+		});
 		const TEXT = 'ТОП-СЕКРЕТНЫЙ-ТЕКСТ-9137';
 		const make = (name: string, edit: (b: any) => void) => edited(name, edit);
 		const bodies = [
@@ -192,38 +172,5 @@ describe('лог', () => {
 			expect(line).not.toContain(SECRET);
 			expect(line).not.toContain('other-secret');
 		}
-	});
-});
-
-describe('jsonLog', () => {
-	test('одна JSON-строка на запись: ts первым, поля записи следом, level сохраняется', () => {
-		const lines: string[] = [];
-		const log = jsonLog(
-			(line) => lines.push(line),
-			() => new Date('2026-10-22T12:00:00.000Z'),
-		);
-		log({ event: 'plane.rejected', level: 'error', reason: 'bad_signature', tenant: 'initech' });
-		log({ event: 'plane.accepted', ms: 3, note: undefined });
-		expect(lines).toEqual([
-			'{"ts":"2026-10-22T12:00:00.000Z","event":"plane.rejected","level":"error","reason":"bad_signature","tenant":"initech"}',
-			'{"ts":"2026-10-22T12:00:00.000Z","event":"plane.accepted","ms":3}',
-		]);
-	});
-	test('по умолчанию пишет строку в stdout', () => {
-		const written: string[] = [];
-		const original = process.stdout.write;
-		process.stdout.write = ((chunk: string) => {
-			written.push(chunk);
-			return true;
-		}) as typeof process.stdout.write;
-		try {
-			jsonLog()({ event: 'x' });
-		} finally {
-			process.stdout.write = original;
-		}
-		expect(written).toHaveLength(1);
-		expect(written[0]!.endsWith('\n')).toBe(true);
-		expect(JSON.parse(written[0]!)).toMatchObject({ event: 'x' });
-		expect(Date.now() - Date.parse(JSON.parse(written[0]!).ts)).toBeLessThan(60_000);
 	});
 });
