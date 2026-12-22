@@ -14,6 +14,9 @@ import { FakePlane } from './fake-plane.ts';
 const HOUR = 3_600_000;
 const START = Date.parse('2026-10-28T00:00:00Z');
 
+/** The place of an error this file made: the frame `failure` names. */
+const HERE = expect.stringMatching(/^test\/watchdog\.test\.ts:\d+$/);
+
 /** Runtimes over fakes; `health` answers for every App and records the window it was asked for. */
 function setup(
 	tenants: Tenant[] = [tenantOf()],
@@ -87,6 +90,7 @@ describe('сторож: Plane', () => {
 				level: 'error',
 				tenant: 'acme',
 				check: 'plane',
+				at: HERE,
 				error: 'PlaneAuthError',
 			},
 			{
@@ -94,6 +98,7 @@ describe('сторож: Plane', () => {
 				level: 'error',
 				tenant: 'acme',
 				check: 'plane',
+				at: HERE,
 				error: 'PlaneApiError',
 				status: 502,
 			},
@@ -119,6 +124,7 @@ describe('сторож: Plane', () => {
 			level: 'error' as const,
 			tenant: 'acme',
 			check: 'plane',
+			at: HERE,
 			error: 'PlaneApiError',
 		};
 		// Strict: an answered status carries no `reason` key at all.
@@ -139,6 +145,7 @@ describe('сторож: Plane', () => {
 				level: 'error',
 				tenant: 'acme',
 				check: 'plane',
+				at: HERE,
 				error: 'TypeError',
 			},
 			{ event: 'plane.auth_failed', level: 'error', tenant: 'beta' },
@@ -216,6 +223,7 @@ describe('сторож: GitHub App', () => {
 				tenant: 'acme',
 				app: 'acme',
 				check: 'github',
+				at: HERE,
 				error: 'Error',
 			},
 			{ event: 'github.app_ok', tenant: 'acme', app: 'acme' },

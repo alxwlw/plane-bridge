@@ -42,12 +42,8 @@ const incItems = (w: ReturnType<typeof world>) =>
 	w.plane.workItems.filter((item) => item.project === 'p-inc');
 
 describe('маршруты', () => {
-	test('/healthz — ok', async () => {
+	test('чужой путь — 404, не тот метод — 405, без строк лога', async () => {
 		const w = world();
-		const health = await w.handler(new Request(`${BASE}/healthz`));
-		expect(health.status).toBe(200);
-		expect(await health.text()).toBe('ok');
-		expect((await w.handler(new Request(`${BASE}/healthz`, { method: 'POST' }))).status).toBe(405);
 		expect((await w.handler(new Request(`${BASE}/nope`))).status).toBe(404);
 		expect((await w.handler(new Request(`${BASE}/hooks/grafana`))).status).toBe(404);
 		expect((await w.handler(new Request(`${BASE}/hooks/github`))).status).toBe(405);

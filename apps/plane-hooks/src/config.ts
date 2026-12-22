@@ -2,6 +2,8 @@ import { createPrivateKey } from 'node:crypto';
 
 import { DEFAULT_LOCALE, isLocale, type Locale, LOCALES } from '@alxwlw/plane-kit/locale';
 
+import { DEFAULT_DB } from './store.ts';
+
 // Grafana re-parses env-substituted provisioning values through YAML type
 // inference: a token that looks like a number would turn into an int (the
 // `chatid` trap in contact-points.yaml). The `ph_` prefix keeps it a string.
@@ -68,6 +70,8 @@ export type ServiceConfig = {
 	port: number;
 	planeUrl: string;
 	publicUrl: string;
+	/** The SQLite file. */
+	dbPath: string;
 	tenants: readonly Tenant[];
 };
 
@@ -115,10 +119,11 @@ export function loadServiceConfig(env: Env, readFile: (path: string) => string):
 	const port = env.PORT?.trim() ? Number(env.PORT) : 8080;
 	if (!Number.isInteger(port) || port < 1 || port > 65_535) bad('PORT must be an integer 1..65535');
 	const configPath = read('PLANE_HOOKS_CONFIG') || '/config/tenants.json';
+	const dbPath = read('PLANE_HOOKS_DB') || DEFAULT_DB;
 
 	const tenants = parseServiceTenants(env, readFile, configPath, bad);
 	if (problems.length > 0) throw new Error(`plane-hooks: ${problems.join('; ')}`);
-	return { port, planeUrl, publicUrl, tenants };
+	return { port, planeUrl, publicUrl, dbPath, tenants };
 }
 
 function parseServiceTenants(

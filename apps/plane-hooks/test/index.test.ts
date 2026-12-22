@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 
 import { startService } from '../src/index.ts';
 import { Store } from '../src/store.ts';
@@ -136,7 +136,8 @@ describe('startService', () => {
 			listenPort: 0,
 			now: () => Date.parse('2026-10-29T00:00:00Z'),
 			every: () => () => {},
-			runtime: { plane: () => plane, sleep: async () => {} },
+			plane: () => plane,
+			sleep: async () => {},
 		});
 		await started;
 		let stopped = false;
@@ -158,7 +159,7 @@ describe('startService', () => {
 		after.close();
 	});
 
-	test.failing('остановка ждёт запрос в работе: все алерты пачки Grafana записаны', async () => {
+	test('остановка ждёт запрос в работе: все алерты пачки Grafana записаны', async () => {
 		const dir = mkdtempSync(join(tmpdir(), 'plane-hooks-index-'));
 		dirs.push(dir);
 		// A slow Plane: the batch is still being written when the stop begins.
@@ -175,7 +176,8 @@ describe('startService', () => {
 			write: () => {},
 			listenPort: 0,
 			every: () => () => {},
-			runtime: { plane: () => plane, sleep: async () => {} },
+			plane: () => plane,
+			sleep: async () => {},
 		});
 		const reply = fetch(`http://localhost:${service.port}/hooks/acme/grafana`, {
 			method: 'POST',
@@ -201,6 +203,125 @@ describe('startService', () => {
 			// The batch outlives the stop: it ends here, not under the next test.
 			await reply;
 			await service.stop();
+		}
+	});
+
+	test('тики: окно тишины и доставок считается от сборки, состояние одно на все тики', async () => {
+		const lines: string[] = [];
+		const ticks = new Map<number, () => void>();
+		const windows: string[] = [];
+		let clock = Date.parse('2026-10-29T00:00:00Z');
+		const service = startService(envOf(':memory:'), {
+			readFile: () => EXAMPLE,
+			write: (line) => lines.push(line),
+			listenPort: 0,
+			now: () => clock,
+			every: (tick, ms) => {
+				ticks.set(ms, tick);
+				return () => {};
+			},
+			plane: () => FakePlane.delivery(),
+			githubApp: (config) => ({
+				config,
+				client: () => {
+					throw new Error('unused');
+				},
+				installationFor: async () => null,
+				health: async (since) => {
+					windows.push(since);
+					return { appOk: true, failed: 2 };
+				},
+			}),
+		});
+		const logged = () =>
+			lines
+				.map((line) => JSON.parse(line))
+				.filter((e) => e.event !== 'listening')
+				.map((e) => [e.event, e.input ?? e.app, e.hours ?? e.failed]);
+		try {
+			clock += 25 * 3_600_000;
+			for (let i = 0; i < 2; i++) {
+				ticks.get(15 * 60_000)?.();
+				await new Promise((resolve) => setImmediate(resolve));
+			}
+			expect(logged()).toEqual([
+				['input.silent', 'github', 25],
+				['github.deliveries_failed', 'acme', 2],
+			]);
+			expect(windows).toEqual(['2026-10-29T00:00:00.000Z', '2026-10-30T01:00:00.000Z']);
+		} finally {
+			await service.stop();
+		}
+	});
+
+	test('тик чистки убирает старое и после старта, сбой — строка prune.failed; остановка закрывает базу', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'plane-hooks-index-'));
+		dirs.push(dir);
+		const file = join(dir, 'hooks.sqlite');
+		const lines: string[] = [];
+		const ticks = new Map<number, () => void>();
+		let clock = Date.parse('2026-10-29T00:00:00Z');
+		const closed = spyOn(Store.prototype, 'close');
+		try {
+			const service = startService(envOf(file), {
+				readFile: () => EXAMPLE,
+				write: (line) => lines.push(line),
+				listenPort: 0,
+				now: () => clock,
+				every: (tick, ms) => {
+					ticks.set(ms, tick);
+					return () => {};
+				},
+			});
+			const beside = new Store(file);
+			const done = beside.inboxAdd('acme', 'github', 'd-later', 'p', '2026-10-28T00:00:00Z');
+			beside.inboxDone(done as number);
+			clock += 15 * 24 * 3_600_000;
+			ticks.get(24 * 60 * 60_000)?.();
+			expect(
+				beside.inboxAdd('acme', 'github', 'd-later', 'p', '2026-11-13T00:00:00Z'),
+			).not.toBeNull();
+			beside.close();
+
+			clock = Number.NaN;
+			lines.length = 0;
+			ticks.get(24 * 60 * 60_000)?.();
+			await new Promise((resolve) => setImmediate(resolve));
+			const [line] = lines.map((entry) => JSON.parse(entry));
+			// The clock of the log is its own: only the app's is broken here.
+			expect(line).toEqual({
+				ts: expect.any(String),
+				event: 'prune.failed',
+				level: 'error',
+				error: 'RangeError',
+				at: expect.stringMatching(/src\/index\.ts:\d+$/),
+			});
+			closed.mockClear();
+			await service.stop();
+			expect(closed).toHaveBeenCalledTimes(1);
+		} finally {
+			closed.mockRestore();
+		}
+	});
+
+	test('без listenPort порт берётся из конфига; таймаут простоя — 240 с', async () => {
+		const served = spyOn(Bun, 'serve').mockImplementation(
+			(options) =>
+				({
+					port: (options as { port: number }).port,
+					stop: async () => {},
+				}) as unknown as ReturnType<typeof Bun.serve>,
+		);
+		try {
+			const service = startService(
+				{ ...envOf(':memory:'), PORT: '9123' },
+				{ readFile: () => EXAMPLE, write: () => {}, every: () => () => {} },
+			);
+			expect(service.port).toBe(9123);
+			expect(served.mock.calls[0]?.[0]).toMatchObject({ port: 9123, idleTimeout: 240 });
+			await service.stop();
+		} finally {
+			served.mockRestore();
 		}
 	});
 
@@ -236,13 +357,24 @@ describe('startService', () => {
 			const settled = () => lines.some((l) => l.includes('"event":"github.app_unreachable"'));
 			for (let i = 0; i < 50 && !settled(); i++)
 				await new Promise((resolve) => setImmediate(resolve));
-			const events = lines
-				.map((line) => JSON.parse(line))
-				.filter((e) => e.event !== 'listening')
-				.map((e) => [e.event, e.tenant, e.check, e.error]);
+			const events = lines.map((line) => JSON.parse(line)).filter((e) => e.event !== 'listening');
 			expect(events).toEqual([
-				['watchdog.failed', 'acme', 'plane', 'PlaneAuthError'],
-				['github.app_unreachable', 'acme', undefined, undefined],
+				{
+					ts: expect.any(String),
+					event: 'watchdog.failed',
+					level: 'error',
+					tenant: 'acme',
+					check: 'plane',
+					error: 'PlaneAuthError',
+					at: expect.stringMatching(/plane-app\/src\/auth\.ts:\d+$/),
+				},
+				{
+					ts: expect.any(String),
+					event: 'github.app_unreachable',
+					level: 'error',
+					tenant: 'acme',
+					app: 'acme',
+				},
 			]);
 		} finally {
 			await service.stop();

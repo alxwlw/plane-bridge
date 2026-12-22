@@ -296,8 +296,6 @@ export function createHandler(deps: HandlerDeps): (req: Request) => Promise<Resp
 	return async (req) => {
 		const url = new URL(req.url);
 		const { pathname } = url;
-		if (pathname === '/healthz')
-			return req.method === 'GET' ? text(200, 'ok') : text(405, 'method not allowed');
 		if (pathname === '/hooks/github') return github(req);
 		const hook = TENANT_HOOK.exec(pathname);
 		if (hook !== null) return tenantHook(req, hook[1] as string, hook[2] as InputName);
@@ -334,6 +332,6 @@ function bearerMatches(header: string | null, token: string): boolean {
 	);
 }
 
-export function text(status: number, body: string): Response {
+function text(status: number, body: string): Response {
 	return new Response(body, { status, headers: { 'content-type': 'text/plain; charset=utf-8' } });
 }

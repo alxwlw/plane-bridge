@@ -135,7 +135,7 @@ and it does not check its shape). Below, `acme` is the tenant id, `example-ws` t
 | `GET /plane/setup?tenant=<id>`                               | a person                         | redirects to the Plane consent screen                                        |
 | `GET /plane/oauth/callback`                                  | Plane                            | prints the `app_installation_id`                                             |
 | `POST /plane/webhook`                                        | Plane                            | always `200 ok`, the body is not read (the hub only writes to Plane)         |
-| `GET /healthz`                                               | probes                           | `ok`                                                                         |
+| `GET /healthz`, `HEAD /healthz`                              | probes                           | `ok`; any other method answers 405                                           |
 
 A disabled input (its secret unset), an unknown tenant and an unknown App answer 404 before the body is read,
 with no log line. Bodies over 4 MiB answer 413. A GitHub delivery is saved to the inbox and answered `202` at once
@@ -193,6 +193,13 @@ volumes:
 `container_name` keeps `docker logs plane-hooks` and `docker rm -f plane-hooks` the same for both ways. With
 compose, a change of `tenants.json` needs `docker compose restart plane-hooks`; a change of env needs
 `docker compose up -d --force-recreate plane-hooks`.
+
+A stop (`SIGTERM` or `SIGINT`: a new image, a restart) refuses new connections, waits up to 8 s for the requests
+in flight and the queued deliveries, then closes the database and logs `stopped` with `"drained":true`; a queued
+delivery that did not fit stays in the inbox for the next start, and the line is a `warn` with `"drained":false`.
+A step of the stop that fails logs `stop.failed`, the other steps still run and the exit code is 1. Do not set
+`stop_grace_period` (or `docker stop -t`) below 10 s, the Docker default: the container could be killed before
+the database is closed.
 
 All variables are in [Environment](#environment). Any error in the file or the env stops the
 start with one message that names every JSON path and variable at fault (never a value).

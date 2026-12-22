@@ -1,7 +1,7 @@
 // Adapted from apps/plane-miro/src/watchdog.ts: silence per input, Plane access and GitHub App health.
 import { PlaneAuthError } from '@alxwlw/plane-app';
 import { PlaneApiError, planeFailure } from '@alxwlw/plane-app/http';
-import type { Log } from '@alxwlw/plane-kit/log';
+import { failure, type Log } from '@alxwlw/plane-kit/log';
 
 import { SILENCE_INPUTS } from './config.ts';
 import type { Runtimes, TenantRuntime } from './runtime.ts';
@@ -33,12 +33,6 @@ export function watchdogState(): WatchdogState {
 }
 
 /**
- * A log line gets the error's class name, and for a failed Plane call the fields of `planeFailure`, never the message:
- * messages of failed calls may quote paths with ids.
- */
-const errorName = (error: unknown): string => (error instanceof Error ? error.name : 'unknown');
-
-/**
  * Run every 15 minutes: per tenant the silence of each input in `silenceHours` and the
  * bot's access to Plane; per GitHub App whether it still exists and whether GitHub failed to deliver to us.
  * Error lines only on a change of state, an `…_ok` / `input.alive` line on recovery. Any failure of `GET /app`,
@@ -63,7 +57,7 @@ export async function checkHealth(deps: {
 				level: 'error',
 				tenant: id,
 				check: 'plane',
-				error: errorName(error),
+				...failure(error),
 				...planeFailure(error),
 			});
 		}
@@ -99,7 +93,7 @@ export async function checkHealth(deps: {
 				tenant,
 				app: name,
 				check: 'github',
-				error: errorName(error),
+				...failure(error),
 			});
 		}
 	}

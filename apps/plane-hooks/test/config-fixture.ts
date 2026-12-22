@@ -68,6 +68,7 @@ export function serviceConfigOf(tenants: Tenant[] = [tenantOf()]): ServiceConfig
 		port: 8080,
 		planeUrl: 'https://plane.example.com',
 		publicUrl: 'https://hooks.example.com',
+		dbPath: ':memory:',
 		tenants,
 	};
 }
