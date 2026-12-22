@@ -214,6 +214,9 @@ describe('planeWebhook', () => {
 			['not json', undefined],
 			['null', undefined],
 			['[]', undefined],
+			['"x"', undefined],
+			['{}', undefined],
+			[body({ workspace_id: null }), undefined],
 			['', undefined],
 			[new Uint8Array([0xff, 0xfe, 0x00]), undefined],
 		];
@@ -298,10 +301,11 @@ describe('planeWebhook', () => {
 	});
 
 	test('разбор вернул null → plane.ignored, accept не вызван', async () => {
-		const { handler, accepted, logs } = setup();
+		const { deliveries, handler, accepted, logs } = setup();
 		expect(await answered(await handler(signed(body({ event: 'noise' }))))).toEqual(OK);
 		expect(logs).toStrictEqual([{ event: 'plane.ignored', tenant: 'initech' }]);
 		expect(accepted).toEqual([]);
+		expect(await delivered(deliveries, 'initech')).toBe(true);
 	});
 
 	test('сбой журнала, разбора и accept → internal, текста ошибки в логе нет', async () => {

@@ -1,3 +1,4 @@
+import { readBounded } from '@alxwlw/plane-kit/body';
 import { workItemUrl } from '@alxwlw/plane-kit/links';
 import type { Log } from '@alxwlw/plane-kit/log';
 
@@ -9,7 +10,6 @@ import { MiroApiError, MiroNotConnected } from './miro/rest.ts';
 import { PlaneAuthError } from './plane/auth.ts';
 import { PlaneApiError, type SearchHit } from './plane/client.ts';
 import { type TenantRuntime, UnknownProject } from './runtime.ts';
-import { readBounded } from './server.ts';
 import type { Store } from './store.ts';
 
 export type ApiDeps = {

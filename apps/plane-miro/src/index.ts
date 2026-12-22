@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { planeWebhook } from '@alxwlw/plane-app/webhook';
 import { jsonLog, type Log } from '@alxwlw/plane-kit/log';
 import { SerialQueue } from '@alxwlw/plane-kit/queue';
 
@@ -13,7 +14,7 @@ import { handleCommentLinks, handleLinkCreated } from './links.ts';
 import { verifyIdToken } from './miro/jwt.ts';
 import { miroOauthHandler } from './miro/oauth.ts';
 import type { Fetch } from './plane/auth.ts';
-import type { PlaneEvent } from './plane/webhook.ts';
+import { parsePlaneDelivery, type PlaneEvent } from './plane/webhook.ts';
 import { createRuntime, type TenantRuntime } from './runtime.ts';
 import { createHandler } from './server.ts';
 import { Store } from './store.ts';
@@ -24,7 +25,6 @@ import { buildWeb, createWeb } from './web.ts';
 const MINUTE_MS = 60_000;
 const HEALTH_CHECK_MS = 15 * MINUTE_MS;
 const PRUNE_MS = 24 * 60 * MINUTE_MS;
-const KEEP_SEEN_MS = 30 * 24 * 60 * MINUTE_MS;
 /** Above MAX_PLANE_BODY, so an oversized delivery gets our 200 + log line instead of Bun's own 413. */
 const MAX_REQUEST_BODY = 8 * 1024 * 1024;
 /**
@@ -138,15 +138,19 @@ export async function startService(
 
 	const nowSec = () => Math.floor(now() / 1000);
 	const handler = createHandler({
-		tenantsByWorkspace: new Map(config.tenants.map((t) => [t.workspaceId, t])),
-		store,
-		enqueue,
+		webhook: planeWebhook({
+			tenants: config.tenants,
+			deliveries: store.deliveries,
+			parse: parsePlaneDelivery,
+			accept: enqueue,
+			log,
+			now,
+		}),
 		config,
 		miroOauth: miroOauthHandler({ config, store, fetch: doFetch, log, now }),
 		api: createApi({ config, runtimes, store, log, nowSec }),
 		web,
 		log,
-		now,
 	});
 
 	/** A signed-in front's convert or bind: only these may outlive the idle timeout, so an anonymous stalled body cannot.
@@ -191,7 +195,7 @@ export async function startService(
 		}, HEALTH_CHECK_MS),
 		every(() => {
 			try {
-				store.prune(KEEP_SEEN_MS, now());
+				store.deliveries.prune(now());
 			} catch (error) {
 				log({ event: 'prune.failed', level: 'error', error: errorName(error) });
 			}

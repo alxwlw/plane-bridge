@@ -550,17 +550,17 @@ describe('startService: таймеры', () => {
 		w.options.now = () => clock;
 		await start(w);
 		const store = w.stores[0] as Store;
-		expect(store.claim('old', clock)).toBe(true);
+		expect(store.deliveries.claim('old', clock)).toBe(true);
 		clock += DAY + 3_600_000;
-		expect(store.claim('edge', clock)).toBe(true);
+		expect(store.deliveries.claim('edge', clock)).toBe(true);
 		clock += 2 * DAY - 3_600_000;
-		expect(store.claim('young', clock)).toBe(true);
+		expect(store.deliveries.claim('young', clock)).toBe(true);
 		clock += 28 * DAY;
 		w.ticks[1]?.tick();
 		// aged 29 d 23 h: still inside the window
-		expect(store.claim('edge', clock)).toBe(false);
-		expect(store.claim('old', clock)).toBe(true);
-		expect(store.claim('young', clock)).toBe(false);
+		expect(store.deliveries.claim('edge', clock)).toBe(false);
+		expect(store.deliveries.claim('old', clock)).toBe(true);
+		expect(store.deliveries.claim('young', clock)).toBe(false);
 	});
 
 	test('тик чистки на закрытом хранилище → prune.failed, а не исключение', async () => {
@@ -582,7 +582,7 @@ describe('startService: остановка', () => {
 		running.pop();
 		await service.stop();
 		expect(cancelled).toBe(2);
-		expect(() => (w.stores[0] as Store).claim('k')).toThrow();
+		expect(() => (w.stores[0] as Store).deliveries.claim('k', 0)).toThrow();
 		await new Promise<void>((resolve, reject) => {
 			const socket = connect(service.port, '127.0.0.1');
 			socket.on('connect', () => {

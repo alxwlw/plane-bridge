@@ -1,3 +1,4 @@
+import { readDelivery } from '@alxwlw/plane-app/webhook';
 import { describe, expect, test } from 'bun:test';
 
 import { boardLink } from '../src/card.ts';
@@ -44,7 +45,7 @@ function setup() {
 }
 const parsed = (name: string): PlaneEvent => {
 	const fx = fixture(name);
-	return parsePlaneDelivery('acme', new Headers(fx.headers), fx.raw) as PlaneEvent;
+	return parsePlaneDelivery(readDelivery('acme', new Headers(fx.headers), fx.raw)) as PlaneEvent;
 };
 
 describe('handleCommentLinks', () => {
