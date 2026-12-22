@@ -37,10 +37,9 @@ const word = (value: unknown): string | undefined =>
 function location(frame: string): string | undefined {
 	if (!frame.startsWith('    at ')) return undefined;
 	// `at name (file:1:2)`, `at file:1:2` or `at async file:1:2`; a directory may hold spaces and parentheses.
-	const where =
-		frame.endsWith(')') && frame.includes(' (')
-			? frame.slice(frame.indexOf(' (') + 2, -1)
-			: frame.slice('    at '.length).replace(/^async /, '');
+	const where = frame.endsWith(')')
+		? frame.slice(frame.indexOf(' (') + 2, -1)
+		: frame.slice('    at '.length).replace(/^async /, '');
 	return /:\d+:\d+$/.test(where) ? where : undefined;
 }
 

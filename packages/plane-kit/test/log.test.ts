@@ -148,9 +148,13 @@ describe('failure', () => {
 	test('no place when the stack does not start with the whole current message', () => {
 		const stack = 'Error: first\n    at secret (/tmp/token-abc.ts:1:2)';
 		for (const message of ['', 'fir', 'other']) {
-			expect(failure(Object.assign(handmade(stack), { message }))).toStrictEqual({ error: 'Error' });
+			expect(failure(Object.assign(handmade(stack), { message }))).toStrictEqual({
+				error: 'Error',
+			});
 		}
-		expect(failure(Object.assign(handmade(stack), { message: 'first' })).at).toEndWith('token-abc.ts:1');
+		expect(failure(Object.assign(handmade(stack), { message: 'first' })).at).toEndWith(
+			'token-abc.ts:1',
+		);
 	});
 
 	test('skips the frames of the runtime', () => {
