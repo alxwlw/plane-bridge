@@ -24,7 +24,7 @@ export function jsonLog(
 		try {
 			write(JSON.stringify({ ts: now().toISOString(), ...entry }));
 		} catch {
-			// A failed write (EPIPE) must not take the caller down, and there is no other place to report it.
+			// A throwing clock, serialiser or writer must not take the caller down, and there is nowhere to report it.
 		}
 	};
 }
@@ -47,7 +47,8 @@ function location(frame: string): string | undefined {
  * `<path>:<line>` of the first frame that names a file, the path relative to the working directory. The stack starts
  * with the message, which may quote a request and look like frames, so it is read only when it can be told apart:
  * the stack starts with exactly the current name and message, and its first located frame is the one the engine
- * recorded on the error. A message changed after the stack was taken fails one of the two.
+ * recorded on the error. The first alone would pass a message cut to its first line after the stack was taken, so an
+ * error with no recorded location has no place.
  */
 function place(error: Error): string | undefined {
 	const { stack, name, message } = error;
@@ -62,13 +63,17 @@ function place(error: Error): string | undefined {
 		line?: number;
 		column?: number;
 	};
-	if (line !== undefined && !frames[0]?.endsWith(`:${line}:${column}`)) return undefined;
-	if (sourceURL !== undefined && frames[0] !== `${sourceURL}:${line}:${column}`) return undefined;
+	// A frame of a builtin is recorded without a `sourceURL` and written as `native:<line>:<column>`.
+	if (frames[0] !== `${sourceURL ?? 'native'}:${line}:${column}`) return undefined;
 	const first = frames.find((frame) => isAbsolute(frame));
 	return first === undefined ? undefined : relative(process.cwd(), first.replace(/:\d+$/, ''));
 }
 
-/** The fields a log line gets about an error: never its message, which may quote a request. */
+/**
+ * The fields a log line gets about an error: never its message, which may quote a request. There is no `at` without a
+ * stack, nor for a stack in the engine's native format (`atob@[native code]`, then `@<file>:<line>:<column>`: `atob`,
+ * `crypto.subtle`, `throwIfAborted`, an aborted `fetch`), which does not start with the name and message.
+ */
 export function failure(error: unknown): { error: string; code?: string; at?: string } {
 	try {
 		if (!(error instanceof Error)) return { error: 'unknown' };

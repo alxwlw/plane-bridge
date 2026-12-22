@@ -47,6 +47,24 @@ describe('jsonLog', () => {
 		expect(() => log({ event: 'second' })).not.toThrow();
 		expect(lines.map((line) => JSON.parse(line).event)).toEqual(['first', 'second']);
 	});
+
+	test('сбой часов не пробрасывается', () => {
+		const log = jsonLog(
+			() => {},
+			() => {
+				throw new Error('clock');
+			},
+		);
+		expect(() => log({ event: 'x' })).not.toThrow();
+	});
+
+	test('несериализуемая запись не пробрасывается, следующая пишется', () => {
+		const lines: string[] = [];
+		const log = jsonLog((line) => lines.push(line));
+		expect(() => log({ event: 'first', n: 1n as unknown as number })).not.toThrow();
+		log({ event: 'second' });
+		expect(lines.map((line) => JSON.parse(line).event)).toEqual(['second']);
+	});
 });
 
 const HERE = /^test\/log\.test\.ts:\d+$/;
@@ -59,9 +77,19 @@ function thrown(error: Error): Error {
 	}
 }
 
-/** An error the engine recorded no location on, with the given stack: its name is Error, its message is empty. */
-const handmade = (stack: string): Error =>
-	Object.assign(Object.create(Error.prototype) as Error, { stack });
+/** An error with the given stack and recorded location: its name is Error, its message is empty. */
+function handmade(
+	stack: string,
+	sourceURL: string | undefined,
+	line: number,
+	column: number,
+): Error {
+	return Object.assign(Object.create(Error.prototype) as Error, { stack, sourceURL, line, column });
+}
+
+/** A stack with a frame taken from text that carries the recorded location: only other checks reject it. */
+const forged = (head: string): Error =>
+	handmade(`${head}    at secret (/tmp/token-abc.ts:1:2)`, '/tmp/token-abc.ts', 1, 2);
 
 /** The line of this file that calls it. */
 function here(): number {
@@ -105,6 +133,14 @@ describe('failure', () => {
 		expect(JSON.stringify(result)).not.toContain('token-abc');
 	});
 
+	test('a name longer than a word may be is not repeated', () => {
+		const error = new Error('x');
+		error.name = 'A'.repeat(65);
+		expect(failure(error).error).toBe('Error');
+		error.name = 'A'.repeat(64);
+		expect(failure(error).error).toBe('A'.repeat(64));
+	});
+
 	test('a message that also occurs in the class name leaves the place', () => {
 		expect(failure(new TypeError('Type')).at).toMatch(HERE);
 	});
@@ -135,26 +171,45 @@ describe('failure', () => {
 	});
 
 	test('no place when a cut message leaves a frame above a frame of the runtime', () => {
-		const error = Object.assign(
-			handmade('Error\n    at secret (/tmp/token-abc.ts:9:9)\n    at reduce (native:1:11)'),
-			{
-				line: 1,
-				column: 11,
-			},
-		);
+		const stack = 'Error\n    at secret (/tmp/token-abc.ts:9:9)\n    at reduce (native:1:11)';
+		expect(failure(handmade(stack, undefined, 1, 11))).toStrictEqual({ error: 'Error' });
+	});
+
+	test('no place when the frame differs from the recorded location in the column only', () => {
+		const stack = 'Error\n    at secret (/tmp/token-abc.ts:9:2)';
+		expect(failure(handmade(stack, '/tmp/token-abc.ts', 9, 9))).toStrictEqual({ error: 'Error' });
+	});
+
+	test('no place when the engine recorded no location', () => {
+		const error = Object.assign(Object.create(Error.prototype) as Error, {
+			message: 'first',
+			stack: 'Error: first\n    at secret (/tmp/token-abc.ts:1:2)',
+		});
 		expect(failure(error)).toStrictEqual({ error: 'Error' });
 	});
 
+	test('a line that is not a frame is not the place', () => {
+		const stack = 'Error\ndetail /tmp/token-abc.ts:1:2';
+		expect(failure(handmade(stack, '/tmp/token-abc.ts', 1, 2))).toStrictEqual({ error: 'Error' });
+	});
+
 	test('no place when the stack does not start with the whole current message', () => {
-		const stack = 'Error: first\n    at secret (/tmp/token-abc.ts:1:2)';
 		for (const message of ['', 'fir', 'other']) {
-			expect(failure(Object.assign(handmade(stack), { message }))).toStrictEqual({
-				error: 'Error',
-			});
+			const error = Object.assign(forged('Error: first\n'), { message });
+			expect(failure(error)).toStrictEqual({ error: 'Error' });
 		}
-		expect(failure(Object.assign(handmade(stack), { message: 'first' })).at).toEndWith(
-			'token-abc.ts:1',
+		const whole = Object.assign(forged('Error: first\n'), { message: 'first' });
+		expect(failure(whole).at).toEndWith('token-abc.ts:1');
+	});
+
+	test('no place when the name and message are only further down the stack', () => {
+		const error = handmade(
+			'Other\n    at secret (/tmp/token-abc.ts:1:2)\nError\n',
+			'/tmp/token-abc.ts',
+			1,
+			2,
 		);
+		expect(failure(error)).toStrictEqual({ error: 'Error' });
 	});
 
 	test('skips the frames of the runtime', () => {
@@ -174,22 +229,21 @@ describe('failure', () => {
 
 	test('a frame outside the working directory is a relative path', () => {
 		const file = join(dirname(process.cwd()), 'other/src/x.ts');
-		expect(failure(handmade(`Error\n    at f (${file}:7:3)`)).at).toBe('../other/src/x.ts:7');
+		const error = handmade(`Error\n    at f (${file}:7:3)`, file, 7, 3);
+		expect(failure(error).at).toBe('../other/src/x.ts:7');
 	});
 
 	test('a directory with spaces and parentheses is kept whole', () => {
 		const file = join(process.cwd(), 'my (old) dir/x.ts');
 		for (const frame of [`at f (${file}:7:3)`, `at ${file}:7:3`, `at async ${file}:7:3`]) {
-			expect(failure(handmade(`Error\n    ${frame}`)).at).toBe('my (old) dir/x.ts:7');
+			const error = handmade(`Error\n    ${frame}`, file, 7, 3);
+			expect(failure(error).at).toBe('my (old) dir/x.ts:7');
 		}
 	});
 
 	test('a stack with no frame of a file has no place', () => {
-		expect(
-			failure(handmade('Error\n    at parse (unknown)\n    at reduce (native:1:11)')),
-		).toStrictEqual({
-			error: 'Error',
-		});
+		const stack = 'Error\n    at reduce (native:1:11)\n    at parse (unknown)';
+		expect(failure(handmade(stack, undefined, 1, 11))).toStrictEqual({ error: 'Error' });
 	});
 
 	test('an error without a stack has no place', () => {
