@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connect } from 'node:net';
 import { createHmac } from 'node:crypto';
 
+import { Gateway } from '../src/discord/gateway.ts';
 import { startService } from '../src/index.ts';
 import { DEFAULT_LOCALE } from '@alxwlw/plane-kit/locale';
 import { messages as catalog } from '../src/i18n.ts';
@@ -712,5 +713,42 @@ describe('startService: тики', () => {
 				at: expect.stringMatching(/^test\/index\.test\.ts:\d+$/),
 			})),
 		);
+	});
+});
+
+describe('startService: значения по умолчанию', () => {
+	test('без подмен: конфиг из файла PLANE_DISCORD_CONFIG, часы и Gateway настоящие, порт из PORT', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'plane-discord-'));
+		const gatewayStart = spyOn(Gateway.prototype, 'start').mockImplementation(() => {});
+		const served = spyOn(Bun, 'serve').mockImplementation(
+			(options) =>
+				({
+					port: (options as { port: number }).port,
+					stop: async () => {},
+				}) as unknown as ReturnType<typeof Bun.serve>,
+		);
+		try {
+			const file = join(dir, 'tenants.json');
+			writeFileSync(file, TENANTS);
+			const w = world();
+			const service = startService(
+				{ ...ENV, PORT: '9123', PLANE_DISCORD_CONFIG: file },
+				{
+					...w.options,
+					readFile: undefined,
+					now: undefined,
+					gateway: undefined,
+					listenPort: undefined,
+				},
+			);
+			expect(service.port).toBe(9123);
+			expect(served.mock.calls[0]?.[0]).toMatchObject({ port: 9123, idleTimeout: 10 });
+			expect(gatewayStart).toHaveBeenCalledTimes(1);
+			await service.stop();
+		} finally {
+			served.mockRestore();
+			gatewayStart.mockRestore();
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 });
