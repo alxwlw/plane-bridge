@@ -158,6 +158,9 @@ describe('PlaneClient: поиск', () => {
 			state: 's-done',
 			sequenceId: 7,
 		});
+		expect(calls.map((c) => [c.method, c.url])).toEqual([
+			['GET', `${ROOT}/projects/p1/work-items/w1/`],
+		]);
 		await client.setWorkItemState('p1', 'w1', 's-backlog');
 		expect(calls[1]?.method).toBe('PATCH');
 		expect(calls[1]?.url).toBe(`${ROOT}/projects/p1/work-items/w1/`);
@@ -316,6 +319,8 @@ describe('PlaneClient: списки', () => {
 			id: 'l2',
 			name: 'deploy-failed',
 		});
+		expect(calls[2]?.method).toBe('POST');
+		expect(calls[2]?.url).toBe(`${ROOT}/projects/p1/labels/`);
 		expect(calls[2]?.body).toEqual({ name: 'deploy-failed', color: '#d9534f' });
 	});
 });

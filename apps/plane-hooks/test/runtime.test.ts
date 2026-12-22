@@ -275,6 +275,29 @@ describe('runtime: настоящие клиенты', () => {
 		]);
 		expect(runtimes.apps.get(1_000_001)?.app.config.webhookSecret).toBe('gh-secret');
 	});
+
+	test('Plane — бот-токен устаревает по часам сервиса', async () => {
+		let tokens = 0;
+		let clock = Date.parse('2026-10-28T12:00:00Z');
+		const fetch = async (url: string) => {
+			if (!url.endsWith('/auth/o/token/')) return new Response('[]');
+			tokens++;
+			return new Response(JSON.stringify({ access_token: 'bot-token', expires_in: 36_000 }));
+		};
+		const runtimes = createRuntimes(serviceConfigOf([tenantOf()]), {
+			store: new Store(':memory:'),
+			log: () => {},
+			now: () => clock,
+			fetch,
+		});
+		const plane = runtimes.tenants.get('acme')?.plane;
+		await plane?.listProjects();
+		await plane?.listProjects();
+		expect(tokens).toBe(1);
+		clock += 36_000_000;
+		await plane?.listProjects();
+		expect(tokens).toBe(2);
+	});
 });
 
 describe('githubDeployFact', () => {
