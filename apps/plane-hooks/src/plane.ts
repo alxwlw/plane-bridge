@@ -89,6 +89,10 @@ export interface PlaneApi {
 	/** False for an id Plane does not know at all. */
 	isWorkItemArchived(projectId: string, workItemId: string): Promise<boolean>;
 	setWorkItemState(projectId: string, workItemId: string, stateId: string): Promise<void>;
+	/**
+	 * 409 → { created: false, id of the existing comment }. Plane keeps external_source + external_id unique across the
+	 * project, so the existing comment may sit on another work item, and then nothing is written to this one.
+	 */
 	createComment(projectId: string, workItemId: string, comment: NewComment): Promise<Upsert>;
 	listComments(projectId: string, workItemId: string): Promise<CommentSummary[]>;
 	updateComment(

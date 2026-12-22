@@ -30,6 +30,24 @@ describe('FakePlane', () => {
 		expect(plane.createdItems.map((c) => c.id)).toEqual([first.id, other.id]);
 	});
 
+	test('повтор external_id комментария в проекте — created false и id первого, и на другой задаче; другой source или проект — новый', async () => {
+		const plane = seeded();
+		const comment = (source: string) => ({
+			comment_html: '<p>c</p>',
+			external_id: 'x',
+			external_source: source,
+		});
+		const first = await plane.createComment('p1', 'w1', comment('discord'));
+		expect(first.created).toBe(true);
+		const repeat = { id: first.id, created: false };
+		expect(await plane.createComment('p1', 'w1', comment('discord'))).toEqual(repeat);
+		expect(await plane.createComment('p1', 'w2', comment('discord'))).toEqual(repeat);
+		expect(await plane.findCommentByExternalId('p1', 'w2', 'discord', 'x')).toBeNull();
+		expect((await plane.createComment('p1', 'w1', comment('other'))).created).toBe(true);
+		expect((await plane.createComment('p2', 'w3', comment('discord'))).created).toBe(true);
+		expect(plane.createdComments.map((c) => c.workItemId)).toEqual(['w1', 'w1', 'w3']);
+	});
+
 	test('getWorkItemByKey: ключ из identifier и sequenceId; неизвестный → null', async () => {
 		const plane = seeded();
 		const { id } = await plane.createWorkItem('p1', newItem('m1'));

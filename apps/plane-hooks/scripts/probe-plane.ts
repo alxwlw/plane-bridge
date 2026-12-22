@@ -4,10 +4,11 @@
  *
  * Authenticates as the "plane-hooks" Plane App bot (client_credentials token of a workspace
  * installation), the way the service does. Creates throwaway work items (one of them archived and unarchived on the
- * way, one for links and a comment edit) and one label in PLANE_HOOKS_PROJECT_ID, one
+ * way, one for links, a comment edit and the first item's comment repeated on it) and one label in
+ * PLANE_HOOKS_PROJECT_ID, one
  * throwaway release in the workspace, exercises every call, prints "call — expected — actual"
  * and deletes what it created. Four sections — work items, archive, Plane App
- * (states, links, comment edit), releases — run
+ * (states, links, comment edit and repeat), releases — run
  * independently: a section that throws records one ✗ row and the next one still
  * runs. A workspace whose plan has no releases (402), or an App bot token that cannot write them (403), skips the release section.
  * Exit 0 only when every row matches; 1 on any mismatch; 2 on missing env.
@@ -109,6 +110,7 @@ function row(n: string, what: string, expected: string, actual: string, ok: bool
 }
 
 let itemId: string | null = null;
+let firstCommentId: string | null = null;
 let labelId: string | null = null;
 let releaseId: string | null = null;
 let archivedItemId: string | null = null;
@@ -323,7 +325,7 @@ async function archiveSection(doneId: string | undefined): Promise<void> {
 
 let linkItemId: string | null = null;
 
-/** Calls added for the delivery core: state order, links (twice), comment edit. */
+/** Calls added for the delivery core: state order, links (twice), comment edit; also where a comment's external_id clashes. */
 async function planeAppSection(): Promise<void> {
 	const states = await call('GET', `${project}/states/`);
 	const stateRows = rowsOf(states.body);
@@ -355,6 +357,35 @@ async function planeAppSection(): Promise<void> {
 	);
 	if (linkItemId === null) return;
 	const itemUrl = `${project}/work-items/${linkItemId}`;
+
+	// The external_id of the "work items" section's comment, sent to another work item of the same project.
+	const repeated = {
+		comment_html: '<p>plane-hooks probe</p>',
+		external_id: `${tag}:c`,
+		external_source: SOURCE,
+	};
+	const elsewhere = await call('POST', `${itemUrl}/comments/`, repeated);
+	const sameId = firstCommentId !== null && elsewhere.body?.id === firstCommentId;
+	row(
+		'5',
+		'POST /comments/ repeated on another work item',
+		'409, id = id of the first',
+		`${elsewhere.status}, id ${sameId ? 'matched' : 'did not match'}`,
+		elsewhere.status === 409 && sameId,
+	);
+	const otherSource = await call('POST', `${itemUrl}/comments/`, {
+		...repeated,
+		external_source: `${SOURCE}-other`,
+	});
+	const otherId = typeof otherSource.body?.id === 'string' ? otherSource.body.id : null;
+	const newId = firstCommentId !== null && otherId !== null && otherId !== firstCommentId;
+	row(
+		'5',
+		'POST /comments/ repeated with another external_source',
+		'201, a new id',
+		`${otherSource.status}, id ${newId ? 'did not match' : 'matched or missing'}`,
+		otherSource.status === 201 && newId,
+	);
 
 	const link = {
 		url: `https://github.com/example-org/app/pull/${Date.now()}`,
@@ -512,6 +543,7 @@ try {
 			external_source: SOURCE,
 		};
 		const c1 = await call('POST', `${project}/work-items/${itemId}/comments/`, comment);
+		if (typeof c1.body?.id === 'string') firstCommentId = c1.body.id;
 		row(
 			'5',
 			'POST /comments/ with external_id',

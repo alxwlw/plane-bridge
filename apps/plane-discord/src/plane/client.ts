@@ -55,13 +55,17 @@ export interface PlaneApi {
 	): Promise<{ id: string } | null>;
 	/** 409 → { created: false, id of the existing item }. */
 	createWorkItem(projectId: string, item: NewWorkItem): Promise<Upsert>;
-	/** Plane does not dedupe comments by external_id: scans every page of the item's comments. */
+	/** Scans every page of this work item's comments. null does not mean the id is free in the project: see createComment. */
 	findCommentByExternalId(
 		projectId: string,
 		workItemId: string,
 		source: string,
 		externalId: string,
 	): Promise<{ id: string } | null>;
+	/**
+	 * 409 → { created: false, id of the existing comment }. Plane keeps external_source + external_id unique across the
+	 * project, so the existing comment may sit on another work item, and then nothing is written to this one.
+	 */
 	createComment(projectId: string, workItemId: string, comment: NewComment): Promise<Upsert>;
 	createRunActivity(runId: string, body: string): Promise<void>;
 }
