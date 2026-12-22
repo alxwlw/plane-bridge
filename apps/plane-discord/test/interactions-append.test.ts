@@ -314,6 +314,7 @@ describe('createInteractionHandler: «добавить в задачу»', () =>
 			kind: 'append',
 			status: 500,
 		});
+		expect(w.logs.find((l) => l.event === 'ix.failed')).not.toHaveProperty('reason');
 		expect(JSON.stringify(w.logs)).not.toContain(SECRET_TEXT);
 	});
 });
@@ -355,7 +356,6 @@ describe('createInteractionHandler: append replies in English', () => {
 		await submitCreate(w, form.customId, { key: 'LAB-40', text: 'hi' });
 		await w.settle();
 		expect(w.logs.find((l) => l.event === 'ix.failed')).toMatchObject({ status: 500 });
-		expect(w.logs.find((l) => l.event === 'ix.failed')).not.toHaveProperty('reason');
 		const edits = w.discord
 			.callsOf('editOriginal')
 			.map((c) => (c[1] as { content: string }).content);
