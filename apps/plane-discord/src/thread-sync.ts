@@ -1,5 +1,6 @@
 // Messages of a thread bound to a work item become Plane comments (design §3 stage 3, Discord → Plane).
 // Edits and deletions are not synced (design §9). Logs carry ids and reasons, never message text.
+import { commentIds } from '@alxwlw/plane-kit/comment-id';
 import { esc, truncate } from '@alxwlw/plane-kit/html';
 import type { Log } from '@alxwlw/plane-kit/log';
 
@@ -76,12 +77,8 @@ export function createThreadSync(deps: {
 			return;
 		}
 
-		const dup = await rt.plane.findCommentByExternalId(
-			projectId,
-			link.workItemId,
-			SOURCE,
-			message.id,
-		);
+		const { externalId, known } = commentIds(link.workItemId, message.id);
+		const dup = await rt.plane.findCommentByExternalId(projectId, link.workItemId, SOURCE, known);
 		if (dup !== null) {
 			log({ event: 'sync.duplicate', ...ids });
 			return;
@@ -102,7 +99,7 @@ export function createThreadSync(deps: {
 			`<p>${messageLinkHtml(message.guildId ?? rt.tenant.guildId, message.channelId, message.id, m.message)}</p>`;
 		const result = await rt.plane.createComment(projectId, link.workItemId, {
 			comment_html: html,
-			external_id: message.id,
+			external_id: externalId,
 			external_source: SOURCE,
 		});
 		log({ event: 'sync.done', ...ids, created: result.created });

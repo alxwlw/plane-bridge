@@ -37,6 +37,16 @@ describe('createInteractionHandler: «добавить в задачу»', () =>
 			priority: 'none',
 			descriptionHtml: null,
 		});
+		w.plane.items.set('w41', {
+			id: 'w41',
+			projectId: P_LAB,
+			sequenceId: 41,
+			name: 'Вторая задача',
+			stateId: '',
+			assignees: [],
+			priority: 'none',
+			descriptionHtml: null,
+		});
 		w.plane.items.set('w7', {
 			id: 'w7',
 			projectId: P_HIDDEN,
@@ -107,7 +117,7 @@ describe('createInteractionHandler: «добавить в задачу»', () =>
 		const created = w.plane.createdComments[0]!;
 		expect(created).toMatchObject({ projectId: P_LAB, workItemId: 'w40' });
 		expect(created.comment.external_source).toBe('discord');
-		expect(created.comment.external_id).toBe(MSG);
+		expect(created.comment.external_id).toBe(`w40:${MSG}`);
 		expect(created.comment.comment_html).toBe(
 			'<blockquote><p>Цитата &lt;i&gt;1&lt;/i&gt;</p><p>Второй абзац</p></blockquote>' +
 				`<p>— Мира, <a href="https://discord.com/channels/${GUILD}/${MAPPED}/${MSG}">сообщение в Discord</a></p>` +
@@ -124,6 +134,66 @@ describe('createInteractionHandler: «добавить в задачу»', () =>
 		expect(edits(w).at(-1)).toBe(
 			'Уже добавлено: [`LAB-40`](<https://plane.example.com/example-ws/browse/LAB-40/>)',
 		);
+	});
+
+	const append = async (w: World, key: string) => {
+		const form = await open(w, { name: messages('ru').appendCommand });
+		await submitCreate(w, form.customId, { key, text: 'текст' });
+	};
+	const reply = (key: string) =>
+		`[\`${key}\`](<https://plane.example.com/example-ws/browse/${key}/>)`;
+
+	test('одно сообщение в две задачи одного проекта → комментарий в каждой', async () => {
+		const w = await setup();
+		seed(w);
+		for (const key of ['LAB-40', 'LAB-41', 'LAB-41']) {
+			await append(w, key);
+			await w.settle();
+		}
+		expect(w.plane.createdComments.map((c) => c.workItemId)).toEqual(['w40', 'w41']);
+		expect(edits(w)).toEqual([
+			`→ комментарий в ${reply('LAB-40')}`,
+			`→ комментарий в ${reply('LAB-41')}`,
+			`Уже добавлено: ${reply('LAB-41')}`,
+		]);
+	});
+
+	test('комментарий с прежним external_id (id сообщения без задачи): своя задача его узнаёт, другой он не мешает', async () => {
+		const w = await setup();
+		seed(w);
+		w.plane.comments.push({
+			id: 'c-old',
+			html: '<p>x</p>',
+			actorId: 'bot-1',
+			externalSource: 'discord',
+			externalId: MSG,
+			projectId: P_LAB,
+			workItemId: 'w40',
+		});
+		for (const key of ['LAB-40', 'LAB-41']) {
+			await append(w, key);
+			await w.settle();
+		}
+		expect(w.plane.createdComments.map((c) => c.workItemId)).toEqual(['w41']);
+		expect(edits(w)).toEqual([
+			`Уже добавлено: ${reply('LAB-40')}`,
+			`→ комментарий в ${reply('LAB-41')}`,
+		]);
+	});
+
+	test('комментарий появился между поиском и записью (409) → «Уже добавлено»', async () => {
+		const w = await setup();
+		seed(w);
+		await append(w, 'LAB-40');
+		await w.settle();
+		w.plane.findCommentByExternalId = async () => null;
+		await append(w, 'LAB-40');
+		await w.settle();
+		expect(w.plane.createdComments).toHaveLength(1);
+		expect(edits(w)).toEqual([
+			`→ комментарий в ${reply('LAB-40')}`,
+			`Уже добавлено: ${reply('LAB-40')}`,
+		]);
 	});
 
 	test('appended comment in English', async () => {
@@ -168,7 +238,7 @@ describe('createInteractionHandler: «добавить в задачу»', () =>
 		await submitCreate(w, again.customId, { key: 'LAB-40', text: 'again' });
 		await w.settle();
 		expect(w.plane.createdComments).toHaveLength(1);
-		expect(w.plane.createdComments[0]!.comment.external_id).toBe(MSG);
+		expect(w.plane.createdComments[0]!.comment.external_id).toBe(`w40:${MSG}`);
 		expect(edits(w).at(-1)).toBe(
 			'Already added: [`LAB-40`](<https://plane.example.com/example-ws/browse/LAB-40/>)',
 		);

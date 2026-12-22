@@ -16,7 +16,8 @@ Phases 1 to 3 (this version; a bound thread and its work item are synced both wa
   user table. Your own actions are not sent. A closed DM is logged, not retried.
 - **1c, Discord to Plane.** The message commands `Create Plane work item` (opens a modal, creates the
   work item with `external_source=discord`, `external_id=<message id>`, replies in the channel) and
-  `Add to work item` (adds a comment to a work item by key). Attachments go in as links.
+  `Add to work item` (adds a comment to a work item by key; a message can go to several work items, a repeat on
+  the same one adds nothing). Attachments go in as links.
 - **2, `/plane KEY`.** A slash command that answers in the channel with a public card of the work item
   (title, state, assignees, priority, link). A malformed key, an unknown key and a key of a hidden
   project get a private (ephemeral) reply; the last two look the same.
@@ -26,7 +27,7 @@ Phases 1 to 3 (this version; a bound thread and its work item are synced both wa
   Binding a thread to a hidden project's item is refused like an unknown key.
   `/plane-link` makes the bot join the thread; in a private thread @Plane must be added first.
   A message in a bound thread becomes a Plane comment `Name (Discord): …` with a link to the message
-  (`external_source=discord`, `external_id=<message id>`; a repeat adds nothing). The bot's own messages,
+  (`external_source=discord`, `external_id=<work item id>:<message id>`; a repeat adds nothing). The bot's own messages,
   its webhooks' messages and system messages are skipped; edits and deletions are not synced. This needs the
   privileged `MESSAGE_CONTENT` intent enabled in the Developer Portal: without it the Gateway closes with
   4014 and only thread sync stops (the log says `gateway.fatal`); the other phases keep working. Items of

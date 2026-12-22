@@ -1,3 +1,4 @@
+import { commentIds } from '@alxwlw/plane-kit/comment-id';
 import { esc, plainText, truncate } from '@alxwlw/plane-kit/html';
 import type { Log } from '@alxwlw/plane-kit/log';
 import { ttl } from '@alxwlw/plane-kit/ttl';
@@ -281,11 +282,11 @@ async function attempt(
 			await plane(() => rt.plane.updateDescription(projectId, workItemId, html + embedBlock(url)));
 	}
 
-	// 7. Binding only: the sticker's text becomes a comment, once per sticker.
+	// 7. Binding only: the sticker's text becomes a comment, once per sticker and work item.
 	if (mode.kind === 'bind' && lines.length > 0) {
-		const externalId = `${boardId}:${itemId}`;
+		const { externalId, known } = commentIds(workItemId, `${boardId}:${itemId}`);
 		const found = await plane(() =>
-			rt.plane.findCommentByExternalId(projectId, workItemId, SOURCE, externalId),
+			rt.plane.findCommentByExternalId(projectId, workItemId, SOURCE, known),
 		);
 		if (found === null)
 			await plane(() =>

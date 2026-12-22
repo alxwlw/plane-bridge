@@ -211,7 +211,9 @@ describe('PlaneClient: чтение', () => {
 				},
 			},
 		]);
-		expect(await client.findCommentByExternalId('p1', 'w1', 'discord', 'm1')).toEqual({ id: 'c3' });
+		expect(await client.findCommentByExternalId('p1', 'w1', 'discord', ['w1:m1', 'm1'])).toEqual({
+			id: 'c3',
+		});
 		expect(calls).toHaveLength(2);
 		expect(calls[1]?.url).toBe(
 			`${ROOT}/projects/p1/work-items/w1/comments/?per_page=100&cursor=cur-2`,
@@ -222,7 +224,7 @@ describe('PlaneClient: чтение', () => {
 		const { client } = stub([
 			{ status: 200, body: [{ id: 'c1', external_id: 'a', external_source: 'discord' }] },
 		]);
-		expect(await client.findCommentByExternalId('p1', 'w1', 'discord', 'zzz')).toBeNull();
+		expect(await client.findCommentByExternalId('p1', 'w1', 'discord', ['zzz'])).toBeNull();
 	});
 
 	test('botUserId: app-installation → app_bot; второй вызов без запроса', async () => {
@@ -447,7 +449,7 @@ describe('PlaneClient: списки', () => {
 			external_id: 'm1',
 			external_source: 'discord',
 		});
-		await client.findCommentByExternalId('p/1', 'w/1', 'discord', 'm1');
+		await client.findCommentByExternalId('p/1', 'w/1', 'discord', ['m1']);
 		await client.createComment('p/1', 'w/1', comment);
 		await client.createRunActivity('run/1', 'b');
 		await client.getWorkItemByKey('LAB/40');

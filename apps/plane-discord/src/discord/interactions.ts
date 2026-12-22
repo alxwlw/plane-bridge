@@ -2,6 +2,7 @@
 // and `/plane-link KEY` (phase 3).
 // Order of every request: signature over the raw bytes, then parse, then claim, then dispatch. A modal must open
 // within 3 s (primary response, cache only); a form submit gets a deferred ephemeral reply and the work runs after it.
+import { commentIds } from '@alxwlw/plane-kit/comment-id';
 import { esc, truncate } from '@alxwlw/plane-kit/html';
 import { workItemUrl } from '@alxwlw/plane-kit/links';
 import { DEFAULT_LOCALE } from '@alxwlw/plane-kit/locale';
@@ -328,12 +329,8 @@ export function createInteractionHandler(
 		// A hidden project answers like a missing one: its keys are not confirmed from Discord.
 		if (item === null || isHidden(rt, item.projectId)) return edit(token, `${m.keyNotFound(key)}.`);
 		const where = itemLink(rt, key);
-		const dup = await rt.plane.findCommentByExternalId(
-			item.projectId,
-			item.id,
-			SOURCE,
-			ctx.messageId,
-		);
+		const { externalId, known } = commentIds(item.id, ctx.messageId);
+		const dup = await rt.plane.findCommentByExternalId(item.projectId, item.id, SOURCE, known);
 		if (dup) return edit(token, m.alreadyAdded(where));
 
 		const text = truncate((fields.text('text') ?? '').trim(), DESCRIPTION_MAX);
@@ -343,12 +340,12 @@ export function createInteractionHandler(
 				: `<blockquote>${discordToPlaneHtml(m, text, mentionFor(rt, ctx))}</blockquote>`) +
 			`<p>— ${authorHtml(rt, ctx)}, ${messageLink(ctx, m.messageInDiscord)}</p>` +
 			attachmentsHtml(m, ctx.attachments);
-		await rt.plane.createComment(item.projectId, item.id, {
+		const { created } = await rt.plane.createComment(item.projectId, item.id, {
 			comment_html: html,
-			external_id: ctx.messageId,
+			external_id: externalId,
 			external_source: SOURCE,
 		});
-		await edit(token, m.commentAdded(where));
+		await edit(token, created ? m.commentAdded(where) : m.alreadyAdded(where));
 	}
 
 	function submit(rt: TenantRuntime, ix: Rec, id: string, data: Rec | null): Response {
