@@ -160,12 +160,15 @@ export class FakePlane implements PlaneApi {
 		_projectId: string,
 		workItemId: string,
 		source: string,
-		externalId: string,
+		externalIds: readonly string[],
 	): Promise<{ id: string } | null> {
 		this.#enter('findCommentByExternalId');
 		const found = this.comments.find(
 			(c) =>
-				c.workItemId === workItemId && c.externalSource === source && c.externalId === externalId,
+				c.workItemId === workItemId &&
+				c.externalSource === source &&
+				c.externalId !== null &&
+				externalIds.includes(c.externalId),
 		);
 		return found ? { id: found.id } : null;
 	}

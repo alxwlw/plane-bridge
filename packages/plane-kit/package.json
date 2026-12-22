@@ -12,6 +12,7 @@
 		"./capture": "./src/capture.ts",
 		"./locale": "./src/locale.ts",
 		"./links": "./src/links.ts",
+		"./comment-id": "./src/comment-id.ts",
 		"./testing": "./src/testing.ts"
 	},
 	"devDependencies": {

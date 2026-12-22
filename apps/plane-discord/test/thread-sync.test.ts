@@ -111,7 +111,7 @@ describe('createThreadSync', () => {
 		expect(c.projectId).toBe(P_ENG);
 		expect(c.workItemId).toBe(ITEM);
 		expect(c.comment.external_source).toBe('discord');
-		expect(c.comment.external_id).toBe(MSG);
+		expect(c.comment.external_id).toBe(`${ITEM}:${MSG}`);
 		expect(c.comment.comment_html).toBe(
 			'<p><strong>Мира</strong> (Discord):</p><p>Нашёл причину, правка в пути</p>' +
 				`<p><a href="https://discord.com/channels/${GUILD}/${THREAD}/${MSG}">сообщение</a></p>`,
@@ -129,6 +129,22 @@ describe('createThreadSync', () => {
 		await w.sync(message());
 		await w.sync(message());
 		expect(w.plane.createdComments).toHaveLength(1);
+		expect(w.logs.some((l) => l.event === 'sync.duplicate')).toBe(true);
+	});
+
+	test('сообщение уже записано с прежним external_id (без задачи) → второго комментария нет', async () => {
+		const w = setup();
+		w.plane.comments.push({
+			id: 'c-old',
+			html: '<p>x</p>',
+			actorId: 'bot-1',
+			externalSource: 'discord',
+			externalId: MSG,
+			projectId: P_ENG,
+			workItemId: ITEM,
+		});
+		await w.sync(message());
+		expect(w.plane.createdComments).toHaveLength(0);
 		expect(w.logs.some((l) => l.event === 'sync.duplicate')).toBe(true);
 	});
 

@@ -65,7 +65,7 @@ describe('startService: Gateway', () => {
 			expect(posts).toHaveLength(1);
 			expect(JSON.parse(posts[0]!.body)).toMatchObject({
 				external_source: 'discord',
-				external_id: '888888888888888881',
+				external_id: 'w1:888888888888888881',
 			});
 			expect(w.entries().some((e) => e.event === 'sync.done')).toBe(true);
 		} finally {

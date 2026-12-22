@@ -42,7 +42,7 @@ describe('FakePlane', () => {
 		const repeat = { id: first.id, created: false };
 		expect(await plane.createComment('p1', 'w1', comment('discord'))).toEqual(repeat);
 		expect(await plane.createComment('p1', 'w2', comment('discord'))).toEqual(repeat);
-		expect(await plane.findCommentByExternalId('p1', 'w2', 'discord', 'x')).toBeNull();
+		expect(await plane.findCommentByExternalId('p1', 'w2', 'discord', ['x'])).toBeNull();
 		expect((await plane.createComment('p1', 'w1', comment('other'))).created).toBe(true);
 		expect((await plane.createComment('p2', 'w3', comment('discord'))).created).toBe(true);
 		expect(plane.createdComments.map((c) => c.workItemId)).toEqual(['w1', 'w1', 'w3']);
@@ -67,11 +67,11 @@ describe('FakePlane', () => {
 		await plane.createComment('p1', 'w1', comment('a'));
 		const target = await plane.createComment('p1', 'w1', comment('b'));
 		await plane.createComment('p1', 'w2', comment('c'));
-		expect(await plane.findCommentByExternalId('p1', 'w1', 'discord', 'b')).toEqual({
+		expect(await plane.findCommentByExternalId('p1', 'w1', 'discord', ['b'])).toEqual({
 			id: target.id,
 		});
-		expect(await plane.findCommentByExternalId('p1', 'w1', 'discord', 'c')).toBeNull();
-		expect(await plane.findCommentByExternalId('p1', 'w1', 'github', 'b')).toBeNull();
+		expect(await plane.findCommentByExternalId('p1', 'w1', 'discord', ['c'])).toBeNull();
+		expect(await plane.findCommentByExternalId('p1', 'w1', 'github', ['b'])).toBeNull();
 	});
 
 	test('getWorkItemModules: только модули, в которых задача лежит', async () => {

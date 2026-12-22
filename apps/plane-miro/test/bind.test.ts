@@ -47,7 +47,7 @@ describe('bindItem', () => {
 				{
 					comment_html: '<p>С доски Miro (Аня):</p><p>Первый стикер</p>',
 					external_source: 'miro',
-					external_id: 'uXjVb1=:101',
+					external_id: 'w-ex:uXjVb1=:101',
 				},
 			],
 		]);
@@ -97,7 +97,7 @@ describe('bindItem', () => {
 		expect(w.miro.item(BOARD, '101')).toBeNull();
 	});
 
-	test('комментарий уже есть в Plane (по external_id) → второй не создаётся', async () => {
+	test('комментарий уже есть в Plane с прежним external_id (без задачи) → второй не создаётся', async () => {
 		const w = withItem();
 		w.plane.comments.push({
 			id: 'c-old',
@@ -109,6 +109,32 @@ describe('bindItem', () => {
 		});
 		expect((await bindItem(w.rt, w.store, bind(), w.log)).ok).toBe(true);
 		expect(w.plane.createdComments).toEqual([]);
+	});
+
+	test('база потеряна, стикер привязан к другой задаче → текст есть в обеих, стикер удалён', async () => {
+		const before = withItem({ keepSource: true });
+		await bindItem(before.rt, before.store, bind(), before.log);
+		const after = withItem();
+		seedItem(after.plane, 'w-two', { sequenceId: 8 });
+		after.plane.comments = before.plane.comments;
+		expect(
+			(await bindItem(after.rt, after.store, bind({ workItemId: 'w-two' }), after.log)).ok,
+		).toBe(true);
+		expect(after.plane.comments.map((c) => [c.workItemId, c.html])).toEqual([
+			['w-ex', '<p>С доски Miro (Аня):</p><p>Первый стикер</p>'],
+			['w-two', '<p>С доски Miro (Аня):</p><p>Первый стикер</p>'],
+		]);
+		expect(after.miro.item(BOARD, '101')).toBeNull();
+	});
+
+	test('база потеряна, стикер привязан к той же задаче → второго комментария нет', async () => {
+		const before = withItem({ keepSource: true });
+		await bindItem(before.rt, before.store, bind(), before.log);
+		const after = withItem();
+		after.plane.comments = before.plane.comments;
+		expect((await bindItem(after.rt, after.store, bind(), after.log)).ok).toBe(true);
+		expect(after.plane.comments).toHaveLength(1);
+		expect(after.miro.item(BOARD, '101')).toBeNull();
 	});
 
 	test('стикер уже стал другой задачей → already_linked, ничего не меняется', async () => {
