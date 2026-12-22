@@ -339,6 +339,10 @@ importers:
         version: 7.1.2
 
   packages/plane-app:
+    dependencies:
+      '@alxwlw/plane-kit':
+        specifier: workspace:*
+        version: link:../plane-kit
     devDependencies:
       '@alxwlw/tsconfig':
         specifier: catalog:dev
