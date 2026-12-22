@@ -435,6 +435,7 @@ describe('периодические проверки', () => {
 		const { w } = await start();
 		w.clock.ms += 100 * 3_600_000;
 		w.tickOf(15 * MIN)();
+		await flush();
 		const alerts = w
 			.entries()
 			.filter((e) => e.event === 'plane.silent' || e.event === 'watchdog.stale_sync');
@@ -450,13 +451,44 @@ describe('периодические проверки', () => {
 		]);
 	});
 
+	test('рестарт во время тишины не повторяет plane.silent; доставка после него — plane.alive', async () => {
+		const of = (w: ReturnType<typeof world>, event: string) =>
+			w.entries().filter((e) => e.event === event);
+		const first = await start();
+		await fetch(first.url('/plane/webhook'), delivery('ABC-1', '2026-11-01T10:00:00.000000Z'));
+		await first.service.idle();
+		first.w.clock.ms += 100 * 3_600_000;
+		first.w.tickOf(15 * MIN)();
+		await flush();
+		expect(of(first.w, 'plane.silent')).toHaveLength(1);
+		await first.service.stop();
+		running.splice(0);
+
+		// a world of its own, so that the ticks and the log are the second start's only
+		const next = world();
+		next.env.PLANE_GRAPH_DB = first.w.dbPath;
+		next.clock.ms = first.w.clock.ms;
+		const second = await start(next);
+		next.tickOf(15 * MIN)();
+		await flush();
+		expect(of(next, 'plane.silent')).toEqual([]);
+		expect(of(next, 'plane.alive')).toEqual([]);
+		next.clock.ms += MIN;
+		await fetch(second.url('/plane/webhook'), delivery('ABC-1', '2026-11-05T14:01:00.000000Z'));
+		await second.service.idle();
+		next.tickOf(15 * MIN)();
+		await flush();
+		expect(of(next, 'plane.alive')).toMatchObject([{ tenant: 'acme' }]);
+		expect(of(next, 'plane.silent')).toEqual([]);
+	});
+
 	test('чистка: тик раз в час удаляет ключи старше 30 суток', async () => {
 		const { w } = await start();
 		const keys = new Store(w.dbPath);
 		const old = T0 - 31 * 24 * 3_600_000;
-		expect(keys.claim('plane:acme:old', old)).toBe(true);
+		expect(keys.deliveries.claim('plane:acme:old', old)).toBe(true);
 		w.tickOf(60 * MIN)();
-		expect(keys.claim('plane:acme:old', T0)).toBe(true);
+		expect(keys.deliveries.claim('plane:acme:old', T0)).toBe(true);
 		keys.close();
 	});
 });

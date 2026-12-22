@@ -42,63 +42,32 @@ function setup(tenants: Tenant[] = [tenantOf('initech')]) {
 describe('checkHealth: тишина Plane', () => {
 	test('тишина дольше silenceHours → plane.silent один раз, событие → plane.alive', async () => {
 		const { store, check, logs } = setup();
-		store.touchEvent('initech', 0);
+		store.deliveries.touch('initech', 0);
 		await check(73 * HOUR + 5);
 		expect(logs).toEqual([{ event: 'plane.silent', level: 'error', tenant: 'initech', hours: 73 }]);
-		expect(store.silence('initech').alertedAt).toBe(73 * HOUR + 5);
 		await check(90 * HOUR);
 		expect(logs).toHaveLength(1);
-		store.touchEvent('initech', 91 * HOUR);
+		store.deliveries.touch('initech', 91 * HOUR);
 		await check(92 * HOUR);
 		expect(logs.at(-1)).toEqual({ event: 'plane.alive', tenant: 'initech' });
 		expect(logs).toHaveLength(2);
-		expect(store.silence('initech').alertedAt).toBeNull();
 		await check(93 * HOUR);
 		expect(logs).toHaveLength(2);
 	});
 
-	test('ровно silenceHours — ещё не тревога, на мс больше — тревога', async () => {
-		const { store, check, logs } = setup();
-		store.touchEvent('initech', 1_000);
-		await check(1_000 + 72 * HOUR);
-		expect(logs).toEqual([]);
-		await check(1_000 + 72 * HOUR + 1);
-		expect(logs).toHaveLength(1);
-	});
-
-	test('после тревоги событий не было → plane.alive нет, тревога остаётся', async () => {
-		const { store, check, logs } = setup();
-		store.touchEvent('initech', 0);
-		await check(80 * HOUR);
-		await check(500 * HOUR);
-		expect(logs).toHaveLength(1);
-		expect(store.silence('initech').alertedAt).toBe(80 * HOUR);
-	});
-
-	test('событие ровно в момент тревоги не считается возвращением', async () => {
-		const { store, check, logs } = setup();
-		store.touchEvent('initech', 0);
-		await check(80 * HOUR);
-		store.touchEvent('initech', 80 * HOUR);
-		await check(81 * HOUR);
-		expect(logs.map((l) => l.event)).toEqual(['plane.silent']);
-	});
-
-	test('тенант без событий: отсчёт от startedAt, сразу после старта тревоги нет', async () => {
-		const { store, check, logs } = setup();
-		const start = 1_000_000 * HOUR;
+	test('тенант без доставок: сторож отдаёт правилу startedAt сервиса', async () => {
+		const { check, logs } = setup();
+		const start = 1_000 * HOUR;
 		await check(start + 1, start);
-		await check(start + 72 * HOUR, start);
 		expect(logs).toEqual([]);
 		await check(start + 73 * HOUR, start);
 		expect(logs).toEqual([{ event: 'plane.silent', level: 'error', tenant: 'initech', hours: 73 }]);
-		expect(store.silence('initech').alertedAt).toBe(start + 73 * HOUR);
 	});
 
 	test('silenceHours тенанта свой: 1 ч у одного и 72 ч у другого', async () => {
 		const { store, check, logs } = setup([tenantOf('fast', { silenceHours: 1 }), tenantOf('slow')]);
-		store.touchEvent('fast', 0);
-		store.touchEvent('slow', 0);
+		store.deliveries.touch('fast', 0);
+		store.deliveries.touch('slow', 0);
 		await check(2 * HOUR);
 		expect(logs).toEqual([{ event: 'plane.silent', level: 'error', tenant: 'fast', hours: 2 }]);
 	});
@@ -163,10 +132,10 @@ describe('checkHealth: токен Miro', () => {
 
 	test('сбой хранилища одного тенанта не останавливает остальных', async () => {
 		const { check, logs, store, miro } = setup([tenantOf('a'), tenantOf('b')]);
-		const real = store.silence.bind(store);
-		store.silence = (tenant: string) => {
-			if (tenant === 'a') throw new TypeError('db');
-			return real(tenant);
+		const real = store.deliveries.checkSilence.bind(store.deliveries);
+		store.deliveries.checkSilence = async (silence) => {
+			if (silence.tenant === 'a') throw new TypeError('db');
+			return real(silence);
 		};
 		miro('b').setTokenValid(false);
 		await check(1);
@@ -174,5 +143,8 @@ describe('checkHealth: токен Miro', () => {
 			{ event: 'watchdog.failed', level: 'error', tenant: 'a', error: 'TypeError' },
 			{ event: 'miro.token_invalid', level: 'error', tenant: 'b' },
 		]);
+		// the silence check runs first: its failure is the end of that tenant's turn
+		expect(miro('a').calls).not.toContain('tokenValid');
+		expect(miro('b').calls).toContain('tokenValid');
 	});
 });

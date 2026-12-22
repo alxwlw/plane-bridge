@@ -398,7 +398,7 @@ describe('createInteractionHandler: replies before the tenant is known', () => {
 		const stray = base(NOCONF_GUILD);
 		await w.ask(stray);
 		expect(await content(stray)).toBe(messages(DEFAULT_LOCALE).alreadyHandled);
-		w.store.claim = () => {
+		w.store.deliveries.claim = () => {
 			throw new Error('disk full');
 		};
 		expect(await content(base(NOCONF_GUILD))).toBe(messages(DEFAULT_LOCALE).internal);

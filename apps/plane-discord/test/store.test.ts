@@ -1,3 +1,4 @@
+import type { LogEntry } from '@alxwlw/plane-kit/log';
 import { afterEach, describe, expect, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
@@ -11,25 +12,6 @@ afterEach(() => {
 });
 
 describe('Store', () => {
-	test('claim: первый раз true, второй false', () => {
-		const store = new Store(':memory:');
-		expect(store.claim('plane:acme:k1', 1000)).toBe(true);
-		expect(store.claim('plane:acme:k1', 2000)).toBe(false);
-		expect(store.claim('ix:777', 1000)).toBe(true);
-	});
-
-	test('prune удаляет ключи старше порога, свежие остаются', () => {
-		const store = new Store(':memory:');
-		store.claim('old', 1000);
-		store.claim('edge', 5000);
-		store.claim('fresh', 9000);
-		// threshold = 10000 - 5000 = 5000: strictly older than that goes
-		expect(store.prune(5000, 10_000)).toBe(1);
-		expect(store.claim('old', 10_000)).toBe(true);
-		expect(store.claim('edge', 10_000)).toBe(false);
-		expect(store.claim('fresh', 10_000)).toBe(false);
-	});
-
 	test('thread: put/get по (tenant, item, channel); другой канал → null', () => {
 		const store = new Store(':memory:');
 		store.putThread('acme', 'item-1', 'chan-1', 'thread-1', 'proj-1');
@@ -57,45 +39,38 @@ describe('Store', () => {
 		});
 	});
 
-	test('heartbeat: touchEvent → silence().lastEventAt; markAlerted(null) сбрасывает alertedAt', () => {
-		const store = new Store(':memory:');
-		expect(store.silence('acme')).toEqual({ lastEventAt: null, alertedAt: null });
-		store.touchEvent('acme', 111);
-		expect(store.silence('acme')).toEqual({ lastEventAt: 111, alertedAt: null });
-		store.markAlerted('acme', 222);
-		expect(store.silence('acme')).toEqual({ lastEventAt: 111, alertedAt: 222 });
-		store.touchEvent('acme', 333);
-		expect(store.silence('acme')).toEqual({ lastEventAt: 333, alertedAt: 222 });
-		store.markAlerted('acme', null);
-		expect(store.silence('acme')).toEqual({ lastEventAt: 333, alertedAt: null });
-		expect(store.silence('other')).toEqual({ lastEventAt: null, alertedAt: null });
-	});
-
-	test('markAlerted без touchEvent оставляет lastEventAt пустым', () => {
-		const store = new Store(':memory:');
-		store.markAlerted('acme', 5);
-		expect(store.silence('acme')).toEqual({ lastEventAt: null, alertedAt: 5 });
-	});
-
-	test('файл на диске переживает close и повторное открытие', () => {
+	test('файл на диске переживает close и повторное открытие', async () => {
 		const dir = mkdtempSync(join(tmpdir(), 'plane-discord-store-'));
 		dirs.push(dir);
 		const path = join(dir, 'state.sqlite');
 		const first = new Store(path);
-		first.claim('k', 1000);
+		first.deliveries.claim('k', 1000);
 		first.putThread('acme', 'item-1', 'chan-1', 'thread-1', 'proj-1');
 		first.putDiscordItem('acme', 'msg-1', 'proj-1', 'item-1');
-		first.touchEvent('acme', 42);
+		first.deliveries.touch('acme', 42);
 		first.close();
-		expect(() => first.silence('acme')).toThrow();
+		expect(() => first.deliveries.claim('k', 1500)).toThrow();
 		const second = new Store(path);
-		expect(second.claim('k', 2000)).toBe(false);
+		expect(second.deliveries.claim('k', 2000)).toBe(false);
 		expect(second.getThread('acme', 'item-1', 'chan-1')).toBe('thread-1');
 		expect(second.getDiscordItem('acme', 'msg-1')).toEqual({
 			projectId: 'proj-1',
 			workItemId: 'item-1',
 		});
-		expect(second.silence('acme').lastEventAt).toBe(42);
+		// the time of the delivery is kept: silent one millisecond past an hour after it, not earlier
+		const lines: LogEntry[] = [];
+		const check = (now: number) =>
+			second.deliveries.checkSilence({
+				tenant: 'acme',
+				silenceHours: 1,
+				now,
+				startedAt: now,
+				log: (entry) => lines.push(entry),
+			});
+		await check(3_600_042);
+		expect(lines).toEqual([]);
+		await check(3_600_043);
+		expect(lines.map((l) => l.event)).toEqual(['plane.silent']);
 		second.close();
 	});
 
@@ -104,7 +79,7 @@ describe('Store', () => {
 		dirs.push(dir);
 		const path = join(dir, 'state.sqlite');
 		const store = new Store(path);
-		store.touchEvent('acme', 1);
+		store.deliveries.touch('acme', 1);
 		store.close();
 		expect(existsSync(`${path}-wal`)).toBe(false);
 	});

@@ -61,7 +61,7 @@ function setup(
 		store,
 		log: (e) => logs.push(e),
 		now: () => NOW,
-		enqueue: () => {},
+		webhook: async () => new Response('ok'),
 		assets: new Map([['graph', 'console.log("graph")']]),
 		acceptRun: (t, run) => {
 			accepted.push({ tenant: t, run });
@@ -406,7 +406,7 @@ describe('tenant language', () => {
 			store,
 			log: () => {},
 			now: () => NOW,
-			enqueue: () => {},
+			webhook: async () => new Response('ok'),
 			assets: new Map([['graph', '']]),
 			acceptRun: async () => true,
 		});

@@ -1,13 +1,13 @@
 // Adapted from apps/plane-discord/test/server-plane.test.ts.
 import { createHmac } from 'node:crypto';
 
+import { planeWebhook } from '@alxwlw/plane-app/webhook';
 import { jsonLog, type LogEntry } from '@alxwlw/plane-kit/log';
 import { describe, expect, test } from 'bun:test';
 
-import type { Tenant } from '../src/config.ts';
 import { miroOauthHandler } from '../src/miro/oauth.ts';
-import type { PlaneEvent } from '../src/plane/webhook.ts';
-import { createHandler, MAX_PLANE_BODY, readBounded, type ServerDeps } from '../src/server.ts';
+import { parsePlaneDelivery } from '../src/plane/webhook.ts';
+import { createHandler, type ServerDeps } from '../src/server.ts';
 import { Store } from '../src/store.ts';
 import { configOf } from './config-fixture.ts';
 import { fixture } from './fixtures.ts';
@@ -15,387 +15,54 @@ import { jwt, world } from './world.ts';
 
 const WORKSPACE = '00000000-0000-4000-8000-000000000002';
 const SECRET = 'test-secret';
-const tenant = (id: string, workspaceId: string, webhookSecret: string): Tenant => ({
-	id,
-	workspace: 'example-ws',
-	workspaceId,
-	auth: { clientId: 'cid', clientSecret: 'csecret', appInstallationId: 'inst' },
-	webhookSecret,
-	miroTeamId: '3458764500000000001',
-	embed: false,
-	keepSource: true,
-	silenceHours: 72,
-	hiddenProjects: [],
-	locale: 'ru',
-});
+const tenants = [
+	{ id: 'initech', workspaceId: WORKSPACE, webhookSecret: SECRET },
+	{ id: 'other', workspaceId: 'other-ws', webhookSecret: 'other-secret' },
+];
 
-function setup(opts: { store?: Store } = {}) {
-	const store = opts.store ?? new Store(':memory:');
-	const events: PlaneEvent[] = [];
+/** The server over a stand-in intake that records what reaches it. */
+function setup() {
+	const seen: Request[] = [];
+	const answer = new Response('from the intake', { status: 202 });
 	const logs: LogEntry[] = [];
-	let clock = 1_000;
 	const handler = createHandler({
-		tenantsByWorkspace: new Map([
-			[WORKSPACE, tenant('initech', WORKSPACE, SECRET)],
-			['other-ws', tenant('other', 'other-ws', 'other-secret')],
-		]),
-		store,
-		enqueue: (e) => events.push(e),
+		webhook: async (req) => {
+			seen.push(req);
+			return answer;
+		},
 		log: (e) => logs.push(e),
-		now: () => (clock += 7),
 	});
-	return { handler, store, events, logs };
+	return { handler, seen, answer, logs };
 }
 
 const URL_ = 'http://localhost/plane/webhook';
-const sign = (raw: string | Uint8Array, secret = SECRET) =>
+const sign = (raw: string, secret = SECRET) =>
 	createHmac('sha256', secret).update(raw).digest('hex');
-const post = (
-	raw: string | Uint8Array,
-	signature: string | null,
-	headers: Record<string, string> = {},
-) =>
+const post = (raw: string, signature: string | null) =>
 	new Request(URL_, {
 		method: 'POST',
 		body: raw,
-		headers: { ...(signature === null ? {} : { 'x-plane-signature': signature }), ...headers },
+		headers: signature === null ? {} : { 'x-plane-signature': signature },
 	});
-const fixtureRequest = (name: string, headers: Record<string, string> = {}) => {
-	const fx = fixture(name);
-	return post(fx.raw, fx.headers['x-plane-signature']!, headers);
-};
 const edited = (name: string, edit: (body: any) => void): string => {
 	const body = structuredClone(fixture(name).body) as any;
 	edit(body);
 	return JSON.stringify(body);
 };
 const CHANGED = 'plane-issue-renamed';
-const CHANGED_KEY = `issue.changed:${(fixture(CHANGED).body as any).data.id}:name:${(fixture(CHANGED).body as any).data.last_activity_at}`;
-const only = (logs: LogEntry[], event: string) => logs.filter((l) => l.event === event);
-
-describe('POST /plane/webhook', () => {
-	test('подписанная доставка → 200, один enqueue, plane.accepted, lastEventAt выставлен', async () => {
-		const { handler, store, events, logs } = setup();
-		const res = await handler(fixtureRequest(CHANGED, { 'x-plane-delivery': 'd-1' }));
-		expect(res.status).toBe(200);
-		expect(await res.text()).toBe('ok');
-		expect(events).toHaveLength(1);
-		expect(events[0]).toMatchObject({ kind: 'workitem.changed', tenant: 'initech' });
-		expect(logs).toHaveLength(1);
-		expect(logs[0]).toMatchObject({
-			event: 'plane.accepted',
-			tenant: 'initech',
-			kind: 'workitem.changed',
-			eventKey: CHANGED_KEY,
-		});
-		expect(logs[0]!.level).toBeUndefined();
-		// the fake clock moves 7 ms per reading: start, touchEvent, claim, end
-		expect(store.silence('initech').lastEventAt).toBe(1_000 + 7 * 2);
-		expect(logs[0]!.ms).toBe(7 * 3);
-		expect(store.silence('other').lastEventAt).toBeNull();
-	});
-
-	test('повтор той же доставки → 200, enqueue не вызван, plane.duplicate', async () => {
-		const { handler, events, logs } = setup();
-		await handler(fixtureRequest(CHANGED, { 'x-plane-delivery': 'd-1' }));
-		const res = await handler(fixtureRequest(CHANGED, { 'x-plane-delivery': 'd-1' }));
-		expect(res.status).toBe(200);
-		expect(events).toHaveLength(1);
-		expect(only(logs, 'plane.duplicate')).toEqual([
-			{
-				event: 'plane.duplicate',
-				tenant: 'initech',
-				kind: 'workitem.changed',
-				eventKey: CHANGED_KEY,
-			},
-		]);
-	});
-
-	test('вторая доставка того же комментария (другой x-plane-delivery) → 200, enqueue не вызван, plane.duplicate', async () => {
-		const { handler, events, logs } = setup();
-		await handler(fixtureRequest('plane-comment-miro-link', { 'x-plane-delivery': 'd-98' }));
-		const res = await handler(
-			fixtureRequest('plane-comment-miro-link-dup', { 'x-plane-delivery': 'd-99' }),
-		);
-		expect(res.status).toBe(200);
-		expect(events).toHaveLength(1);
-		expect(only(logs, 'plane.accepted')).toHaveLength(1);
-		expect(only(logs, 'plane.duplicate')).toHaveLength(1);
-	});
-
-	test('тот же ключ у разных тенантов не дедуплицируется между ними', async () => {
-		const { handler, events } = setup();
-		const body = edited(CHANGED, (b) => (b.workspace_id = 'other-ws'));
-		await handler(fixtureRequest(CHANGED));
-		await handler(post(body, sign(body, 'other-secret')));
-		expect(events.map((e) => e.tenant)).toEqual(['initech', 'other']);
-	});
-
-	test('неверная подпись → 200, без enqueue, level error, reason bad_signature', async () => {
-		const { handler, store, events, logs } = setup();
-		const fx = fixture(CHANGED);
-		const wrong = [
-			sign(fx.raw, 'rotated-secret'),
-			sign(fx.raw, 'other-secret'),
-			'',
-			'zz',
-			fx.headers['x-plane-signature']!.slice(2),
-			null,
-		];
-		for (const signature of wrong) {
-			const res = await handler(post(fx.raw, signature));
-			expect(res.status).toBe(200);
-			expect(await res.text()).toBe('ok');
-		}
-		// the signature of another tenant does not open this one, and a changed body breaks the right one
-		expect((await handler(post(`${fx.raw} `, fx.headers['x-plane-signature']!))).status).toBe(200);
-		expect(events).toEqual([]);
-		const rejected = only(logs, 'plane.rejected');
-		expect(rejected).toHaveLength(wrong.length + 1);
-		for (const entry of rejected)
-			expect(entry).toEqual({
-				event: 'plane.rejected',
-				level: 'error',
-				reason: 'bad_signature',
-				tenant: 'initech',
-			});
-		// an unsigned delivery is not a sign of life
-		expect(store.silence('initech').lastEventAt).toBeNull();
-	});
-
-	test('неизвестный workspace_id, не JSON, тело больше 4 MiB → 200, plane.rejected с нужным reason', async () => {
-		const { handler, events, logs } = setup();
-		const unknown = edited(CHANGED, (b) => (b.workspace_id = 'ws-nobody'));
-		const cases: Array<[Request, string, string | undefined]> = [
-			[post(unknown, sign(unknown)), 'unknown_workspace', 'ws-nobody'],
-			[post('not json', sign('not json')), 'unknown_workspace', undefined],
-			[post('', null), 'unknown_workspace', undefined],
-			[post('null', sign('null')), 'unknown_workspace', undefined],
-			[post(`{"workspace_id":"${'w'.repeat(100)}"}`, null), 'unknown_workspace', 'w'.repeat(64)],
-			[post(new Uint8Array([0xff, 0xfe, 0x00]), null), 'unknown_workspace', undefined],
-			[post('x'.repeat(MAX_PLANE_BODY + 1), null), 'too_large', undefined],
-		];
-		for (const [req, reason, workspaceId] of cases) {
-			logs.length = 0;
-			const res = await handler(req);
-			expect(res.status).toBe(200);
-			expect(await res.text()).toBe('ok');
-			expect(logs).toEqual([
-				{
-					event: 'plane.rejected',
-					level: 'error',
-					reason,
-					...(workspaceId ? { workspaceId } : {}),
-				},
-			]);
-		}
-		expect(events).toEqual([]);
-	});
-
-	test('лимит тела — 4 MiB; запрос без тела — plane.rejected, а не сбой', async () => {
-		expect(MAX_PLANE_BODY).toBe(4_194_304);
-		const { handler, logs } = setup();
-		const res = await handler(new Request(URL_, { method: 'POST' }));
-		expect(res.status).toBe(200);
-		expect(logs).toEqual([
-			{ event: 'plane.rejected', level: 'error', reason: 'unknown_workspace' },
-		]);
-	});
-
-	test('тело из нескольких кусков собирается целиком: подпись сходится', async () => {
-		const { handler, events } = setup();
-		const fx = fixture(CHANGED);
-		const bytes = new TextEncoder().encode(fx.raw);
-		const stream = new ReadableStream<Uint8Array>({
-			start(controller) {
-				controller.enqueue(bytes.slice(0, 100));
-				controller.enqueue(bytes.slice(100, 700));
-				controller.enqueue(bytes.slice(700));
-				controller.close();
-			},
-		});
-		const req = new Request(URL_, {
-			method: 'POST',
-			body: stream,
-			duplex: 'half',
-			headers: { 'x-plane-signature': fx.headers['x-plane-signature']! },
-		} as RequestInit);
-		expect((await handler(req)).status).toBe(200);
-		expect(events).toHaveLength(1);
-	});
-
-	test('тело ровно 4 MiB не too_large; без content-length читается потоком и режется на лету', async () => {
-		const { handler, logs } = setup();
-		const exact = 'x'.repeat(MAX_PLANE_BODY);
-		await handler(post(exact, null));
-		expect(logs).toEqual([
-			{ event: 'plane.rejected', level: 'error', reason: 'unknown_workspace' },
-		]);
-
-		logs.length = 0;
-		let pulled = 0;
-		let cancelled = false;
-		const stream = new ReadableStream<Uint8Array>({
-			pull(controller) {
-				pulled++;
-				controller.enqueue(new Uint8Array(1024 * 1024));
-				if (pulled > 50) controller.close();
-			},
-			cancel() {
-				cancelled = true;
-			},
-		});
-		const req = new Request(URL_, { method: 'POST', body: stream, duplex: 'half' } as RequestInit);
-		expect(req.headers.get('content-length')).toBeNull();
-		const res = await handler(req);
-		expect(res.status).toBe(200);
-		expect(logs).toEqual([{ event: 'plane.rejected', level: 'error', reason: 'too_large' }]);
-		expect(cancelled).toBe(true);
-		expect(pulled).toBeLessThan(10);
-	});
-
-	test('объявленный content-length больше лимита → too_large, хотя само тело маленькое', async () => {
-		const { handler, logs } = setup();
-		const req = new Request(URL_, {
-			method: 'POST',
-			body: 'tiny',
-			headers: { 'content-length': String(MAX_PLANE_BODY + 1) },
-		});
-		expect(req.headers.get('content-length')).toBe(String(MAX_PLANE_BODY + 1));
-		const res = await handler(req);
-		expect(res.status).toBe(200);
-		expect(logs).toEqual([{ event: 'plane.rejected', level: 'error', reason: 'too_large' }]);
-	});
-
-	test('подписанная доставка, которую разбор не принимает → 200, bad_payload, level error', async () => {
-		const { handler, events, logs, store } = setup();
-		const body = edited(CHANGED, (b) => (b.data.sequence_id = 1e300));
-		const res = await handler(post(body, sign(body)));
-		expect(res.status).toBe(200);
-		expect(events).toEqual([]);
-		expect(logs).toEqual([
-			{
-				event: 'plane.rejected',
-				level: 'error',
-				reason: 'bad_payload',
-				tenant: 'initech',
-				detail: 'data.sequence_id is not an integer',
-			},
-		]);
-		// the signature was valid, so the webhook is alive
-		expect(store.silence('initech').lastEventAt).not.toBeNull();
-		for (const raw of ['null', '[]', '"s"', '7', '{"workspace_id":"' + WORKSPACE + '"}']) {
-			logs.length = 0;
-			const r = await handler(post(raw, sign(raw)));
-			expect(r.status).toBe(200);
-			expect(logs).toMatchObject([{ event: 'plane.rejected', level: 'error' }]);
-		}
-	});
-
-	test('порядок: неподписанное тело с битым содержимым — bad_signature, не bad_payload; ключ дедупа не занят', async () => {
-		const { handler, store, events, logs } = setup();
-		const broken = [
-			edited(CHANGED, (b) => (b.data.sequence_id = 1e300)),
-			JSON.stringify({ workspace_id: WORKSPACE }),
-		];
-		for (const raw of broken) {
-			logs.length = 0;
-			expect((await handler(post(raw, sign(raw, 'wrong')))).status).toBe(200);
-			expect(logs).toEqual([
-				{ event: 'plane.rejected', level: 'error', reason: 'bad_signature', tenant: 'initech' },
-			]);
-			expect(store.silence('initech').lastEventAt).toBeNull();
-		}
-		// an unsigned copy of a valid delivery must not burn its dedup key
-		const fx = fixture(CHANGED);
-		logs.length = 0;
-		await handler(post(fx.raw, sign(fx.raw, 'wrong')));
-		expect(logs.map((l) => l.reason)).toEqual(['bad_signature']);
-		expect(events).toEqual([]);
-		logs.length = 0;
-		await handler(post(fx.raw, fx.headers['x-plane-signature']!));
-		expect(logs.map((l) => l.event)).toEqual(['plane.accepted']);
-		expect(events).toHaveLength(1);
-	});
-
-	test('log бросает на любом вызове → ответ всё равно 200 (принятая, отвергнутая, дубликат, игнорируемая)', async () => {
-		const store = new Store(':memory:');
-		const events: PlaneEvent[] = [];
-		const handler = createHandler({
-			tenantsByWorkspace: new Map([[WORKSPACE, tenant('initech', WORKSPACE, SECRET)]]),
-			store,
-			enqueue: (e) => events.push(e),
-			log: () => {
-				throw new Error('EPIPE');
-			},
-		});
-		const ignored = edited('plane-issue-state', (b) => (b.activity.field = 'description'));
-		const requests: Array<() => Request> = [
-			() => fixtureRequest(CHANGED), // accepted
-			() => fixtureRequest(CHANGED), // duplicate
-			() => post(ignored, sign(ignored)), // ignored
-			() => post('{"workspace_id":"' + WORKSPACE + '"}', 'zz'), // bad_signature
-			() => post('{"workspace_id":"nope"}', 'zz'), // unknown_workspace
-		];
-		for (const make of requests) {
-			const res = await handler(make());
-			expect(res.status).toBe(200);
-			expect(await res.text()).toBe('ok');
-		}
-		expect(events).toHaveLength(1);
-	});
-
-	test('игнорируемая доставка → 200, plane.ignored, enqueue не вызван, ключ не занят', async () => {
-		const { handler, events, logs, store } = setup();
-		const body = edited('plane-issue-state', (b) => (b.activity.field = 'description'));
-		const res = await handler(post(body, sign(body)));
-		expect(res.status).toBe(200);
-		expect(events).toEqual([]);
-		expect(logs).toEqual([{ event: 'plane.ignored', tenant: 'initech' }]);
-		expect(store.silence('initech').lastEventAt).not.toBeNull();
-	});
-
-	test('сбой внутри обработчика (store или enqueue бросает) → 200, reason internal, текст ошибки не в логе', async () => {
-		const store = new Store(':memory:');
-		store.claim = () => {
-			throw new Error('SECRET-ERROR-TEXT');
-		};
-		const a = setup({ store });
-		const res = await a.handler(fixtureRequest(CHANGED));
-		expect(res.status).toBe(200);
-		expect(a.logs).toEqual([{ event: 'plane.rejected', level: 'error', reason: 'internal' }]);
-
-		const logs: LogEntry[] = [];
-		const handler = createHandler({
-			tenantsByWorkspace: new Map([[WORKSPACE, tenant('initech', WORKSPACE, SECRET)]]),
-			store: new Store(':memory:'),
-			enqueue: () => {
-				throw new Error('SECRET-ERROR-TEXT');
-			},
-			log: (e) => logs.push(e),
-		});
-		expect((await handler(fixtureRequest(CHANGED))).status).toBe(200);
-		expect(logs).toEqual([{ event: 'plane.rejected', level: 'error', reason: 'internal' }]);
-	});
-
-	test('now по умолчанию — Date.now', async () => {
-		const logs: LogEntry[] = [];
-		const store = new Store(':memory:');
-		const handler = createHandler({
-			tenantsByWorkspace: new Map([[WORKSPACE, tenant('initech', WORKSPACE, SECRET)]]),
-			store,
-			enqueue: () => {},
-			log: (e) => logs.push(e),
-		});
-		const before = Date.now();
-		await handler(fixtureRequest(CHANGED));
-		const at = store.silence('initech').lastEventAt!;
-		expect(at).toBeGreaterThanOrEqual(before);
-		expect(at).toBeLessThanOrEqual(Date.now());
-	});
-});
 
 describe('прочие маршруты', () => {
+	test('POST /plane/webhook уходит в webhook, его ответ возвращается как есть; GET до него не доходит', async () => {
+		const { handler, seen, answer, logs } = setup();
+		const req = post('{}', null);
+		expect(await handler(req)).toBe(answer);
+		expect(seen).toHaveLength(1);
+		expect(seen[0]).toBe(req);
+		expect((await handler(new Request(URL_))).status).toBe(405);
+		expect(seen).toHaveLength(1);
+		expect(logs).toEqual([]);
+	});
+
 	test('GET /plane/webhook → 405; GET /healthz → ok; /nope → 404', async () => {
 		const { handler, logs } = setup();
 		const get = (path: string, method = 'GET') =>
@@ -415,14 +82,16 @@ describe('прочие маршруты', () => {
 describe('маршруты установки приложения', () => {
 	const build = (withConfig: boolean) => {
 		const logs: LogEntry[] = [];
+		const seen: string[] = [];
 		const handler = createHandler({
-			tenantsByWorkspace: new Map(),
-			store: new Store(':memory:'),
-			enqueue: () => {},
+			webhook: async (req) => {
+				seen.push(new URL(req.url).pathname);
+				return new Response('ok');
+			},
 			config: withConfig ? configOf() : undefined,
 			log: (e) => logs.push(e),
 		});
-		return { handler, logs };
+		return { handler, logs, seen };
 	};
 
 	test('GET /plane/setup и /plane/oauth/callback доходят до своих обработчиков', async () => {
@@ -441,13 +110,12 @@ describe('маршруты установки приложения', () => {
 	});
 
 	test('с config прочие пути не перехватываются: POST /nope — 404, POST /plane/webhook доходит до вебхука', async () => {
-		const { handler, logs } = build(true);
+		const { handler, logs, seen } = build(true);
 		expect((await handler(new Request('http://x/nope', { method: 'POST' }))).status).toBe(404);
 		const res = await handler(new Request('http://x/plane/webhook', { method: 'POST' }));
 		expect(res.status).toBe(200);
-		expect(logs).toEqual([
-			{ event: 'plane.rejected', level: 'error', reason: 'unknown_workspace' },
-		]);
+		expect(seen).toEqual(['/plane/webhook']);
+		expect(logs).toEqual([]);
 	});
 
 	test('не GET → 405; без config маршруты не существуют → 404', async () => {
@@ -461,8 +129,40 @@ describe('маршруты установки приложения', () => {
 });
 
 describe('лог', () => {
+	test('log бросает → сбой хука всё равно 500, callback установки — 200', async () => {
+		let calls = 0;
+		const handler = createHandler({
+			webhook: async () => new Response('ok'),
+			api: async () => {
+				throw new Error('boom');
+			},
+			config: configOf(),
+			log: () => {
+				calls++;
+				throw new Error('EPIPE');
+			},
+		});
+		const failed = await handler(new Request('http://x/miro/api/projects'));
+		expect(failed.status).toBe(500);
+		const callback = await handler(
+			new Request('http://x/plane/oauth/callback?app_installation_id=inst-1'),
+		);
+		expect(callback.status).toBe(200);
+		expect(calls).toBe(2);
+	});
+
 	test('ни одна строка лога не содержит текст из тела доставки', async () => {
-		const { handler, logs } = setup();
+		const logs: LogEntry[] = [];
+		const handler = createHandler({
+			webhook: planeWebhook({
+				tenants,
+				deliveries: new Store(':memory:').deliveries,
+				parse: parsePlaneDelivery,
+				accept: () => {},
+				log: (e) => logs.push(e),
+			}),
+			log: (e) => logs.push(e),
+		});
 		const TEXT = 'ТОП-СЕКРЕТНЫЙ-ТЕКСТ-9137';
 		const make = (name: string, edit: (b: any) => void) => edited(name, edit);
 		const bodies = [
@@ -552,9 +252,7 @@ describe('маршруты Miro', () => {
 	const build = (hooks: Hooks) => {
 		const logs: LogEntry[] = [];
 		const handler = createHandler({
-			tenantsByWorkspace: new Map(),
-			store: new Store(':memory:'),
-			enqueue: () => {},
+			webhook: async () => new Response('ok'),
 			log: (e) => logs.push(e),
 			...hooks,
 		});
@@ -667,17 +365,6 @@ describe('маршруты Miro', () => {
 		);
 		expect(post.status).toBe(401);
 		expect(w.miro.calls).toEqual([]);
-	});
-
-	test('readBounded: content-length не число — тело читается потоком, а не отвергается', async () => {
-		const req = (headers: Record<string, string>) =>
-			new Request('http://x/', { method: 'POST', body: '{"a":1}', headers });
-		expect(
-			new TextDecoder().decode((await readBounded(req({ 'content-length': 'Infinity' })))!),
-		).toBe('{"a":1}');
-		expect(await readBounded(req({ 'content-length': '100' }), 99)).toBeNull();
-		expect(await readBounded(req({}), 6)).toBeNull();
-		expect(await readBounded(req({}), 7)).not.toBeNull();
 	});
 
 	test('web: страница из хука; null → 404; не GET → 405 без вызова хука', async () => {

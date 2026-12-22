@@ -17,47 +17,6 @@ function tmpPath(): string {
 	return join(dir, 'state.sqlite');
 }
 
-describe('Store: дедуп и heartbeat', () => {
-	test('claim: первый раз true, второй false', () => {
-		const store = new Store(':memory:');
-		expect(store.claim('plane:acme:k1', 1000)).toBe(true);
-		expect(store.claim('plane:acme:k1', 2000)).toBe(false);
-		expect(store.claim('miro:777', 1000)).toBe(true);
-	});
-
-	test('prune удаляет ключи старше порога, свежие остаются', () => {
-		const store = new Store(':memory:');
-		store.claim('old', 1000);
-		store.claim('edge', 5000);
-		store.claim('fresh', 9000);
-		// threshold = 10000 - 5000 = 5000: strictly older than that goes
-		expect(store.prune(5000, 10_000)).toBe(1);
-		expect(store.claim('old', 10_000)).toBe(true);
-		expect(store.claim('edge', 10_000)).toBe(false);
-		expect(store.claim('fresh', 10_000)).toBe(false);
-	});
-
-	test('heartbeat: touchEvent → silence().lastEventAt; markAlerted(null) сбрасывает alertedAt', () => {
-		const store = new Store(':memory:');
-		expect(store.silence('acme')).toEqual({ lastEventAt: null, alertedAt: null });
-		store.touchEvent('acme', 111);
-		expect(store.silence('acme')).toEqual({ lastEventAt: 111, alertedAt: null });
-		store.markAlerted('acme', 222);
-		expect(store.silence('acme')).toEqual({ lastEventAt: 111, alertedAt: 222 });
-		store.touchEvent('acme', 333);
-		expect(store.silence('acme')).toEqual({ lastEventAt: 333, alertedAt: 222 });
-		store.markAlerted('acme', null);
-		expect(store.silence('acme')).toEqual({ lastEventAt: 333, alertedAt: null });
-		expect(store.silence('other')).toEqual({ lastEventAt: null, alertedAt: null });
-	});
-
-	test('markAlerted без touchEvent оставляет lastEventAt пустым', () => {
-		const store = new Store(':memory:');
-		store.markAlerted('acme', 5);
-		expect(store.silence('acme')).toEqual({ lastEventAt: null, alertedAt: 5 });
-	});
-});
-
 describe('Store: источники, карточки, токены', () => {
 	test('источник: сначала задача, потом карточка', () => {
 		const s = new Store(':memory:');
@@ -165,22 +124,20 @@ describe('Store: файл', () => {
 	test('файл базы переживает переоткрытие', () => {
 		const path = tmpPath();
 		const a = new Store(path);
-		a.claim('k', 1000);
+		a.deliveries.claim('k', 1000);
 		a.putMiroToken('3458764500000000001', '1', 't');
-		a.touchEvent('acme', 42);
 		a.close();
-		expect(() => a.silence('acme')).toThrow();
+		expect(() => a.deliveries.claim('other', 1000)).toThrow();
 		const b = new Store(path);
 		expect(b.getMiroToken('3458764500000000001')).toBe('t');
-		expect(b.claim('k', 2000)).toBe(false);
-		expect(b.silence('acme').lastEventAt).toBe(42);
+		expect(b.deliveries.claim('k', 2000)).toBe(false);
 		b.close();
 	});
 
 	test('close сворачивает WAL: файла -wal на диске нет', () => {
 		const path = tmpPath();
 		const store = new Store(path);
-		store.touchEvent('acme', 1);
+		store.deliveries.touch('acme', 1);
 		store.close();
 		expect(existsSync(`${path}-wal`)).toBe(false);
 	});

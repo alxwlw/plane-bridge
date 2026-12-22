@@ -1,4 +1,5 @@
 // Adapted from apps/plane-discord/src/store.ts.
+import { Deliveries } from '@alxwlw/plane-app/webhook';
 import { Database } from 'bun:sqlite';
 
 export type CardRow = {
@@ -36,22 +37,16 @@ const toCard = (r: CardDbRow): CardRow => ({
 	fieldsHash: r.fields_hash,
 });
 
-/** SQLite state: dedup keys, Miro item/card links and tokens, per-tenant heartbeat. */
+/** SQLite state: Miro item/card links and tokens; the delivery journal of plane-app lives on the same connection. */
 export class Store {
 	readonly #db: Database;
+	readonly deliveries: Deliveries;
 
 	/** ':memory:' in tests. Creates the schema if missing. */
 	constructor(path: string) {
 		this.#db = new Database(path, { create: true });
 		this.#db.run('PRAGMA journal_mode = WAL');
-		this.#db.run('CREATE TABLE IF NOT EXISTS seen (key TEXT PRIMARY KEY, at INTEGER NOT NULL)');
-		this.#db.run(
-			`CREATE TABLE IF NOT EXISTS heartbeat (
-				tenant TEXT PRIMARY KEY,
-				last_event_at INTEGER,
-				alerted_at INTEGER
-			)`,
-		);
+		this.deliveries = new Deliveries(this.#db);
 		this.#db.run(
 			`CREATE TABLE IF NOT EXISTS sources (
 				tenant TEXT NOT NULL,
@@ -84,18 +79,6 @@ export class Store {
 				saved_at INTEGER NOT NULL
 			)`,
 		);
-	}
-
-	/** Dedup: true the first time a key is seen. */
-	claim(key: string, now: number = Date.now()): boolean {
-		return (
-			this.#db.query('INSERT OR IGNORE INTO seen (key, at) VALUES (?, ?)').run(key, now).changes ===
-			1
-		);
-	}
-
-	prune(olderThanMs: number, now: number = Date.now()): number {
-		return this.#db.query('DELETE FROM seen WHERE at < ?').run(now - olderThanMs).changes;
 	}
 
 	getSource(tenant: string, boardId: string, itemId: string): SourceRow | null {
@@ -207,33 +190,6 @@ export class Store {
 					user_id = excluded.user_id, token = excluded.token, saved_at = excluded.saved_at`,
 			)
 			.run(teamId, userId, token, now);
-	}
-
-	touchEvent(tenant: string, at: number): void {
-		this.#db
-			.query(
-				`INSERT INTO heartbeat (tenant, last_event_at) VALUES (?, ?)
-				ON CONFLICT (tenant) DO UPDATE SET last_event_at = excluded.last_event_at`,
-			)
-			.run(tenant, at);
-	}
-
-	silence(tenant: string): { lastEventAt: number | null; alertedAt: number | null } {
-		const row = this.#db
-			.query<{ last_event_at: number | null; alerted_at: number | null }, [string]>(
-				'SELECT last_event_at, alerted_at FROM heartbeat WHERE tenant = ?',
-			)
-			.get(tenant);
-		return { lastEventAt: row?.last_event_at ?? null, alertedAt: row?.alerted_at ?? null };
-	}
-
-	markAlerted(tenant: string, at: number | null): void {
-		this.#db
-			.query(
-				`INSERT INTO heartbeat (tenant, alerted_at) VALUES (?, ?)
-				ON CONFLICT (tenant) DO UPDATE SET alerted_at = excluded.alerted_at`,
-			)
-			.run(tenant, at);
 	}
 
 	close(): void {

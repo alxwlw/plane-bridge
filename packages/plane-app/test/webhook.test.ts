@@ -1,0 +1,452 @@
+import { createHash, createHmac } from 'node:crypto';
+
+import type { LogEntry } from '@alxwlw/plane-kit/log';
+import { Database } from 'bun:sqlite';
+import { describe, expect, setSystemTime, test } from 'bun:test';
+
+import {
+	BadDelivery,
+	Deliveries,
+	MAX_PLANE_BODY,
+	obj,
+	type PlaneDelivery,
+	planeWebhook,
+	readDelivery,
+	str,
+} from '../src/webhook.ts';
+
+const HOUR = 3_600_000;
+const WORKSPACE = 'abcdef00-0000-4000-8000-000000000002';
+const OTHER_WORKSPACE = 'abcdef00-0000-4000-8000-000000000003';
+const SECRET = 'test-secret';
+const ITEM = '00000000-0000-4000-8000-000000000009';
+const URL_ = 'http://localhost/plane/webhook';
+
+type Event = { kind: string; tenant: string; eventKey: string };
+
+const parse = (d: PlaneDelivery): Event | null =>
+	d.event === 'noise'
+		? null
+		: {
+				kind: `${d.event}.${d.action}`,
+				tenant: d.tenant,
+				eventKey: str(obj(d.body, 'data', 'body'), 'id', 'data'),
+			};
+
+type Options = Parameters<typeof planeWebhook<Event>>[0];
+
+function setup(over: Partial<Options> = {}, workspaceId: string = WORKSPACE) {
+	const db = new Database(':memory:');
+	const deliveries = new Deliveries(db);
+	const accepted: Event[] = [];
+	const logs: LogEntry[] = [];
+	let clock = 1_000;
+	const handler = planeWebhook<Event>({
+		tenants: [
+			{ id: 'initech', workspaceId, webhookSecret: SECRET },
+			{ id: 'other', workspaceId: OTHER_WORKSPACE, webhookSecret: 'other-secret' },
+		],
+		deliveries,
+		parse,
+		accept: (event) => accepted.push(event),
+		log: (entry) => logs.push(entry),
+		now: () => (clock += 7),
+		...over,
+	});
+	return { db, deliveries, handler, accepted, logs };
+}
+
+/** Whether the silence of a tenant, checked at `now` with a one-hour limit and this start, is reported. */
+async function silentAt(
+	deliveries: Deliveries,
+	tenant: string,
+	now: number,
+	startedAt: number,
+): Promise<boolean> {
+	const lines: LogEntry[] = [];
+	await deliveries.checkSilence({
+		tenant,
+		silenceHours: 1,
+		now,
+		startedAt,
+		log: (entry) => lines.push(entry),
+	});
+	return lines.length === 1;
+}
+
+/** A tenant with no delivery counts from the start, which is the moment of the check: only a delivery is old. */
+const delivered = (deliveries: Deliveries, tenant: string) =>
+	silentAt(deliveries, tenant, 10 * HOUR, 10 * HOUR);
+
+const body = (over: Record<string, unknown> = {}): string =>
+	JSON.stringify({
+		workspace_id: WORKSPACE,
+		event: 'issue',
+		action: 'created',
+		data: { id: ITEM },
+		...over,
+	});
+const sign = (raw: string | Uint8Array, secret = SECRET) =>
+	createHmac('sha256', secret).update(raw).digest('hex');
+const post = (
+	raw: string | Uint8Array | ReadableStream<Uint8Array>,
+	signature: string | null,
+	headers: Record<string, string> = {},
+) =>
+	new Request(URL_, {
+		method: 'POST',
+		body: raw,
+		duplex: 'half',
+		headers: { ...(signature === null ? {} : { 'x-plane-signature': signature }), ...headers },
+	} as RequestInit);
+const signed = (raw: string, secret = SECRET) => post(raw, sign(raw, secret));
+const answered = async (res: Response) => ({ status: res.status, text: await res.text() });
+const OK = { status: 200, text: 'ok' };
+
+const rejected = (reason: string, extra: Record<string, string> = {}) => ({
+	event: 'plane.rejected',
+	level: 'error' as const,
+	reason,
+	...extra,
+});
+
+describe('planeWebhook', () => {
+	test('подписанная доставка → 200 ok, один accept, plane.accepted', async () => {
+		const { deliveries, handler, accepted, logs } = setup();
+		expect(await answered(await handler(signed(body())))).toEqual(OK);
+		expect(accepted).toStrictEqual([{ kind: 'issue.created', tenant: 'initech', eventKey: ITEM }]);
+		// the clock moves 7 ms per reading: start, touch, claim, end
+		expect(logs).toStrictEqual([
+			{
+				event: 'plane.accepted',
+				tenant: 'initech',
+				kind: 'issue.created',
+				eventKey: ITEM,
+				ms: 21,
+			},
+		]);
+		const touched = 1_000 + 7 * 2;
+		expect(await silentAt(deliveries, 'initech', touched + HOUR, 0)).toBe(false);
+		expect(await silentAt(deliveries, 'initech', touched + HOUR + 1, 0)).toBe(true);
+		expect(await silentAt(deliveries, 'other', 500 + HOUR, 500)).toBe(false);
+		expect(await silentAt(deliveries, 'other', 500 + HOUR + 1, 500)).toBe(true);
+	});
+
+	test('повтор → plane.duplicate, accept не вызван', async () => {
+		const { handler, accepted, logs } = setup();
+		await handler(signed(body()));
+		logs.length = 0;
+		expect(await answered(await handler(signed(body())))).toEqual(OK);
+		expect(accepted).toHaveLength(1);
+		expect(logs).toStrictEqual([
+			{ event: 'plane.duplicate', tenant: 'initech', kind: 'issue.created', eventKey: ITEM },
+		]);
+	});
+
+	test('тот же ключ у разных тенантов — две доставки', async () => {
+		const { handler, accepted } = setup();
+		await handler(signed(body()));
+		await handler(signed(body({ workspace_id: OTHER_WORKSPACE }), 'other-secret'));
+		expect(accepted.map((e) => [e.tenant, e.eventKey])).toEqual([
+			['initech', ITEM],
+			['other', ITEM],
+		]);
+	});
+
+	test('ключ лежит в журнале как plane:<тенант>:<eventKey>', async () => {
+		const { deliveries, handler } = setup();
+		await handler(signed(body()));
+		expect(deliveries.claim(`plane:initech:${ITEM}`, 0)).toBe(false);
+		expect(deliveries.claim(`plane:other:${ITEM}`, 0)).toBe(true);
+	});
+
+	test('ключ записан со временем доставки: через 30 суток после claim он ещё цел', async () => {
+		const { deliveries, handler } = setup();
+		await handler(signed(body()));
+		// the third reading of the clock: start, touch, claim
+		const claimedAt = 1_000 + 7 * 3;
+		deliveries.prune(claimedAt + 30 * 24 * HOUR);
+		expect(deliveries.claim(`plane:initech:${ITEM}`, 0)).toBe(false);
+	});
+
+	test('неверная подпись → bad_signature, тенант не живой', async () => {
+		const { deliveries, handler, accepted, logs } = setup();
+		const raw = body();
+		const wrong = [
+			sign(raw, 'rotated-secret'),
+			sign(raw, 'other-secret'),
+			'',
+			'zz',
+			sign(raw).slice(2),
+			// the right signature with something around it, and the right length without hex
+			`${sign(raw)}00`,
+			'z'.repeat(64),
+			` ${sign(raw).slice(1)}`,
+			null,
+		];
+		const requests = [
+			...wrong.map((signature) => post(raw, signature)),
+			post(`${raw} `, sign(raw)),
+		];
+		for (const req of requests) {
+			logs.length = 0;
+			expect(await answered(await handler(req))).toEqual(OK);
+			expect(logs).toStrictEqual([rejected('bad_signature', { tenant: 'initech' })]);
+		}
+		expect(accepted).toEqual([]);
+		expect(await delivered(deliveries, 'initech')).toBe(false);
+	});
+
+	test('подпись заглавными hex принята', async () => {
+		const { handler, accepted } = setup();
+		const raw = body();
+		await handler(post(raw, sign(raw).toUpperCase()));
+		expect(accepted).toHaveLength(1);
+	});
+
+	test('неизвестный workspace, workspace_id не строка и не JSON → unknown_workspace', async () => {
+		const { handler, accepted, logs } = setup();
+		const long = `WS-${'w'.repeat(100)}`;
+		const cases: Array<[string | Uint8Array, string | undefined]> = [
+			[body({ workspace_id: 'WS-Nobody' }), 'WS-Nobody'],
+			[body({ workspace_id: long }), long.slice(0, 64)],
+			[body({ workspace_id: 7 }), undefined],
+			['not json', undefined],
+			['null', undefined],
+			['[]', undefined],
+			['"x"', undefined],
+			['{}', undefined],
+			[body({ workspace_id: null }), undefined],
+			['', undefined],
+			[new Uint8Array([0xff, 0xfe, 0x00]), undefined],
+		];
+		for (const [raw, workspaceId] of cases) {
+			logs.length = 0;
+			expect(await answered(await handler(post(raw, sign(raw))))).toEqual(OK);
+			expect(logs).toHaveLength(1);
+			expect(logs[0]).toEqual(rejected('unknown_workspace', workspaceId ? { workspaceId } : {}));
+			expect(logs[0]!.workspaceId).toBe(workspaceId);
+		}
+		expect(accepted).toEqual([]);
+	});
+
+	test('предел 4 MiB: ровно предел принят, больше — too_large без content-length и с объявленным', async () => {
+		expect(MAX_PLANE_BODY).toBe(4_194_304);
+		const { handler, accepted, logs } = setup();
+		const exact = body({ pad: 'x'.repeat(MAX_PLANE_BODY - body({ pad: '' }).length) });
+		expect(exact.length).toBe(MAX_PLANE_BODY);
+		await handler(signed(exact));
+		expect(accepted).toHaveLength(1);
+
+		const over = `${exact} `;
+		const stream = new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(new TextEncoder().encode(over));
+				controller.close();
+			},
+		});
+		const streamed = post(stream, sign(over));
+		expect(streamed.headers.get('content-length')).toBeNull();
+		const declared = post('tiny', null, { 'content-length': String(MAX_PLANE_BODY + 1) });
+		expect(declared.headers.get('content-length')).toBe(String(MAX_PLANE_BODY + 1));
+		for (const req of [streamed, declared]) {
+			logs.length = 0;
+			expect(await answered(await handler(req))).toEqual(OK);
+			expect(logs).toStrictEqual([rejected('too_large')]);
+		}
+		expect(accepted).toHaveLength(1);
+	});
+
+	test('запрос без тела → unknown_workspace', async () => {
+		const { handler, logs } = setup();
+		expect(await answered(await handler(new Request(URL_, { method: 'POST' })))).toEqual(OK);
+		expect(logs).toHaveLength(1);
+		expect(logs[0]).toEqual(rejected('unknown_workspace'));
+	});
+
+	test('подпись проверяется раньше разбора, и неподписанная копия не занимает ключ', async () => {
+		const { handler, accepted, logs } = setup();
+		for (const raw of [JSON.stringify({ workspace_id: WORKSPACE }), body({ data: { id: 5 } })]) {
+			logs.length = 0;
+			await handler(post(raw, sign(raw, 'wrong')));
+			expect(logs).toStrictEqual([rejected('bad_signature', { tenant: 'initech' })]);
+		}
+		await handler(post(body(), sign(body(), 'wrong')));
+		logs.length = 0;
+		await handler(signed(body()));
+		expect(logs.map((l) => l.event)).toEqual(['plane.accepted']);
+		expect(accepted).toHaveLength(1);
+	});
+
+	test('BadDelivery из разбора → bad_payload с detail, тенант живой', async () => {
+		const { deliveries, handler, accepted, logs } = setup();
+		expect(await answered(await handler(signed(body({ data: { id: 5 } }))))).toEqual(OK);
+		expect(logs).toStrictEqual([
+			rejected('bad_payload', { tenant: 'initech', detail: 'data.id is not a string' }),
+		]);
+		expect(accepted).toEqual([]);
+		expect(await delivered(deliveries, 'initech')).toBe(true);
+	});
+
+	test('подписанное тело без event или action → bad_payload', async () => {
+		for (const over of [{ event: undefined }, { action: undefined }]) {
+			const { deliveries, handler, accepted, logs } = setup();
+			expect(await answered(await handler(signed(body(over))))).toEqual(OK);
+			expect(logs).toStrictEqual([
+				rejected('bad_payload', { tenant: 'initech', detail: 'event or action is not a string' }),
+			]);
+			expect(accepted).toEqual([]);
+			expect(await delivered(deliveries, 'initech')).toBe(true);
+		}
+	});
+
+	test('разбор вернул null → plane.ignored, accept не вызван', async () => {
+		const { deliveries, handler, accepted, logs } = setup();
+		expect(await answered(await handler(signed(body({ event: 'noise' }))))).toEqual(OK);
+		expect(logs).toStrictEqual([{ event: 'plane.ignored', tenant: 'initech' }]);
+		expect(accepted).toEqual([]);
+		expect(await delivered(deliveries, 'initech')).toBe(true);
+	});
+
+	test('сбой журнала, разбора и accept → internal, текста ошибки в логе нет', async () => {
+		const fail = () => {
+			throw new Error('text of the delivery');
+		};
+		const broken = setup();
+		broken.db.run('DROP TABLE seen');
+		for (const { handler, logs } of [broken, setup({ parse: fail }), setup({ accept: fail })]) {
+			expect(await answered(await handler(signed(body())))).toEqual(OK);
+			expect(logs).toStrictEqual([rejected('internal')]);
+		}
+		expect(broken.accepted).toEqual([]);
+	});
+
+	test('лог бросает → ответ 200', async () => {
+		let calls = 0;
+		const { handler, accepted } = setup({
+			log: () => {
+				calls++;
+				throw new Error('EPIPE');
+			},
+		});
+		const requests = [
+			signed(body()),
+			signed(body()),
+			signed(body({ event: 'noise' })),
+			post(body(), null),
+			post('not json', null),
+		];
+		for (const req of requests) expect(await answered(await handler(req))).toEqual(OK);
+		// one line each: a throwing sink is not answered with a second `internal` line
+		expect(calls).toBe(requests.length);
+		expect(accepted).toHaveLength(1);
+	});
+
+	test('workspaceId заглавными в списке тенантов и в доставке → принята', async () => {
+		const spellings = [WORKSPACE, WORKSPACE.toUpperCase()];
+		for (const configured of spellings)
+			for (const sent of spellings) {
+				const { handler, accepted } = setup({}, configured);
+				await handler(signed(body({ workspace_id: sent })));
+				expect(accepted.map((e) => e.tenant)).toEqual(['initech']);
+			}
+	});
+
+	test('parse получает id из заголовка доставки, а без него — из сырого тела', async () => {
+		const { handler, accepted, logs } = setup({
+			parse: (d) => ({ kind: 'seen', tenant: d.tenant, eventKey: d.id }),
+		});
+		const raw = body();
+		for (const id of ['d-1', 'd-2', 'd-1'])
+			await handler(post(raw, sign(raw), { 'x-plane-delivery': id }));
+		await handler(signed(raw));
+		const digest = createHash('sha256').update(raw).digest('hex').slice(0, 32);
+		expect(accepted.map((e) => e.eventKey)).toEqual(['d-1', 'd-2', digest]);
+		expect(logs.map((l) => [l.event, l.eventKey])).toEqual([
+			['plane.accepted', 'd-1'],
+			['plane.accepted', 'd-2'],
+			['plane.duplicate', 'd-1'],
+			['plane.accepted', digest],
+		]);
+	});
+
+	test('accept бросил → internal, повтор той же доставки — дубликат', async () => {
+		let calls = 0;
+		const { handler, logs } = setup({
+			accept: () => {
+				if (++calls === 1) throw new Error('queue is full');
+			},
+		});
+		await handler(signed(body()));
+		await handler(signed(body()));
+		expect(logs).toStrictEqual([
+			rejected('internal'),
+			{ event: 'plane.duplicate', tenant: 'initech', kind: 'issue.created', eventKey: ITEM },
+		]);
+		expect(calls).toBe(1);
+	});
+
+	test('now по умолчанию — Date.now', async () => {
+		setSystemTime(new Date(5_000_000));
+		try {
+			const { deliveries, handler, logs } = setup({ now: undefined });
+			await handler(signed(body()));
+			expect(logs.map((l) => l.ms)).toEqual([0]);
+			expect(await silentAt(deliveries, 'initech', 5_000_000 + HOUR, 0)).toBe(false);
+			expect(await silentAt(deliveries, 'initech', 5_000_000 + HOUR + 1, 0)).toBe(true);
+		} finally {
+			setSystemTime();
+		}
+	});
+});
+
+describe('readDelivery', () => {
+	test('поля доставки', () => {
+		const raw = body({ action: 'updated' });
+		const delivery = readDelivery('initech', new Headers({ 'x-plane-delivery': 'd-1' }), raw);
+		expect(delivery).toStrictEqual({
+			tenant: 'initech',
+			event: 'issue',
+			action: 'updated',
+			body: JSON.parse(raw),
+			id: 'd-1',
+		});
+	});
+
+	test('без x-plane-delivery или с пустым — id из тела', () => {
+		const digest = (raw: string) => createHash('sha256').update(raw).digest('hex').slice(0, 32);
+		const raw = body();
+		const changed = body({ action: 'deleted' });
+		for (const headers of [new Headers(), new Headers({ 'x-plane-delivery': '' })]) {
+			expect(readDelivery('initech', headers, raw).id).toBe(digest(raw));
+			expect(readDelivery('initech', headers, changed).id).toBe(digest(changed));
+		}
+		expect(digest(changed)).not.toBe(digest(raw));
+	});
+
+	test('не объект → BadDelivery body is not an object', () => {
+		for (const raw of ['[]', '1', 'null', 'not json']) {
+			const read = () => readDelivery('initech', new Headers(), raw);
+			expect(read).toThrow(BadDelivery);
+			expect(read).toThrow('body is not an object');
+		}
+	});
+});
+
+describe('str и obj', () => {
+	test('пустая строка, число и отсутствие поля отвергаются, сообщение называет поле, а не значение', () => {
+		const data = { name: 'kept', empty: '', count: 41, list: [], none: null, inner: { a: 1 } };
+		expect(str(data, 'name', 'data')).toBe('kept');
+		expect(obj(data, 'inner', 'data')).toBe(data.inner);
+		for (const key of ['empty', 'count', 'missing']) {
+			const read = () => str(data, key, 'data');
+			expect(read).toThrow(BadDelivery);
+			expect(read).toThrow(new RegExp(`^data\\.${key} is not a string$`));
+		}
+		for (const key of ['name', 'count', 'list', 'none', 'missing']) {
+			const read = () => obj(data, key, 'data');
+			expect(read).toThrow(BadDelivery);
+			expect(read).toThrow(new RegExp(`^data\\.${key} is not an object$`));
+		}
+	});
+});

@@ -1,4 +1,4 @@
-// Adapted from apps/plane-miro/src/watchdog.ts (silence rules); the stale-sync check is new.
+// Adapted from apps/plane-miro/src/watchdog.ts; the silence rule is plane-app's, the stale-sync check is new.
 import type { Log } from '@alxwlw/plane-kit/log';
 
 import type { Store } from './store.ts';
@@ -10,15 +10,12 @@ export const SILENCE_HOURS = 72;
 export const STALE_SYNC_HOURS = 26;
 const STALE_ALERT_EVERY_MS = 24 * HOUR_MS;
 
-/** State between ticks, owned by the caller; it lives in memory, so a restart may repeat an alert. */
+/** State between ticks, owned by the caller; it lives in memory, so a restart may repeat its alert. */
 export type WatchdogState = {
-	/** Tenant -> when `plane.silent` was logged; absent: no alert is open. */
-	silentAt: Map<string, number>;
 	/** Tenant -> when `watchdog.stale_sync` was last logged. */
 	staleAt: Map<string, number>;
 };
 export const newWatchdogState = (): WatchdogState => ({
-	silentAt: new Map(),
 	staleAt: new Map(),
 });
 
@@ -29,42 +26,28 @@ const errorName = (error: unknown): string => (error instanceof Error ? error.na
  * Per tenant: webhook silence and the age of the last successful reconcile (log lines only).
  * One tenant's failure never stops the others.
  */
-export function checkHealth(deps: {
+export async function checkHealth(deps: {
 	tenants: Iterable<string>;
 	store: Store;
 	log: Log;
 	now: number;
 	startedAt: number;
 	state: WatchdogState;
-}): void {
+}): Promise<void> {
 	for (const id of deps.tenants) {
 		try {
-			checkSilence(deps, id);
+			await deps.store.deliveries.checkSilence({
+				tenant: id,
+				silenceHours: SILENCE_HOURS,
+				now: deps.now,
+				startedAt: deps.startedAt,
+				log: deps.log,
+			});
 			checkStaleSync(deps, id);
 		} catch (error) {
 			deps.log({ event: 'watchdog.failed', level: 'error', tenant: id, error: errorName(error) });
 		}
 	}
-}
-
-function checkSilence(
-	deps: { store: Store; log: Log; now: number; startedAt: number; state: WatchdogState },
-	tenant: string,
-): void {
-	const { store, log, now, state } = deps;
-	const lastEventAt = store.lastEventAt(tenant);
-	const alertedAt = state.silentAt.get(tenant);
-	if (alertedAt !== undefined) {
-		if (lastEventAt === null || lastEventAt <= alertedAt) return;
-		log({ event: 'plane.alive', tenant });
-		state.silentAt.delete(tenant);
-		return;
-	}
-	// A tenant that never got an event is counted from the start, so a restart does not alert at once.
-	const quiet = now - (lastEventAt ?? deps.startedAt);
-	if (quiet <= SILENCE_HOURS * HOUR_MS) return;
-	log({ event: 'plane.silent', level: 'error', tenant, hours: Math.floor(quiet / HOUR_MS) });
-	state.silentAt.set(tenant, now);
 }
 
 function checkStaleSync(

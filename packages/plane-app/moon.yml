@@ -3,9 +3,21 @@ $schema: 'https://moonrepo.dev/schemas/project.json'
 language: 'typescript'
 layer: 'library'
 
+# The workspace package the module imports: a change in it re-runs the test and typecheck.
+dependsOn:
+  - 'plane-kit'
+
 # The canon looks at src/ and tests/; here the test directory is test/.
 fileGroups:
   tests:
     - 'test/**/*'
   sources:
     - 'src/**/*'
+
+tasks:
+  test:
+    inputs:
+      - '/packages/plane-kit/src/**/*'
+  typecheck:
+    inputs:
+      - '/packages/plane-kit/src/**/*'

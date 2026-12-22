@@ -5,12 +5,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { botTokenAuth, type Fetch } from '@alxwlw/plane-app';
+import { planeWebhook } from '@alxwlw/plane-app/webhook';
 import { jsonLog, type Log } from '@alxwlw/plane-kit/log';
 import { SerialQueue } from '@alxwlw/plane-kit/queue';
 
 import { type Config, loadConfig, PLANE_SCOPES, type TenantConfig } from './config.ts';
 import { PlaneClient, type PlaneReader } from './plane/client.ts';
-import type { PlaneEvent } from './plane/webhook.ts';
+import { parsePlaneDelivery, type PlaneEvent } from './plane/webhook.ts';
 import { createHandler } from './server.ts';
 import { Store } from './store.ts';
 import { acceptRun, createRefresher, nextReconcileAt, reconcile, type SyncDeps } from './sync.ts';
@@ -20,7 +21,6 @@ import { buildWeb } from './web.ts';
 const MINUTE_MS = 60_000;
 const HEALTH_CHECK_MS = 15 * MINUTE_MS;
 const PRUNE_MS = 60 * MINUTE_MS;
-const KEEP_SEEN_MS = 30 * 24 * 60 * MINUTE_MS;
 /** An early reconcile waits until this long after the previous one finished. */
 const MIN_RECONCILE_GAP_MS = 10 * MINUTE_MS;
 /** Above MAX_PLANE_BODY, so an oversized delivery gets our 200 + log line instead of Bun's own 413. */
@@ -234,7 +234,14 @@ export async function startService(
 		log,
 		now,
 		assets,
-		enqueue: (event) => refreshers.get(event.tenant)?.(event),
+		webhook: planeWebhook({
+			tenants: config.tenants.values(),
+			deliveries: store.deliveries,
+			parse: parsePlaneDelivery,
+			accept: (event) => refreshers.get(event.tenant)?.(event),
+			log,
+			now,
+		}),
 		acceptRun: (tenant, run) => {
 			const deps = syncDeps.get(tenant);
 			const refresh = refreshers.get(tenant);
@@ -258,22 +265,20 @@ export async function startService(
 	const watchdog = newWatchdogState();
 	const cancel = [
 		every(() => {
-			try {
-				checkHealth({
-					tenants: config.tenants.keys(),
-					store,
-					log,
-					now: now(),
-					startedAt,
-					state: watchdog,
-				});
-			} catch (error) {
-				log({ event: 'watchdog.failed', level: 'error', error: errorName(error) });
-			}
+			checkHealth({
+				tenants: config.tenants.keys(),
+				store,
+				log,
+				now: now(),
+				startedAt,
+				state: watchdog,
+			}).catch((error: unknown) =>
+				log({ event: 'watchdog.failed', level: 'error', error: errorName(error) }),
+			);
 		}, HEALTH_CHECK_MS),
 		every(() => {
 			try {
-				store.prune(KEEP_SEEN_MS, now());
+				store.deliveries.prune(now());
 			} catch (error) {
 				log({ event: 'prune.failed', level: 'error', error: errorName(error) });
 			}

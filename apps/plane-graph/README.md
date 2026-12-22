@@ -4,7 +4,7 @@
 
 A [Bun](https://bun.sh) service that keeps a read-only copy of the work items and relations of one or more
 [Plane](https://plane.so) workspaces, draws the order in which the work can be done, and gives an agent the same
-data to put missing relations back into Plane. It has no third-party runtime dependencies (it uses the workspace packages `@alxwlw/plane-app`, with bot-token auth and the install redirect, and `@alxwlw/plane-kit`, which the image carries as source), keeps its state in one SQLite file and serves its own
+data to put missing relations back into Plane. It has no third-party runtime dependencies (it uses the workspace packages `@alxwlw/plane-app`, with bot-token auth, the install redirect, the Plane webhook intake and its delivery journal, and `@alxwlw/plane-kit`, which the image carries as source), keeps its state in one SQLite file and serves its own
 front end: `web/graph.ts` is bundled by `Bun.build` at start. The graph library (d3) is loaded by the browser
 from a CDN with a pinned version and an integrity hash.
 
@@ -191,7 +191,8 @@ Every 15 minutes, for each tenant (a failure of one never stops the others), log
 - **Stale copy.** The last successful reconcile older than 26 hours logs `watchdog.stale_sync` at `error`, at most
   once a day per tenant. A copy never synced is counted from the start.
 
-The watchdog keeps its alerts in memory, so a restart may repeat one. Once an hour the deduplication keys older
+An open silence alert is kept in the SQLite file, so a restart does not repeat `plane.silent`. Only
+`watchdog.stale_sync` is remembered in memory: a restart may repeat it. Once an hour the deduplication keys older
 than 30 days are deleted.
 
 ## Reconcile

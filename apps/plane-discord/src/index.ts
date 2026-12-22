@@ -1,6 +1,7 @@
 import type { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 
+import { planeWebhook } from '@alxwlw/plane-app/webhook';
 import { jsonLog, type Log } from '@alxwlw/plane-kit/log';
 import { SerialQueue } from '@alxwlw/plane-kit/queue';
 
@@ -10,7 +11,7 @@ import { createInteractionHandler } from './discord/interactions.ts';
 import { DiscordRest } from './discord/rest.ts';
 import { createNotifier } from './notify.ts';
 import type { Fetch } from './plane/auth.ts';
-import type { PlaneEvent } from './plane/webhook.ts';
+import { parsePlaneDelivery, type PlaneEvent } from './plane/webhook.ts';
 import { createRuntime, type Runtime } from './runtime.ts';
 import { createHandler } from './server.ts';
 import { Store } from './store.ts';
@@ -21,7 +22,6 @@ const MINUTE_MS = 60_000;
 const SILENCE_CHECK_MS = 15 * MINUTE_MS;
 const WARM_MS = 10 * MINUTE_MS;
 const PRUNE_MS = 24 * 60 * MINUTE_MS;
-const KEEP_SEEN_MS = 7 * 24 * 60 * MINUTE_MS;
 /** Above MAX_PLANE_BODY, so an oversized delivery gets our 200 + log line instead of Bun's own 413. */
 const MAX_REQUEST_BODY = 8 * 1024 * 1024;
 /**
@@ -156,13 +156,17 @@ export function startService(
 		now,
 	});
 	const handler = createHandler({
-		tenantsByWorkspace: new Map(config.tenants.map((t) => [t.workspaceId, t])),
-		store,
-		enqueue,
+		webhook: planeWebhook({
+			tenants: config.tenants,
+			deliveries: store.deliveries,
+			parse: parsePlaneDelivery,
+			accept: enqueue,
+			log,
+			now,
+		}),
 		interactions,
 		config,
 		log,
-		now,
 	});
 
 	// Thread sync is a side feature: a dead Gateway (gateway.fatal) never takes the HTTP service down.
@@ -221,7 +225,7 @@ export function startService(
 		}, SILENCE_CHECK_MS),
 		every(() => {
 			try {
-				store.prune(KEEP_SEEN_MS, now());
+				store.deliveries.prune(now());
 			} catch (error) {
 				log({ event: 'prune.failed', level: 'error', error: errorName(error) });
 			}

@@ -1,5 +1,7 @@
 // Adapted from apps/plane-discord/src/plane/webhook.ts.
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
+
+import { BadDelivery, obj, type PlaneDelivery, str } from '@alxwlw/plane-app/webhook';
 
 export type WorkItemSnapshot = {
 	id: string;
@@ -32,50 +34,8 @@ export type PlaneEvent =
 			url: string;
 	  };
 
-/** A verified delivery that does not have the documented shape. Messages name fields, never values. */
-export class BadDelivery extends Error {}
-
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-function parseJson(raw: string): unknown {
-	try {
-		return JSON.parse(raw);
-	} catch {
-		return undefined;
-	}
-}
-
-/** workspace_id of a delivery, read before verification only to pick the tenant; null for non-JSON. */
-export function deliveryWorkspace(raw: string): string | null {
-	const body = parseJson(raw);
-	return isObj(body) && typeof body.workspace_id === 'string' ? body.workspace_id : null;
-}
-
-const SIGNATURE = /^[0-9a-f]{64}$/i;
-
-/** HMAC-SHA256 hex of the raw body, timing-safe; malformed or missing signature → false. */
-export function verifyPlaneSignature(
-	secret: string,
-	signatureHex: string | null,
-	raw: Uint8Array,
-): boolean {
-	if (signatureHex === null || !SIGNATURE.test(signatureHex)) return false;
-	const expected = createHmac('sha256', secret).update(raw).digest();
-	return timingSafeEqual(expected, Buffer.from(signatureHex, 'hex'));
-}
-
-function str(obj: Obj, key: string, where: string): string {
-	const v = obj[key];
-	if (typeof v !== 'string' || v === '') throw new BadDelivery(`${where}.${key} is not a string`);
-	return v;
-}
-
-function obj(parent: Obj, key: string, where: string): Obj {
-	const v = parent[key];
-	if (!isObj(v)) throw new BadDelivery(`${where}.${key} is not an object`);
-	return v;
-}
 
 function htmlOrNull(v: unknown, where: string): string | null {
 	if (v === null || v === undefined) return null;
@@ -129,16 +89,8 @@ const CARD_FIELDS: ReadonlySet<string> = new Set([
  * The event key comes from the content, not from x-plane-delivery or a body hash: Plane sends many
  * changes as two deliveries with different ids and bodies (design §10).
  */
-export function parsePlaneDelivery(
-	tenant: string,
-	_headers: Headers,
-	raw: string,
-): PlaneEvent | null {
-	const body = parseJson(raw);
-	if (!isObj(body)) throw new BadDelivery('body is not an object');
-	const { event, action } = body;
-	if (typeof event !== 'string' || typeof action !== 'string')
-		throw new BadDelivery('event or action is not a string');
+export function parsePlaneDelivery(delivery: PlaneDelivery): PlaneEvent | null {
+	const { tenant, event, action, body } = delivery;
 	// Everything the service ignores is decided before the shape of data is demanded.
 	if (event !== 'issue' && event !== 'issue_comment') return null;
 	if (event === 'issue' && action === 'deleted') {

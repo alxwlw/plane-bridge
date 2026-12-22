@@ -83,11 +83,13 @@ Each app's Install checklist has the exact order, values and final check:
 
 ## Packages
 
-- [`packages/plane-app`](packages/plane-app) — shared Plane App code: bot-token auth (`botTokenAuth`) and the
-  install redirect and callback (`planeSetupRedirect`, `planeOauthCallback`).
-- [`packages/plane-kit`](packages/plane-kit) — modules the Plane apps share: `html`, `queue`, `rate`, `ttl`, `log`
-  and `capture` (the request-capture script behind each app's `scripts/capture.ts`), `locale` (the tenant
-  languages) and `links` (work item URLs), plus `testing` (test-only helpers for the apps' guard tests).
+- [`packages/plane-app`](packages/plane-app) — shared Plane App code: bot-token auth (`botTokenAuth`), the
+  install redirect and callback (`planeSetupRedirect`, `planeOauthCallback`), the Plane webhook intake
+  (`planeWebhook`), the delivery journal with its silence rule (`Deliveries`) and an HTTP layer (`planeHttp`).
+- [`packages/plane-kit`](packages/plane-kit) — modules the Plane apps share: `body` (a request body read up to a
+  limit), `html`, `queue`, `rate`, `ttl`, `log` and `capture` (the request-capture script behind each app's
+  `scripts/capture.ts`), `locale` (the tenant languages), `links` (work item URLs) and `comment-id`, plus `testing`
+  (test-only helpers for the apps' guard tests).
 - [`packages/release`](packages/release) — the release tool: which app versions to release, their tags and notes;
   see [RELEASING.md](RELEASING.md). Each app keeps a `CHANGELOG.md` next to its `package.json`; a
   change its users will notice ships with a [changeset](RELEASING.md#changesets).

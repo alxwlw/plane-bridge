@@ -1,0 +1,184 @@
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+
+import { readBounded } from '@alxwlw/plane-kit/body';
+import type { Log } from '@alxwlw/plane-kit/log';
+
+import type { Deliveries } from './deliveries.ts';
+
+export { Deliveries, type SilenceNews } from './deliveries.ts';
+
+export const MAX_PLANE_BODY = 4 * 1024 * 1024;
+
+export type WebhookTenant = { id: string; workspaceId: string; webhookSecret: string };
+
+/** A delivery with a verified signature. */
+export type PlaneDelivery = {
+	tenant: string;
+	event: string;
+	action: string;
+	body: Record<string, unknown>;
+	/** x-plane-delivery; without the header, a digest of the raw body. */
+	id: string;
+};
+
+/** A verified delivery that does not have the documented shape. Messages name fields, never values. */
+export class BadDelivery extends Error {}
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+function parseJson(raw: string): unknown {
+	try {
+		return JSON.parse(raw);
+	} catch {
+		return undefined;
+	}
+}
+
+const digest = (text: string): string =>
+	createHash('sha256').update(text).digest('hex').slice(0, 32);
+
+function toDelivery(tenant: string, headers: Headers, raw: string, body: unknown): PlaneDelivery {
+	if (!isObj(body)) throw new BadDelivery('body is not an object');
+	const { event, action } = body;
+	if (typeof event !== 'string' || typeof action !== 'string')
+		throw new BadDelivery('event or action is not a string');
+	// An empty header counts as missing: one id for all such deliveries would make them duplicates.
+	return { tenant, event, action, body, id: headers.get('x-plane-delivery') || digest(raw) };
+}
+
+/**
+ * Raw request → delivery, for the parser tests. planeWebhook builds its delivery by the same step, from the
+ * body it has already parsed to pick the tenant.
+ */
+export function readDelivery(tenant: string, headers: Headers, raw: string): PlaneDelivery {
+	return toDelivery(tenant, headers, raw, parseJson(raw));
+}
+
+/** A non-empty string field of a delivery; throws BadDelivery naming `where.key`. */
+export function str(obj: Record<string, unknown>, key: string, where: string): string {
+	const v = obj[key];
+	if (typeof v !== 'string' || v === '') throw new BadDelivery(`${where}.${key} is not a string`);
+	return v;
+}
+
+/** An object field of a delivery; throws BadDelivery naming `where.key`. */
+export function obj(
+	parent: Record<string, unknown>,
+	key: string,
+	where: string,
+): Record<string, unknown> {
+	const v = parent[key];
+	if (!isObj(v)) throw new BadDelivery(`${where}.${key} is not an object`);
+	return v;
+}
+
+const SIGNATURE = /^[0-9a-f]{64}$/i;
+
+/** HMAC-SHA256 hex of the raw body, timing-safe; malformed or missing signature → false. */
+function verifyPlaneSignature(
+	secret: string,
+	signatureHex: string | null,
+	raw: Uint8Array,
+): boolean {
+	if (signatureHex === null || !SIGNATURE.test(signatureHex)) return false;
+	const expected = createHmac('sha256', secret).update(raw).digest();
+	return timingSafeEqual(expected, Buffer.from(signatureHex, 'hex'));
+}
+
+const ok = () => new Response('ok', { status: 200 });
+
+/**
+ * Handler of POST /plane/webhook. Every delivery is answered 200, accepted or not: a non-2xx makes Plane
+ * count a failure and disable the webhook after five. What cannot be accepted is logged with level error.
+ */
+export function planeWebhook<E extends { kind: string; eventKey: string }>(opts: {
+	/**
+	 * `workspaceId` is unique ignoring case, and the app's config checks it: of two equal ones the last wins.
+	 */
+	tenants: Iterable<WebhookTenant>;
+	deliveries: Deliveries;
+	/**
+	 * null: the app ignores this delivery. Throws BadDelivery on a bad shape. `kind`, `eventKey` and the message
+	 * of BadDelivery go to the log, so they carry no text of the delivery.
+	 */
+	parse: (delivery: PlaneDelivery) => E | null;
+	/**
+	 * Called after the key is claimed, so it must not throw and must not be async: an event lost here does not
+	 * come back, a repeated delivery is a duplicate.
+	 */
+	accept: (event: E) => void;
+	log: Log;
+	now?: () => number;
+}): (req: Request) => Promise<Response> {
+	const { deliveries } = opts;
+	const now = opts.now ?? Date.now;
+	const byWorkspace = new Map<string, WebhookTenant>();
+	for (const tenant of opts.tenants) byWorkspace.set(tenant.workspaceId.toLowerCase(), tenant);
+	// Logging is best-effort: a throwing sink (EPIPE on stdout) must not turn a delivery into a 5xx.
+	const log: Log = (entry) => {
+		try {
+			opts.log(entry);
+		} catch {
+			// nothing else to do with a broken log
+		}
+	};
+	const rejected = (reason: string, extra: Record<string, string | undefined> = {}) => {
+		log({ event: 'plane.rejected', level: 'error', reason, ...extra });
+		return ok();
+	};
+
+	async function webhook(req: Request): Promise<Response> {
+		const started = now();
+		const bytes = await readBounded(req, MAX_PLANE_BODY);
+		if (bytes === null) return rejected('too_large');
+		const raw = new TextDecoder().decode(bytes);
+		// workspace_id is read before verification only to pick the tenant.
+		const body = parseJson(raw);
+		const workspaceId =
+			isObj(body) && typeof body.workspace_id === 'string' ? body.workspace_id : null;
+		const tenant = workspaceId === null ? undefined : byWorkspace.get(workspaceId.toLowerCase());
+		if (!tenant) return rejected('unknown_workspace', { workspaceId: workspaceId?.slice(0, 64) });
+		if (!verifyPlaneSignature(tenant.webhookSecret, req.headers.get('x-plane-signature'), bytes))
+			return rejected('bad_signature', { tenant: tenant.id });
+		deliveries.touch(tenant.id, now());
+		let event: E | null;
+		try {
+			event = opts.parse(toDelivery(tenant.id, req.headers, raw, body));
+		} catch (error) {
+			if (!(error instanceof BadDelivery)) throw error;
+			return rejected('bad_payload', { tenant: tenant.id, detail: error.message });
+		}
+		if (event === null) {
+			log({ event: 'plane.ignored', tenant: tenant.id });
+			return ok();
+		}
+		if (!deliveries.claim(`plane:${tenant.id}:${event.eventKey}`, now())) {
+			log({
+				event: 'plane.duplicate',
+				tenant: tenant.id,
+				kind: event.kind,
+				eventKey: event.eventKey,
+			});
+			return ok();
+		}
+		opts.accept(event);
+		log({
+			event: 'plane.accepted',
+			tenant: tenant.id,
+			kind: event.kind,
+			eventKey: event.eventKey,
+			ms: now() - started,
+		});
+		return ok();
+	}
+
+	return async (req) => {
+		try {
+			return await webhook(req);
+		} catch {
+			// Never leak the error text: it may quote the delivery.
+			return rejected('internal');
+		}
+	};
+}

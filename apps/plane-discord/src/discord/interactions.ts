@@ -2,6 +2,7 @@
 // and `/plane-link KEY` (phase 3).
 // Order of every request: signature over the raw bytes, then parse, then claim, then dispatch. A modal must open
 // within 3 s (primary response, cache only); a form submit gets a deferred ephemeral reply and the work runs after it.
+import { readBounded } from '@alxwlw/plane-kit/body';
 import { commentIds } from '@alxwlw/plane-kit/comment-id';
 import { esc, truncate } from '@alxwlw/plane-kit/html';
 import { workItemUrl } from '@alxwlw/plane-kit/links';
@@ -11,7 +12,6 @@ import type { Log } from '@alxwlw/plane-kit/log';
 import { messages } from '../i18n.ts';
 import type { TenantRuntime } from '../notify.ts';
 import { PlaneApiError, type ProjectSummary, type WorkItem } from '../plane/client.ts';
-import { readBounded } from '../server.ts';
 import type { Store } from '../store.ts';
 import { discordToPlaneHtml, planeMentionHtml, titleFrom } from '../text.ts';
 import { messageCommandKind, PLANE_COMMAND, PLANE_LINK_COMMAND } from './commands.ts';
@@ -63,6 +63,7 @@ const COMPONENT = { STRING_SELECT: 3, TEXT_INPUT: 4, LABEL: 18 } as const;
 const CHAT_INPUT_COMMAND = 1;
 const MESSAGE_COMMAND = 3;
 
+const MAX_INTERACTION_BODY = 4 * 1024 * 1024;
 const TITLE_MAX = 255;
 const DESCRIPTION_MAX = 4000;
 const SELECT_MAX = 25;
@@ -520,7 +521,7 @@ export function createInteractionHandler(
 	}
 
 	return async (req) => {
-		const bytes = await readBounded(req);
+		const bytes = await readBounded(req, MAX_INTERACTION_BODY);
 		if (bytes === null) return new Response('payload too large', { status: 413 });
 		// The signature is checked over the raw bytes before anything is parsed.
 		const signed = await verifyDiscordRequest(
@@ -550,7 +551,7 @@ export function createInteractionHandler(
 		const id = snowflake(ix.id);
 		if (id === null) return ephemeral(messages(rt?.tenant.locale ?? DEFAULT_LOCALE).brokenRequest);
 		try {
-			if (!deps.store.claim(`ix:${id}`, now())) {
+			if (!deps.store.deliveries.claim(`ix:${id}`, now())) {
 				log({ event: 'ix.duplicate', interaction: id });
 				return ephemeral(messages(rt?.tenant.locale ?? DEFAULT_LOCALE).alreadyHandled);
 			}
