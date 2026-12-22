@@ -227,6 +227,17 @@ describe('failure', () => {
 		});
 	});
 
+	test('a throw inside a builtin keeps the place of its caller', () => {
+		let caught: unknown;
+		try {
+			([] as number[]).reduce((sum, n) => sum + n);
+		} catch (error) {
+			caught = error;
+		}
+		expect((caught as Error).stack).toContain('(native:');
+		expect(failure(caught).at).toMatch(HERE);
+	});
+
 	test('a frame outside the working directory is a relative path', () => {
 		const file = join(dirname(process.cwd()), 'other/src/x.ts');
 		const error = handmade(`Error\n    at f (${file}:7:3)`, file, 7, 3);

@@ -72,7 +72,7 @@ function place(error: Error): string | undefined {
 /**
  * The fields a log line gets about an error: never its message, which may quote a request. There is no `at` without a
  * stack, nor for a stack in the engine's native format (`atob@[native code]`, then `@<file>:<line>:<column>`: `atob`,
- * `crypto.subtle`, `throwIfAborted`, an aborted `fetch`), which does not start with the name and message.
+ * `crypto.subtle`, an aborted `fetch` or signal), which does not start with the name and message.
  */
 export function failure(error: unknown): { error: string; code?: string; at?: string } {
 	try {
