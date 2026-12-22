@@ -1,10 +1,10 @@
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { DEFAULT_LOCALE } from '@alxwlw/plane-kit/locale';
 import { describe, expect, test } from 'bun:test';
 
 import { createInteractionHandler } from '../src/discord/interactions.ts';
 import { DiscordApiError } from '../src/discord/rest.ts';
 import { messages } from '../src/i18n.ts';
-import { PlaneApiError } from '../src/plane/client.ts';
 import { commandPayload, makeSigner, submitPayload } from './discord-harness.ts';
 import {
 	GUILD,

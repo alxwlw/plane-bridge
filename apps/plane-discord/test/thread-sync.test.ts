@@ -1,3 +1,4 @@
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import type { Locale } from '@alxwlw/plane-kit/locale';
 import type { LogEntry } from '@alxwlw/plane-kit/log';
 import { CYRILLIC } from '@alxwlw/plane-kit/testing';
@@ -6,7 +7,6 @@ import { describe, expect, test } from 'bun:test';
 import type { Tenant } from '../src/config.ts';
 import type { GatewayMessage } from '../src/discord/gateway.ts';
 import type { TenantRuntime } from '../src/notify.ts';
-import { PlaneApiError } from '../src/plane/client.ts';
 import { Store } from '../src/store.ts';
 import { userMap } from '../src/text.ts';
 import { createThreadSync } from '../src/thread-sync.ts';

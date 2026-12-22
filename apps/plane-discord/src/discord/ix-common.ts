@@ -1,11 +1,11 @@
 // Pieces shared by the interaction handler and the slash commands: payload parsing, reply shapes, error texts.
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { esc, link, truncate } from '@alxwlw/plane-kit/html';
 import { workItemUrl } from '@alxwlw/plane-kit/links';
 import type { Log } from '@alxwlw/plane-kit/log';
 
 import { type Messages, messages } from '../i18n.ts';
 import type { TenantRuntime } from '../notify.ts';
-import { PlaneApiError } from '../plane/client.ts';
 import { workItemKey } from '../text.ts';
 import { CHANNEL, DiscordApiError } from './rest.ts';
 

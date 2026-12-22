@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { CYRILLIC } from '@alxwlw/plane-kit/testing';
 
 import { commandDefinitions } from '../src/discord/commands.ts';
 import { messages } from '../src/i18n.ts';
 import { DiscordApiError } from '../src/discord/rest.ts';
-import { PlaneApiError } from '../src/plane/client.ts';
 import { chatInputPayload, commandPayload } from './discord-harness.ts';
 import {
 	GUILD,

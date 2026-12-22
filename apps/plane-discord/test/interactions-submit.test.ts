@@ -2,8 +2,8 @@ import { describe, expect, test } from 'bun:test';
 
 import { createInteractionHandler } from '../src/discord/interactions.ts';
 import { DiscordApiError } from '../src/discord/rest.ts';
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { CYRILLIC } from '@alxwlw/plane-kit/testing';
-import { PlaneApiError } from '../src/plane/client.ts';
 import { Store } from '../src/store.ts';
 import { submitPayload } from './discord-harness.ts';
 import {

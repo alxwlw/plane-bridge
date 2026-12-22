@@ -106,6 +106,7 @@ describe('request', () => {
 		expect(res).toEqual({ status: 200, body: { n: 1 } });
 		expect(s.invalidated()).toBe(1);
 		expect(s.calls).toHaveLength(2);
+		expect(s.calls[1]?.url).toBe(`${BASE}/projects/`);
 
 		const t = setup([{ status: 401 }, { status: 401 }]);
 		const err = await t
@@ -251,7 +252,7 @@ describe('listAll', () => {
 	});
 
 	test('takes a bare array as the whole list', async () => {
-		const s = setup([{ status: 200, body: [{ id: 'a' }, 5, 'junk', null, { id: 'b' }] }]);
+		const s = setup([{ status: 200, body: [{ id: 'a' }, 5, 'junk', null, ['arr'], { id: 'b' }] }]);
 		expect(await s.make().listAll(path`/projects/`)).toEqual([{ id: 'a' }, { id: 'b' }]);
 	});
 
@@ -270,6 +271,33 @@ describe('listAll', () => {
 			{ status: 200, body: [{ id: 'b' }] },
 		]);
 		expect(await s.make().listAll(path`/projects/`)).toEqual([{ id: 'a' }, { id: 'b' }]);
+	});
+
+	test('next_page_results false ends the list even with a cursor', async () => {
+		const s = setup([
+			{
+				status: 200,
+				body: { results: [{ id: 'a' }], next_page_results: false, next_cursor: 'c2' },
+			},
+		]);
+		expect(await s.make().listAll(path`/projects/`)).toEqual([{ id: 'a' }]);
+		expect(s.calls).toHaveLength(1);
+	});
+
+	test('without maxPages the list stops after 50 pages', async () => {
+		let n = 0;
+		const s = setup(
+			Array.from({ length: 51 }, () => () => {
+				n++;
+				return Promise.resolve(
+					new Response(
+						JSON.stringify({ results: [], next_page_results: true, next_cursor: `c${n}` }),
+					),
+				);
+			}),
+		);
+		await expect(s.make().listAll(path`/projects/`)).rejects.toThrow('more than 50 pages');
+		expect(s.calls).toHaveLength(50);
 	});
 
 	test('more than maxPages throws', async () => {
@@ -526,6 +554,22 @@ describe('upsert and origin', () => {
 		});
 		expect(s.calls[0]?.url).toBe('https://plane.example.com/auth/o/app-installation/?id=inst-1');
 	});
+});
+
+test('the workspace slug is encoded', async () => {
+	const urls: string[] = [];
+	const http = planeHttp({
+		planeUrl: 'https://plane.example.com',
+		workspace: 'ex/ws',
+		auth: { headers: () => Promise.resolve({}), invalidate: () => {} },
+		limiter: { acquire: () => Promise.resolve() },
+		fetch: (url) => {
+			urls.push(url);
+			return Promise.resolve(new Response('{}'));
+		},
+	});
+	await http.request('GET', path`/projects/`);
+	expect(urls).toEqual(['https://plane.example.com/api/v1/workspaces/ex%2Fws/projects/']);
 });
 
 test('the global fetch is the default', async () => {

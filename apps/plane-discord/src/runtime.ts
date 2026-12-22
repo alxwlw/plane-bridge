@@ -1,3 +1,4 @@
+import { planeHttp } from '@alxwlw/plane-app/http';
 import { ttl } from '@alxwlw/plane-kit/ttl';
 
 import type { Tenant } from './config.ts';
@@ -51,20 +52,22 @@ export function createRuntime(
 ): Runtime {
 	const now = options.now ?? (() => Date.now());
 	const minGapMs = options.minGapMs ?? MISS_REFRESH_MS;
-	const plane = new PlaneClient({
-		baseUrl: options.planeUrl,
-		workspace: tenant.workspace,
-		appInstallationId: tenant.auth.appInstallationId,
-		fetch: options.fetch,
-		auth: botTokenAuth({
+	const plane = new PlaneClient(
+		planeHttp({
 			planeUrl: options.planeUrl,
-			clientId: tenant.auth.clientId,
-			clientSecret: tenant.auth.clientSecret,
-			appInstallationId: tenant.auth.appInstallationId,
+			workspace: tenant.workspace,
 			fetch: options.fetch,
-			now,
+			auth: botTokenAuth({
+				planeUrl: options.planeUrl,
+				clientId: tenant.auth.clientId,
+				clientSecret: tenant.auth.clientSecret,
+				appInstallationId: tenant.auth.appInstallationId,
+				fetch: options.fetch,
+				now,
+			}),
 		}),
-	});
+		tenant.auth.appInstallationId,
+	);
 	let lastProjects: ProjectSummary[] | null = null;
 	const projects = refreshable(
 		() => plane.listProjects(),

@@ -90,7 +90,8 @@ export function planeHttp(opts: {
 	auth: PlaneAuth;
 	/**
 	 * Every attempt waits here first; default: a window of this instance, 50 requests per minute. Plane's default
-	 * API_KEY_RATE_LIMIT is 60/minute per key; 50 leaves room for whatever else uses the token.
+	 * API_KEY_RATE_LIMIT is 60/minute per key; 50 leaves room for whatever else uses the token. It is also ~1 % of the
+	 * ~5000/min the bot token showed (plane-discord).
 	 */
 	limiter?: { acquire: () => Promise<void> };
 	fetch?: Fetch;
