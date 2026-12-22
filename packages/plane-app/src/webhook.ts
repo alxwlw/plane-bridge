@@ -93,10 +93,20 @@ const ok = () => new Response('ok', { status: 200 });
  * count a failure and disable the webhook after five. What cannot be accepted is logged with level error.
  */
 export function planeWebhook<E extends { kind: string; eventKey: string }>(opts: {
+	/**
+	 * `workspaceId` is unique ignoring case, and the app's config checks it: of two equal ones the last wins.
+	 */
 	tenants: Iterable<WebhookTenant>;
 	deliveries: Deliveries;
-	/** null: the app ignores this delivery. Throws BadDelivery on a bad shape. */
+	/**
+	 * null: the app ignores this delivery. Throws BadDelivery on a bad shape. `kind`, `eventKey` and the message
+	 * of BadDelivery go to the log, so they carry no text of the delivery.
+	 */
 	parse: (delivery: PlaneDelivery) => E | null;
+	/**
+	 * Called after the key is claimed, so it must not throw and must not be async: an event lost here does not
+	 * come back, a repeated delivery is a duplicate.
+	 */
 	accept: (event: E) => void;
 	log: Log;
 	now?: () => number;
