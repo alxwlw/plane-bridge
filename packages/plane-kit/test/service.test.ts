@@ -373,7 +373,10 @@ describe('serve: stop', () => {
 			fetch: async () => {
 				entered.open();
 				await release.wait;
-				queue.push('job', async () => void calls.push('job done'));
+				queue.push('job', async () => {
+					await turn();
+					calls.push('job done');
+				});
 				if (fail) throw new TypeError('secret-from-a-request');
 				return new Response('accepted');
 			},
