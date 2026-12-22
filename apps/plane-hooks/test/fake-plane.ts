@@ -1,3 +1,5 @@
+import { PlaneApiError, type Upsert } from '@alxwlw/plane-app/http';
+
 import {
 	type CommentSummary,
 	type LabelSummary,
@@ -6,10 +8,8 @@ import {
 	type NewRelease,
 	type NewWorkItem,
 	type PlaneApi,
-	PlaneApiError,
 	type ProjectSummary,
 	type StateSummary,
-	type Upsert,
 	type WorkItemRef,
 } from '../src/plane.ts';
 

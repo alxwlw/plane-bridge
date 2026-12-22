@@ -1,9 +1,9 @@
 // Adapted from apps/plane-miro/src/watchdog.ts: silence per input, Plane access and GitHub App health.
 import { PlaneAuthError } from '@alxwlw/plane-app';
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import type { Log } from '@alxwlw/plane-kit/log';
 
 import { SILENCE_INPUTS } from './config.ts';
-import { PlaneApiError } from './plane.ts';
 import type { Runtimes, TenantRuntime } from './runtime.ts';
 
 const HOUR_MS = 3_600_000;

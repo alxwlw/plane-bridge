@@ -157,6 +157,39 @@ describe('request', () => {
 		expect(err.path).toBe('/x/');
 	});
 
+	test('a rate limit answer to a POST throws without the body', async () => {
+		const s = setup([{ status: 429, text: '{"detail":"secret-echo"}' }]);
+		const err = await s
+			.make()
+			.request('POST', path`/comments/`, { body: {} })
+			.catch((e: unknown) => e);
+		expect(err).toBeInstanceOf(PlaneApiError);
+		expect((err as PlaneApiError).status).toBe(429);
+		expect((err as PlaneApiError).message).toBe('Plane POST /comments/ → 429');
+		expect(s.calls).toHaveLength(1);
+	});
+
+	test('every request asks the auth for its headers', async () => {
+		let issued = 0;
+		const sent: unknown[] = [];
+		const http = planeHttp({
+			planeUrl: 'https://plane.example.com',
+			workspace: 'example-ws',
+			auth: {
+				headers: () => Promise.resolve({ Authorization: `Bearer tok-${++issued}` }),
+				invalidate: () => {},
+			},
+			limiter: { acquire: () => Promise.resolve() },
+			fetch: (_url, init) => {
+				sent.push((init.headers as Record<string, string>).Authorization);
+				return Promise.resolve(new Response('{}'));
+			},
+		});
+		await http.request('GET', path`/projects/`);
+		await http.request('GET', path`/projects/`);
+		expect(sent).toEqual(['Bearer tok-1', 'Bearer tok-2']);
+	});
+
 	test('a 2xx that is not JSON throws', async () => {
 		const s = setup([{ status: 200, text: '<html>secret-page</html>' }]);
 		await expect(s.make().request('GET', path`/x/`)).rejects.toThrow(

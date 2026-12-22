@@ -1,7 +1,7 @@
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
 import type { Tenant } from '../src/config.ts';
-import { PlaneApiError } from '../src/plane.ts';
 import { fixture } from './fixtures.ts';
 import {
 	DOKPLOY_SECRET,

@@ -81,7 +81,10 @@ export function planeHttp(opts: {
 	planeUrl: string;
 	workspace: string;
 	auth: PlaneAuth;
-	/** Every attempt waits here first; default: a window of this instance, 50 requests per minute. */
+	/**
+	 * Every attempt waits here first; default: a window of this instance, 50 requests per minute. Plane's default
+	 * API_KEY_RATE_LIMIT is 60/minute per key; 50 leaves room for whatever else uses the token.
+	 */
 	limiter?: { acquire: () => Promise<void> };
 	fetch?: Fetch;
 	timeoutMs?: number;

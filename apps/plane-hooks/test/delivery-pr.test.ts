@@ -1,10 +1,10 @@
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
 import { handlePullRequest } from '../src/delivery/pr.ts';
 import { causeKey } from '../src/delivery/sync.ts';
 import { GitHubApiError, type Pull } from '../src/github/client.ts';
 import type { GitHubEvent } from '../src/github/webhook.ts';
-import { PlaneApiError } from '../src/plane.ts';
 import { tenantOf } from './config-fixture.ts';
 import { deliveryWorld } from './delivery-world.ts';
 

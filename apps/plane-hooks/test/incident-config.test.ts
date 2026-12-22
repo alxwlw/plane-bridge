@@ -1,7 +1,7 @@
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 import { DEFAULT_PRIORITY, loadServiceConfig } from '../src/config.ts';
 import { resolveIncidentProject } from '../src/incident.ts';
-import { PlaneApiError } from '../src/plane.ts';
 import { FakePlane } from './fake-plane.ts';
 import { TEST_KEY_PEM } from './config-fixture.ts';
 

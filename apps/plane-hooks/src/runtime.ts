@@ -1,4 +1,5 @@
 import { botTokenAuth, type Fetch } from '@alxwlw/plane-app';
+import { planeHttp } from '@alxwlw/plane-app/http';
 import type { Log } from '@alxwlw/plane-kit/log';
 import { SerialQueue } from '@alxwlw/plane-kit/queue';
 import { ttl } from '@alxwlw/plane-kit/ttl';
@@ -114,20 +115,22 @@ function createRuntime(
 ): { runtime: TenantRuntime; enqueue: (job: InboxJob) => void } {
 	const plane =
 		deps.plane?.(tenant) ??
-		new PlaneClient({
-			baseUrl: config.planeUrl,
-			workspace: tenant.workspace,
-			fetch: deps.fetch,
-			auth: botTokenAuth({
+		new PlaneClient(
+			planeHttp({
 				planeUrl: config.planeUrl,
-				clientId: tenant.plane.clientId,
-				clientSecret: tenant.plane.clientSecret,
-				appInstallationId: tenant.plane.appInstallationId,
-				scopes: PLANE_HOOKS_SCOPES,
+				workspace: tenant.workspace,
 				fetch: deps.fetch,
-				now,
+				auth: botTokenAuth({
+					planeUrl: config.planeUrl,
+					clientId: tenant.plane.clientId,
+					clientSecret: tenant.plane.clientSecret,
+					appInstallationId: tenant.plane.appInstallationId,
+					scopes: PLANE_HOOKS_SCOPES,
+					fetch: deps.fetch,
+					now,
+				}),
 			}),
-		});
+		);
 
 	const warned = new Set<string>();
 	const warnOnce = (reason: string, entry: Record<string, string>): void => {

@@ -1,7 +1,7 @@
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
 import { type DeployCursor, handleDeploy } from '../src/delivery/deploy.ts';
-import { PlaneApiError } from '../src/plane.ts';
 import { tenantOf } from './config-fixture.ts';
 import { fact, keysOf, REPO, setup, squash } from './delivery-deploy-world.ts';
 

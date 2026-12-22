@@ -1,6 +1,6 @@
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
-import { PlaneApiError } from '../src/plane.ts';
 import { FakePlane } from './fake-plane.ts';
 
 describe('FakePlane: доставка', () => {

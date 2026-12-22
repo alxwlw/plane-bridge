@@ -1,10 +1,10 @@
 import { PlaneAuthError } from '@alxwlw/plane-app';
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import type { LogEntry } from '@alxwlw/plane-kit/log';
 import { describe, expect, test } from 'bun:test';
 
 import type { GitHubAppConfig, Tenant } from '../src/config.ts';
 import type { GitHubApp } from '../src/github/app.ts';
-import { PlaneApiError } from '../src/plane.ts';
 import { createRuntimes, type RuntimeDeps } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
 import { checkHealth, watchdogState } from '../src/watchdog.ts';
