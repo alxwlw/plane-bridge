@@ -1,5 +1,5 @@
 // Pieces shared by the interaction handler and the slash commands: payload parsing, reply shapes, error texts.
-import { PlaneApiError } from '@alxwlw/plane-app/http';
+import { PlaneApiError, planeFailure } from '@alxwlw/plane-app/http';
 import { esc, link, truncate } from '@alxwlw/plane-kit/html';
 import { workItemUrl } from '@alxwlw/plane-kit/links';
 import type { Log } from '@alxwlw/plane-kit/log';
@@ -60,7 +60,10 @@ export function describe(m: Messages, error: unknown): string {
 	return m.internalError;
 }
 
-/** The `ix.failed` log entry of a deferred job: ids, the error class and an upstream status, never a text. */
+/**
+ * The `ix.failed` log entry of a deferred job: ids, the error class, an upstream status and, for a Plane request with
+ * no answer, its reason (the error's code or name), never a text.
+ */
 export function failedEntry(
 	base: Record<string, string>,
 	error: unknown,
@@ -71,8 +74,8 @@ export function failedEntry(
 		level: 'error',
 		...base,
 		error: error instanceof Error ? error.name : 'unknown',
-		status:
-			error instanceof PlaneApiError || error instanceof DiscordApiError ? error.status : undefined,
+		...planeFailure(error),
+		...(error instanceof DiscordApiError ? { status: error.status } : {}),
 		ms,
 	};
 }

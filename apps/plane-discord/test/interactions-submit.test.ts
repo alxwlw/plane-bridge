@@ -335,6 +335,7 @@ describe('createInteractionHandler: отправка формы «создать
 			status: 502,
 			error: 'PlaneApiError',
 		});
+		expect(failed).not.toHaveProperty('reason');
 		expect(JSON.stringify(w.logs)).not.toContain(SECRET_TEXT);
 	});
 

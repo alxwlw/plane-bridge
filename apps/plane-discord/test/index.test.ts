@@ -647,6 +647,45 @@ describe('startService: Plane не отвечает', () => {
 		expect(withoutToken.reply).toBe('Не получилось: Plane не отвечает.');
 		expect(withoutToken.line).toMatchObject({ error: 'PlaneAuthError' });
 		expect(withoutToken.line).not.toHaveProperty('status');
+		expect(withoutToken.line).not.toHaveProperty('reason');
+	});
+
+	test('строка ix.failed называет причину запроса без ответа: код сети или имя таймаута, без текста ошибки', async () => {
+		const failures = [
+			[
+				Object.assign(new TypeError('connect to https://secret.example'), { code: 'ECONNREFUSED' }),
+				'ECONNREFUSED',
+			],
+			[new DOMException('https://secret.example did not answer', 'TimeoutError'), 'TimeoutError'],
+		] as const;
+		for (const [thrown, reason] of failures) {
+			const w = world();
+			const reached = w.options.fetch;
+			let cut = false;
+			w.options.fetch = async (url, init) => {
+				if (cut && new URL(url).pathname.startsWith('/api/v1/')) throw thrown;
+				return reached(url, init);
+			};
+			const { url } = start(w);
+			// The token is issued by the warm-up; only the API stops answering.
+			await w.until(() => w.entries().some((e) => e.event === 'warm.ok'));
+			cut = true;
+			const { line } = await card(w, url(''));
+			expect(line).toMatchObject({ error: 'PlaneApiError', status: 0, reason });
+			expect(w.lines.join('\n')).not.toContain('secret.example');
+		}
+	});
+
+	test('отказ в токене: в строке ix.failed нет ни status, ни reason', async () => {
+		const w = world();
+		const reached = w.options.fetch;
+		w.options.fetch = async (url, init) =>
+			new URL(url).pathname === '/auth/o/token/' ? json({}, 401) : reached(url, init);
+		const { url } = start(w);
+		const { line } = await card(w, url(''));
+		expect(line).toMatchObject({ error: 'PlaneAuthError' });
+		expect(line).not.toHaveProperty('status');
+		expect(line).not.toHaveProperty('reason');
 	});
 
 	test('текст ошибки Plane на обоих языках: статус 0 — «не отвечает», ответ и отказ в токене — прежние', () => {

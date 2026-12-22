@@ -261,6 +261,7 @@ describe('/plane KEY', () => {
 			status: 502,
 			ms: 0,
 		});
+		expect(byEvent('ix.failed')).not.toHaveProperty('reason');
 		expect(byEvent('ix.cleanup_failed')).toMatchObject({ level: 'warn', kind: 'card' });
 		expect(byEvent('ix.reply_failed')).toMatchObject({ level: 'error', kind: 'card' });
 	});
