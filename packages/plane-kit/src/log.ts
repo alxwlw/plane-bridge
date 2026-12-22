@@ -18,8 +18,9 @@ export function jsonLog(
 }
 
 /**
- * `<name>: <message>` of an error for a log line or the inbox. Plane and GitHub errors carry method, path and
- * status only, never a response body; anything that is not an Error is `unknown error`.
+ * `<name>: <message>` of an error for a log line or the inbox. Plane API and GitHub API errors carry method, path and
+ * status, and a Plane API request with no answer also the error's code or name; a failed Plane token request carries
+ * its status. None carries a response body; anything that is not an Error is `unknown error`.
  */
 export function describeError(err: unknown): string {
 	try {

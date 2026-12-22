@@ -1,11 +1,12 @@
 // Pieces shared by the interaction handler and the slash commands: payload parsing, reply shapes, error texts.
+import { PlaneApiError, planeFailure } from '@alxwlw/plane-app/http';
 import { esc, link, truncate } from '@alxwlw/plane-kit/html';
 import { workItemUrl } from '@alxwlw/plane-kit/links';
 import type { Log } from '@alxwlw/plane-kit/log';
 
 import { type Messages, messages } from '../i18n.ts';
 import type { TenantRuntime } from '../notify.ts';
-import { PlaneApiError } from '../plane/client.ts';
+import { PlaneAuthError } from '../plane/auth.ts';
 import { workItemKey } from '../text.ts';
 import { CHANNEL, DiscordApiError } from './rest.ts';
 
@@ -50,13 +51,19 @@ export class Failure extends Error {}
 
 /** What the user is told; never the response body, never a path. */
 export function describe(m: Messages, error: unknown): string {
+	// Status 0, of a request or of the token request: no answer came.
+	if ((error instanceof PlaneApiError || error instanceof PlaneAuthError) && error.status === 0)
+		return m.planeNotResponding;
 	if (error instanceof PlaneApiError) return m.planeAnswered(error.status);
 	if (error instanceof DiscordApiError) return m.discordAnswered(error.status);
 	if (error instanceof Failure) return error.message;
 	return m.internalError;
 }
 
-/** The `ix.failed` log entry of a deferred job: ids, the error class and an upstream status, never a text. */
+/**
+ * The `ix.failed` log entry of a deferred job: ids, the error class, an upstream status and, for a Plane request with
+ * no answer, its reason (the error's code or name), never a text.
+ */
 export function failedEntry(
 	base: Record<string, string>,
 	error: unknown,
@@ -67,8 +74,8 @@ export function failedEntry(
 		level: 'error',
 		...base,
 		error: error instanceof Error ? error.name : 'unknown',
-		status:
-			error instanceof PlaneApiError || error instanceof DiscordApiError ? error.status : undefined,
+		...planeFailure(error),
+		...(error instanceof DiscordApiError ? { status: error.status } : {}),
 		ms,
 	};
 }

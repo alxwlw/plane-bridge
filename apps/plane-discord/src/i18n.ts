@@ -78,6 +78,8 @@ export const en = {
 	alreadyAdded: (whereMd: string) => `Already added: ${whereMd}`,
 	commentAdded: (whereMd: string) => `→ comment in ${whereMd}`,
 	failed: (reason: string) => `Failed: ${reason}.`,
+	// A request that got no answer at all.
+	planeNotResponding: 'Plane is not responding',
 	planeAnswered: (status: number) => `Plane answered ${status}`,
 	discordAnswered: (status: number) => `Discord answered ${status}`,
 	// `/plane` and `/plane-link`, and the work item card.
@@ -161,6 +163,7 @@ export const ru: Messages = {
 	alreadyAdded: (whereMd) => `Уже добавлено: ${whereMd}`,
 	commentAdded: (whereMd) => `→ комментарий в ${whereMd}`,
 	failed: (reason) => `Не получилось: ${reason}.`,
+	planeNotResponding: 'Plane не отвечает',
 	planeAnswered: (status) => `Plane ответил ${status}`,
 	discordAnswered: (status) => `Discord ответил ${status}`,
 	notThread: 'Команда работает в треде.',

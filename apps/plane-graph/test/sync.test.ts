@@ -1,10 +1,10 @@
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import type { LogEntry } from '@alxwlw/plane-kit/log';
 import { SerialQueue } from '@alxwlw/plane-kit/queue';
 import { describe, expect, test } from 'bun:test';
 
 import type { AgentRunIn, CopyView } from '../src/contract.ts';
 import { buildGraph } from '../src/graph.ts';
-import { PlaneApiError } from '../src/plane/client.ts';
 import type { PlaneEvent } from '../src/plane/webhook.ts';
 import { Store } from '../src/store.ts';
 import {

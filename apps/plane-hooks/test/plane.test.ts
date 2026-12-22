@@ -1,11 +1,11 @@
 import type { PlaneAuth } from '@alxwlw/plane-app';
+import { PlaneApiError, planeHttp } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
 import {
 	type NewRelease,
 	type NewWorkItem,
 	PLANE_HOOKS_SCOPES,
-	PlaneApiError,
 	PlaneClient,
 	RELEASE_ITEMS_MAX,
 } from '../src/plane.ts';
@@ -35,12 +35,15 @@ function stub(replies: Reply[]) {
 		const text = reply.raw ?? (reply.body === undefined ? '' : JSON.stringify(reply.body));
 		return new Response(text, { status: reply.status });
 	};
-	const client = new PlaneClient({
-		baseUrl: 'https://plane.test/',
-		workspace: 'example-ws',
-		auth: staticKeyAuth('key-1'),
-		fetch,
-	});
+	const client = new PlaneClient(
+		planeHttp({
+			planeUrl: 'https://plane.test/',
+			workspace: 'example-ws',
+			auth: staticKeyAuth('key-1'),
+			limiter: { acquire: async () => {} },
+			fetch,
+		}),
+	);
 	return { calls, client };
 }
 
@@ -111,6 +114,14 @@ describe('PlaneClient: поиск', () => {
 		);
 	});
 
+	test('по external_id: ошибка — без параметров запроса в сообщении', async () => {
+		const { client } = stub([{ status: 429, body: { detail: 'throttled' } }]);
+		const err = await failure(
+			client.findWorkItemByExternalId('p1', 'vercel', 'deploy:prj_x:production:secret-branch'),
+		);
+		expect((err as Error).message).toBe('Plane GET /projects/p1/work-items/ → 429');
+	});
+
 	test('по ключу: 404 → null, 200 → ref', async () => {
 		const { calls, client } = stub([
 			{ status: 404, raw: '<html>not found</html>' },
@@ -129,6 +140,13 @@ describe('PlaneClient: поиск', () => {
 		expect(calls[1]?.url).toBe(`${ROOT}/work-items/OPS-12/`);
 	});
 
+	test('getWorkItemByKey: sequence_id строкой — число', async () => {
+		const { client } = stub([
+			{ status: 200, body: { id: 'w12', project: 'p-ops', state: 's1', sequence_id: '12' } },
+		]);
+		expect((await client.getWorkItemByKey('OPS-12'))?.sequenceId).toBe(12);
+	});
+
 	test('getWorkItem и смена состояния', async () => {
 		const { calls, client } = stub([
 			{ status: 200, body: { id: 'w1', project: 'p1', state: 's-done', sequence_id: 7 } },
@@ -140,6 +158,9 @@ describe('PlaneClient: поиск', () => {
 			state: 's-done',
 			sequenceId: 7,
 		});
+		expect(calls.map((c) => [c.method, c.url])).toEqual([
+			['GET', `${ROOT}/projects/p1/work-items/w1/`],
+		]);
 		await client.setWorkItemState('p1', 'w1', 's-backlog');
 		expect(calls[1]?.method).toBe('PATCH');
 		expect(calls[1]?.url).toBe(`${ROOT}/projects/p1/work-items/w1/`);
@@ -193,20 +214,13 @@ describe('PlaneClient: архив', () => {
 		]);
 	});
 
-	test('isWorkItemArchived: деталь 404 → ищет id по страницам /archived-work-items/', async () => {
+	test('isWorkItemArchived: деталь 404 → ищет id в /archived-work-items/', async () => {
 		const { calls, client } = stub([
 			{ status: 404, body: { error: 'not found' } },
-			{
-				status: 200,
-				body: { results: [{ id: 'w0' }], next_page_results: true, next_cursor: '100:1:0' },
-			},
 			{ status: 200, body: { results: [{ id: 'w1', archived_at: '2026-10-21' }] } },
 		]);
 		expect(await client.isWorkItemArchived('p1', 'w1')).toBe(true);
 		expect(calls[1]?.url).toBe(`${ROOT}/projects/p1/archived-work-items/?per_page=100`);
-		expect(calls[2]?.url).toBe(
-			`${ROOT}/projects/p1/archived-work-items/?per_page=100&cursor=100%3A1%3A0`,
-		);
 	});
 
 	test('isWorkItemArchived: деталь 404 и в архиве нет → false', async () => {
@@ -226,7 +240,7 @@ describe('PlaneClient: архив', () => {
 });
 
 describe('PlaneClient: списки', () => {
-	test('комментарии: идёт по курсору через все страницы', async () => {
+	test('listComments: путь и поля строк', async () => {
 		const { calls, client } = stub([
 			{
 				status: 200,
@@ -239,15 +253,6 @@ describe('PlaneClient: списки', () => {
 							comment_html: '<p>first</p>',
 							created_at: '2026-10-06T10:00:00Z',
 						},
-					],
-					next_page_results: true,
-					next_cursor: '100:1:0',
-				},
-			},
-			{
-				status: 200,
-				body: {
-					results: [
 						{
 							id: 'c2',
 							external_id: null,
@@ -277,25 +282,26 @@ describe('PlaneClient: списки', () => {
 			},
 		]);
 		expect(calls[0]?.url).toBe(`${ROOT}/projects/p1/work-items/w1/comments/?per_page=100`);
-		expect(calls[1]?.url).toBe(
-			`${ROOT}/projects/p1/work-items/w1/comments/?per_page=100&cursor=100%3A1%3A0`,
-		);
 	});
 
-	test('состояния: голый массив', async () => {
-		const { client } = stub([
+	test('listStates: поля строк', async () => {
+		const { calls, client } = stub([
 			{
 				status: 200,
-				body: [
-					{ id: 's1', group: 'backlog', default: true, name: 'Backlog', sequence: 15000 },
-					{ id: 's2', group: 'completed', default: false, name: 'Done', sequence: 45000 },
-				],
+				body: {
+					results: [
+						{ id: 's1', group: 'backlog', default: true, name: 'Backlog', sequence: 15000 },
+						{ id: 's2', group: 'completed', default: false, name: 'Done', sequence: 45000 },
+					],
+					next_page_results: false,
+				},
 			},
 		]);
 		expect(await client.listStates('p1')).toEqual([
 			{ id: 's1', name: 'Backlog', group: 'backlog', sequence: 15000, default: true },
 			{ id: 's2', name: 'Done', group: 'completed', sequence: 45000, default: false },
 		]);
+		expect(calls[0]?.url).toBe(`${ROOT}/projects/p1/states/?per_page=100`);
 	});
 
 	test('проекты, метки, создание метки', async () => {
@@ -313,119 +319,17 @@ describe('PlaneClient: списки', () => {
 			id: 'l2',
 			name: 'deploy-failed',
 		});
+		expect(calls[2]?.method).toBe('POST');
+		expect(calls[2]?.url).toBe(`${ROOT}/projects/p1/labels/`);
 		expect(calls[2]?.body).toEqual({ name: 'deploy-failed', color: '#d9534f' });
-	});
-
-	test('неожиданная форма списка → ошибка', async () => {
-		const { client } = stub([{ status: 200, body: { foo: 1 } }]);
-		expect(await failure(client.listStates('p1'))).toBeInstanceOf(Error);
 	});
 });
 
 describe('PlaneClient: ошибки', () => {
-	test('429 и 500 → PlaneApiError со статусом, без тела ответа в сообщении', async () => {
-		const { client } = stub([
-			{ status: 429, body: { detail: 'secret-ish body' } },
-			{ status: 500, body: { detail: 'boom' } },
-		]);
-		const rateLimited = await failure(client.createWorkItem('p1', item));
-		expect(rateLimited).toBeInstanceOf(PlaneApiError);
-		expect((rateLimited as PlaneApiError).status).toBe(429);
-		expect((rateLimited as PlaneApiError).message).not.toContain('secret-ish');
-		const broken = await failure(client.createWorkItem('p1', item));
-		expect((broken as PlaneApiError).status).toBe(500);
-	});
-
 	test('404 там, где его не ждут, — ошибка, а не null', async () => {
 		const { client } = stub([{ status: 404, body: { error: 'nope' } }]);
 		const err = await failure(client.getWorkItem('p1', 'w404'));
 		expect((err as PlaneApiError).status).toBe(404);
-	});
-
-	test('200 не-JSON → ошибка именно о не-JSON', async () => {
-		const { client } = stub([{ status: 200, raw: '<html>proxy page</html>' }]);
-		const err = await failure(client.getWorkItem('p1', 'w1'));
-		expect(err).toBeInstanceOf(Error);
-		expect((err as Error).message).toBe(
-			'Plane GET /projects/p1/work-items/w1/: response is not JSON',
-		);
-	});
-
-	test('ошибка запроса с параметрами: в сообщении путь без query (external_id в лог не попадает)', async () => {
-		const { client } = stub([{ status: 429, body: { detail: 'throttled' } }]);
-		const err = await failure(
-			client.findWorkItemByExternalId('p1', 'vercel', 'deploy:prj_x:production:secret-branch'),
-		);
-		expect((err as PlaneApiError).status).toBe(429);
-		expect((err as PlaneApiError).message).toBe('Plane GET /projects/p1/work-items/ → 429');
-		expect((err as PlaneApiError).message).not.toContain('?');
-		expect((err as PlaneApiError).path).toBe('/projects/p1/work-items/');
-	});
-
-	test('таймаут прерывает запрос', async () => {
-		const hang = (_url: string, init: RequestInit) =>
-			new Promise<Response>((_resolve, reject) => {
-				init.signal?.addEventListener('abort', () => reject(init.signal?.reason));
-			});
-		const client = new PlaneClient({
-			baseUrl: 'https://plane.test',
-			workspace: 'example-ws',
-			auth: staticKeyAuth('k'),
-			timeoutMs: 20,
-			fetch: hang,
-		});
-		expect(await failure(client.listStates('p1'))).toBeDefined();
-	});
-});
-
-describe('ограничитель темпа', () => {
-	test('каждый запрос сначала получает место у ограничителя, и только потом уходит в fetch', async () => {
-		const events: string[] = [];
-		let release!: () => void;
-		const gate = new Promise<void>((resolve) => {
-			release = resolve;
-		});
-		const client = new PlaneClient({
-			baseUrl: 'https://plane.test',
-			workspace: 'example-ws',
-			auth: staticKeyAuth('key-1'),
-			limiter: {
-				acquire: async () => {
-					events.push('acquire');
-					await gate;
-				},
-			},
-			fetch: async () => {
-				events.push('fetch');
-				return new Response(JSON.stringify({ results: [], next_page_results: false }), {
-					status: 200,
-				});
-			},
-		});
-		const pending = client.listStates('p-ops');
-		await Bun.sleep(5);
-		expect(events).toEqual(['acquire']);
-		release();
-		await pending;
-		expect(events).toEqual(['acquire', 'fetch']);
-	});
-
-	// Negative guard: passes without a limiter; it catches a timeout signal created before acquire(), which would already have expired by the time the call runs.
-	test('ожидание в очереди не съедает таймаут вызова', async () => {
-		const client = new PlaneClient({
-			baseUrl: 'https://plane.test',
-			workspace: 'example-ws',
-			auth: staticKeyAuth('key-1'),
-			timeoutMs: 20,
-			limiter: { acquire: () => Bun.sleep(60) },
-			fetch: async (_url, init) => {
-				if (init.signal?.aborted) throw new Error('aborted before the request was sent');
-				return new Response(JSON.stringify({ results: [], next_page_results: false }), {
-					status: 200,
-				});
-			},
-		});
-		await expect(client.listStates('p-ops')).resolves.toEqual([]);
 	});
 });
 
@@ -438,22 +342,13 @@ const release: NewRelease = {
 };
 
 describe('PlaneClient: релизы', () => {
-	test('поиск по external_id идёт по всем страницам списка релизов workspace', async () => {
+	test('findReleaseByExternalId: путь списка и id найденного', async () => {
 		const { calls, client } = stub([
 			{
 				status: 200,
 				body: {
 					results: [
 						{ id: 'r1', external_source: 'github-deploy', external_id: 'example-org/app@other' },
-					],
-					next_page_results: true,
-					next_cursor: '100:1:0',
-				},
-			},
-			{
-				status: 200,
-				body: {
-					results: [
 						{ id: 'r9', external_source: null, external_id: null },
 						{ id: 'r2', external_source: 'github-deploy', external_id: release.external_id },
 					],
@@ -465,7 +360,6 @@ describe('PlaneClient: релизы', () => {
 			id: 'r2',
 		});
 		expect(calls[0]?.url).toBe(`${ROOT}/releases/?per_page=100`);
-		expect(calls[1]?.url).toBe(`${ROOT}/releases/?per_page=100&cursor=100%3A1%3A0`);
 	});
 
 	test('поиск: совпадает только пара source + id', async () => {
@@ -525,67 +419,6 @@ describe('PlaneClient: релизы', () => {
 });
 
 describe('PlaneClient: бот-токен Plane App', () => {
-	function authStub(replies: Reply[]) {
-		let issued = 0;
-		let invalidated = 0;
-		const auth: PlaneAuth = {
-			headers: async () => ({ Authorization: `Bearer tok-${++issued}` }),
-			invalidate: () => {
-				invalidated++;
-			},
-		};
-		const calls: Call[] = [];
-		const client = new PlaneClient({
-			baseUrl: 'https://plane.test',
-			workspace: 'example-ws',
-			auth,
-			fetch: async (url, init) => {
-				calls.push({
-					url,
-					method: init.method ?? 'GET',
-					headers: init.headers as Record<string, string>,
-					body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined,
-				});
-				const reply = replies.shift();
-				if (!reply) throw new Error('unexpected request');
-				return new Response(reply.body === undefined ? '' : JSON.stringify(reply.body), {
-					status: reply.status,
-				});
-			},
-		});
-		return { calls, client, invalidated: () => invalidated };
-	}
-
-	test('заголовки авторизации берутся у PlaneAuth на каждый запрос', async () => {
-		const { calls, client } = authStub([
-			{ status: 200, body: [] },
-			{ status: 200, body: [] },
-		]);
-		await client.listLabels('p1');
-		await client.listLabels('p1');
-		expect(calls.map((c) => c.headers.Authorization)).toEqual(['Bearer tok-1', 'Bearer tok-2']);
-		expect(calls[0]?.headers['X-API-Key']).toBeUndefined();
-	});
-
-	test('401 сбрасывает токен и повторяет запрос один раз', async () => {
-		const { calls, client, invalidated } = authStub([
-			{ status: 401, body: { detail: 'expired' } },
-			{ status: 200, body: [{ id: 'l1', name: 'bug' }] },
-		]);
-		expect(await client.listLabels('p1')).toEqual([{ id: 'l1', name: 'bug' }]);
-		expect(invalidated()).toBe(1);
-		expect(calls.map((c) => c.headers.Authorization)).toEqual(['Bearer tok-1', 'Bearer tok-2']);
-	});
-
-	test('второй 401 подряд — PlaneApiError 401, токен сброшен один раз', async () => {
-		const { calls, client, invalidated } = authStub([{ status: 401 }, { status: 401 }]);
-		const err = await failure(client.listLabels('p1'));
-		expect(err).toBeInstanceOf(PlaneApiError);
-		expect((err as PlaneApiError).status).toBe(401);
-		expect(invalidated()).toBe(1);
-		expect(calls).toHaveLength(2);
-	});
-
 	test('скоупы Plane App — ровно десять', () => {
 		expect(PLANE_HOOKS_SCOPES).toEqual([
 			'projects:read',

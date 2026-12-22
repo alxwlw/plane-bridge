@@ -1,10 +1,10 @@
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { beforeEach, describe, expect, test } from 'bun:test';
 import {
 	createIncidentReporter,
 	type IncidentReporter,
 	type IncidentSignal,
 } from '../src/incident.ts';
-import { PlaneApiError } from '../src/plane.ts';
 import { FakePlane } from './fake-plane.ts';
 
 type Firing = Extract<IncidentSignal, { status: 'firing' }>;

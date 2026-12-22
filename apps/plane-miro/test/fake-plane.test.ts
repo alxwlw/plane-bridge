@@ -1,6 +1,6 @@
 // Adapted from apps/plane-discord/test/fake-plane.test.ts.
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
-import { PlaneApiError } from '../src/plane/client.ts';
 import { FakePlane } from './fake-plane.ts';
 
 const newItem = (externalId: string, name = 'n') => ({

@@ -1,10 +1,10 @@
 import { PlaneAuthError } from '@alxwlw/plane-app';
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import type { LogEntry } from '@alxwlw/plane-kit/log';
 import { describe, expect, test } from 'bun:test';
 
 import type { GitHubAppConfig, Tenant } from '../src/config.ts';
 import type { GitHubApp } from '../src/github/app.ts';
-import { PlaneApiError } from '../src/plane.ts';
 import { createRuntimes, type RuntimeDeps } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
 import { checkHealth, watchdogState } from '../src/watchdog.ts';
@@ -95,6 +95,7 @@ describe('сторож: Plane', () => {
 				tenant: 'acme',
 				check: 'plane',
 				error: 'PlaneApiError',
+				status: 502,
 			},
 		]);
 		expect(w.state.planeOk.has('acme')).toBe(false);
@@ -105,6 +106,26 @@ describe('сторож: Plane', () => {
 		await w.check(START + 4 * HOUR);
 		expect(w.logs).toHaveLength(3);
 		expect(w.state.planeOk.get('acme')).toBe(false);
+	});
+
+	test('watchdog.failed называет статус Plane и причину, по которой ответа не было', async () => {
+		const w = setup([tenantOf({ github: [] })]);
+		w.plane().failNext('listProjects', new PlaneApiError(0, 'GET', '/projects/', 'ECONNREFUSED'));
+		await w.check(START + HOUR);
+		w.plane().failNext('listProjects', new PlaneApiError(500, 'GET', '/projects/'));
+		await w.check(START + 2 * HOUR);
+		const line = {
+			event: 'watchdog.failed',
+			level: 'error' as const,
+			tenant: 'acme',
+			check: 'plane',
+			error: 'PlaneApiError',
+		};
+		// Strict: an answered status carries no `reason` key at all.
+		expect(w.logs).toStrictEqual([
+			{ ...line, status: 0, reason: 'ECONNREFUSED' },
+			{ ...line, status: 500 },
+		]);
 	});
 
 	test('сбой одного тенанта не останавливает другого', async () => {

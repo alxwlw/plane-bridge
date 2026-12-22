@@ -52,6 +52,7 @@ test('the English plain strings, pinned literally', () => {
 		noPostPermission: 'no permission to post in the channel',
 		keyFormat: 'Use a key like LAB-40.',
 		internalError: 'internal error',
+		planeNotResponding: 'Plane is not responding',
 		projectNotInPlane: 'project not found in Plane',
 		appendModalTitle: 'Comment on a work item',
 		keyLabel: 'Work item key',
@@ -142,6 +143,10 @@ test('the message-command sentences carry their values, in both locales', () => 
 	expect([en.discordAnswered(500), ru.discordAnswered(500)]).toEqual([
 		'Discord answered 500',
 		'Discord ответил 500',
+	]);
+	expect([en.planeNotResponding, ru.planeNotResponding]).toEqual([
+		'Plane is not responding',
+		'Plane не отвечает',
 	]);
 });
 

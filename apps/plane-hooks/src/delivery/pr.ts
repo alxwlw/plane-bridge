@@ -1,6 +1,7 @@
+import { PlaneApiError } from '@alxwlw/plane-app/http';
+
 import { matchRepo } from '../config.ts';
 import type { GitHubEvent } from '../github/webhook.ts';
-import { PlaneApiError } from '../plane.ts';
 import { mentionedKeys, ownedKeys, pullUrl } from './keys.ts';
 import { type SyncDeps, type SyncResult, syncTask } from './sync.ts';
 

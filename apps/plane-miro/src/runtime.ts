@@ -1,4 +1,5 @@
 // Adapted from apps/plane-discord/src/runtime.ts.
+import { planeHttp } from '@alxwlw/plane-app/http';
 import { ttl } from '@alxwlw/plane-kit/ttl';
 
 import type { Tenant } from './config.ts';
@@ -59,20 +60,22 @@ export function createRuntime(
 ): TenantRuntime {
 	const plane =
 		deps.plane ??
-		new PlaneClient({
-			baseUrl: deps.planeUrl,
-			workspace: tenant.workspace,
-			appInstallationId: tenant.auth.appInstallationId,
-			fetch: deps.fetch,
-			auth: botTokenAuth({
+		new PlaneClient(
+			planeHttp({
 				planeUrl: deps.planeUrl,
-				clientId: tenant.auth.clientId,
-				clientSecret: tenant.auth.clientSecret,
-				appInstallationId: tenant.auth.appInstallationId,
+				workspace: tenant.workspace,
 				fetch: deps.fetch,
-				now: deps.now,
+				auth: botTokenAuth({
+					planeUrl: deps.planeUrl,
+					clientId: tenant.auth.clientId,
+					clientSecret: tenant.auth.clientSecret,
+					appInstallationId: tenant.auth.appInstallationId,
+					fetch: deps.fetch,
+					now: deps.now,
+				}),
 			}),
-		});
+			tenant.auth.appInstallationId,
+		);
 	const miro =
 		deps.miro ??
 		new MiroClient({

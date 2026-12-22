@@ -1,3 +1,4 @@
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { type LogEntry } from '@alxwlw/plane-kit/log';
 import { describe, expect, test } from 'bun:test';
 
@@ -5,7 +6,6 @@ import { messages } from '../src/i18n.ts';
 import { createInteractionHandler } from '../src/discord/interactions.ts';
 import { CYRILLIC } from '@alxwlw/plane-kit/testing';
 import { DiscordApiError } from '../src/discord/rest.ts';
-import { PlaneApiError } from '../src/plane/client.ts';
 import { createHandler } from '../src/server.ts';
 import {
 	field,
@@ -314,6 +314,7 @@ describe('createInteractionHandler: «добавить в задачу»', () =>
 			kind: 'append',
 			status: 500,
 		});
+		expect(w.logs.find((l) => l.event === 'ix.failed')).not.toHaveProperty('reason');
 		expect(JSON.stringify(w.logs)).not.toContain(SECRET_TEXT);
 	});
 });

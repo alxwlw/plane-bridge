@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { LogEntry } from '@alxwlw/plane-kit/log';
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 
 import { PLANE_SCOPES } from '../src/config.ts';
 import type { CopyView } from '../src/contract.ts';
@@ -296,6 +296,115 @@ describe('клиент Plane', () => {
 			'https://plane.example.com/api/v1/workspaces/example-ws/projects/',
 		);
 		expect(read?.init.headers).toMatchObject({ Authorization: 'Bearer bot-token' });
+	});
+
+	test('срок токена считается по часам сервиса: после него — новый токен', async () => {
+		const w = world();
+		let tokens = 0;
+		w.options.plane = undefined;
+		w.options.fetch = async (input) => {
+			if (!input.endsWith('/auth/o/token/'))
+				return Response.json({ results: [], next_page_results: false });
+			tokens++;
+			return Response.json({ access_token: 'bot-token', expires_in: 3600 });
+		};
+		const { service } = await start(w);
+		expect(tokens).toBe(1);
+		w.clock.ms += 2 * 3_600_000;
+		w.armed()[0]?.fire();
+		await service.idle();
+		expect(tokens).toBe(2);
+	});
+
+	// A window of 50 requests a minute would hold the 51st for a minute, past the 5 s limit of a test.
+	test('пределы graph доходят до транспорта: 200 страниц без ожидания окна', async () => {
+		const w = world();
+		let n = 0;
+		const reads: string[] = [];
+		w.options.plane = undefined;
+		w.options.fetch = async (input) => {
+			if (input.endsWith('/auth/o/token/'))
+				return Response.json({ access_token: 'bot-token', expires_in: 3600 });
+			reads.push(new URL(input).pathname);
+			return Response.json({ results: [], next_page_results: true, next_cursor: `100:${++n}:0` });
+		};
+		await start(w);
+		expect(reads).toHaveLength(200);
+		expect(new Set(reads)).toEqual(new Set(['/api/v1/workspaces/example-ws/projects/']));
+		expect(w.entries().find((e) => e.event === 'sync.failed')).toMatchObject({
+			error: 'Plane GET /projects/: more than 200 pages',
+		});
+	});
+
+	test('лимит бота: 300 запросов в минуту', async () => {
+		const w = world();
+		let n = 0;
+		w.options.plane = undefined;
+		w.options.drainMs = 0;
+		w.options.fetch = async (input) => {
+			if (input.endsWith('/auth/o/token/'))
+				return Response.json({ access_token: 'bot-token', expires_in: 3600 });
+			return Response.json({ results: [], next_page_results: true, next_cursor: `100:${++n}:0` });
+		};
+		// The window sleeps with Bun.sleep: caught here, so no timer of a minute outlives the test.
+		const sleep = spyOn(Bun, 'sleep').mockImplementation(() => new Promise<void>(() => {}));
+		try {
+			await start(w);
+			expect(n).toBe(200);
+			// The retry of the failed reconcile: 100 more requests fit the window, the 301st waits.
+			w.armed()[0]?.fire();
+			for (let i = 0; i < 1000 && sleep.mock.calls.length === 0; i++) await flush();
+			expect(n).toBe(300);
+			const waits = sleep.mock.calls[0]?.[0] as number;
+			expect(waits).toBeGreaterThan(55_000);
+			expect(waits).toBeLessThanOrEqual(60_000);
+		} finally {
+			sleep.mockRestore();
+		}
+	});
+
+	test('у каждого тенанта своё окно запросов', async () => {
+		const w = world();
+		const acme = JSON.parse(TENANTS).tenants[0];
+		const beta = {
+			...acme,
+			id: 'beta',
+			workspaceSlug: 'second-ws',
+			workspaceId: '00000000-0000-4000-8000-000000000003',
+		};
+		w.options.readFile = () => JSON.stringify({ tenants: [acme, beta] });
+		Object.assign(w.env, {
+			PLANE_GRAPH_BETA_PLANE_SECRET: 'beta-plane-secret',
+			PLANE_GRAPH_BETA_WEBHOOK_SECRET: 'beta-webhook-secret',
+			PLANE_GRAPH_BETA_READ_KEY: 'beta-read-key',
+			PLANE_GRAPH_BETA_AGENT_KEY: 'beta-agent-key',
+		});
+		const reads: Record<string, number> = {};
+		let n = 0;
+		w.options.plane = undefined;
+		w.options.drainMs = 0;
+		w.options.fetch = async (input) => {
+			if (input.endsWith('/auth/o/token/'))
+				return Response.json({ access_token: 'bot-token', expires_in: 3600 });
+			const slug = new URL(input).pathname.split('/')[4] as string;
+			reads[slug] = (reads[slug] ?? 0) + 1;
+			return Response.json({ results: [], next_page_results: true, next_cursor: `100:${++n}:0` });
+		};
+		// The window sleeps with Bun.sleep: caught here, so a shared window shows as a call and nothing hangs.
+		const sleep = spyOn(Bun, 'sleep').mockImplementation(() => new Promise<void>(() => {}));
+		try {
+			const service = await startService(w.env, w.options);
+			running.push(service);
+			let idle = false;
+			void service.idle().then(() => {
+				idle = true;
+			});
+			for (let i = 0; i < 1000 && !idle && sleep.mock.calls.length === 0; i++) await flush();
+			expect(sleep).not.toHaveBeenCalled();
+			expect(reads).toEqual({ 'example-ws': 200, 'second-ws': 200 });
+		} finally {
+			sleep.mockRestore();
+		}
 	});
 });
 

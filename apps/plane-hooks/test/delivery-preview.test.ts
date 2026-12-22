@@ -1,7 +1,7 @@
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
 import { handlePreview, vercelDeployFact } from '../src/delivery/preview.ts';
-import { PlaneApiError } from '../src/plane.ts';
 import type { VercelHookEvent, VercelPreview } from '../src/vercel.ts';
 import { tenantOf } from './config-fixture.ts';
 import { deliveryWorld } from './delivery-world.ts';

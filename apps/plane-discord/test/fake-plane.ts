@@ -1,3 +1,5 @@
+import { PlaneApiError, type Upsert } from '@alxwlw/plane-app/http';
+
 import type {
 	CommentDetail,
 	MemberSummary,
@@ -6,10 +8,8 @@ import type {
 	PlaneApi,
 	ProjectSummary,
 	StateSummary,
-	Upsert,
 	WorkItem,
 } from '../src/plane/client.ts';
-import { PlaneApiError } from '../src/plane/client.ts';
 
 type StoredComment = CommentDetail & { projectId: string; workItemId: string };
 

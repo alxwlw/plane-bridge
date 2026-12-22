@@ -1,6 +1,7 @@
 import type { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 
+import { planeFailure } from '@alxwlw/plane-app/http';
 import { planeWebhook } from '@alxwlw/plane-app/webhook';
 import { jsonLog, type Log } from '@alxwlw/plane-kit/log';
 import { SerialQueue } from '@alxwlw/plane-kit/queue';
@@ -68,7 +69,10 @@ export function intervalEvery(tick: () => void, ms: number): () => void {
 	return () => clearInterval(timer);
 }
 
-/** The error's class name is all a log line gets: messages of failed calls may quote payloads. */
+/**
+ * A log line gets the error's class name, and for a failed Plane call the fields of `planeFailure`, never the message:
+ * messages of failed calls may quote payloads.
+ */
 const errorName = (error: unknown): string => {
 	try {
 		return error instanceof Error ? error.name : 'unknown';
@@ -205,7 +209,13 @@ export function startService(
 			runtime.warm().then(
 				() => log({ event: 'warm.ok', tenant }),
 				(error: unknown) =>
-					log({ event: 'warm.failed', level: 'warn', tenant, error: errorName(error) }),
+					log({
+						event: 'warm.failed',
+						level: 'warn',
+						tenant,
+						error: errorName(error),
+						...planeFailure(error),
+					}),
 			);
 	};
 	warm();

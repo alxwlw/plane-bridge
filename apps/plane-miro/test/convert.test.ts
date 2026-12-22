@@ -1,3 +1,4 @@
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
 import { boardLink } from '../src/card.ts';
@@ -9,7 +10,6 @@ import {
 	lockedItems,
 } from '../src/convert.ts';
 import { MiroApiError, MiroNotConnected } from '../src/miro/rest.ts';
-import { PlaneApiError } from '../src/plane/client.ts';
 import { syncWorkItem } from '../src/sync.ts';
 import { BOARD, gateCreateAppCard, MIRO_WRITES, seedItem, sticky, world } from './world.ts';
 

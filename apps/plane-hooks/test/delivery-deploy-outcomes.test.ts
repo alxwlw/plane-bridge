@@ -1,8 +1,8 @@
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
 import { handleDeploy } from '../src/delivery/deploy.ts';
 import { messages } from '../src/i18n.ts';
-import { PlaneApiError } from '../src/plane.ts';
 import { publishRelease, type ReleaseDraft, type ReleaseItem } from '../src/release.ts';
 import { tenantOf } from './config-fixture.ts';
 import { fact, keysOf, REPO, setup, squash } from './delivery-deploy-world.ts';

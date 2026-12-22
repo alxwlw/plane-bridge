@@ -1,8 +1,8 @@
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describeError } from '@alxwlw/plane-kit/log';
 import { describe, expect, test } from 'bun:test';
 
 import type { IncidentResult } from '../src/incident.ts';
-import { PlaneApiError } from '../src/plane.ts';
 import { MAX_BODY_BYTES } from '../src/server.ts';
 import { fixtureBytes } from './fixtures.ts';
 import {

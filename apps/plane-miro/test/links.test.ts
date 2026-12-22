@@ -1,10 +1,10 @@
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { readDelivery } from '@alxwlw/plane-app/webhook';
 import { describe, expect, test } from 'bun:test';
 
 import { boardLink } from '../src/card.ts';
 import { handleCommentLinks, handleLinkCreated, placeCardForLink } from '../src/links.ts';
 import { MiroApiError, MiroNotConnected } from '../src/miro/rest.ts';
-import { PlaneApiError } from '../src/plane/client.ts';
 import { type PlaneEvent, parsePlaneDelivery } from '../src/plane/webhook.ts';
 import { fixture } from './fixtures.ts';
 import { BOARD, seedItem, world } from './world.ts';

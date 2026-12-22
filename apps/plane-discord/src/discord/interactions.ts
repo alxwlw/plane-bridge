@@ -2,6 +2,7 @@
 // and `/plane-link KEY` (phase 3).
 // Order of every request: signature over the raw bytes, then parse, then claim, then dispatch. A modal must open
 // within 3 s (primary response, cache only); a form submit gets a deferred ephemeral reply and the work runs after it.
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { readBounded } from '@alxwlw/plane-kit/body';
 import { commentIds } from '@alxwlw/plane-kit/comment-id';
 import { esc, truncate } from '@alxwlw/plane-kit/html';
@@ -11,7 +12,7 @@ import type { Log } from '@alxwlw/plane-kit/log';
 
 import { messages } from '../i18n.ts';
 import type { TenantRuntime } from '../notify.ts';
-import { PlaneApiError, type ProjectSummary, type WorkItem } from '../plane/client.ts';
+import { type ProjectSummary, type WorkItem } from '../plane/client.ts';
 import type { Store } from '../store.ts';
 import { discordToPlaneHtml, planeMentionHtml, titleFrom } from '../text.ts';
 import { messageCommandKind, PLANE_COMMAND, PLANE_LINK_COMMAND } from './commands.ts';

@@ -1,5 +1,6 @@
 // Messages of a thread bound to a work item become Plane comments (design §3 stage 3, Discord → Plane).
 // Edits and deletions are not synced (design §9). Logs carry ids and reasons, never message text.
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { commentIds } from '@alxwlw/plane-kit/comment-id';
 import { esc, truncate } from '@alxwlw/plane-kit/html';
 import type { Log } from '@alxwlw/plane-kit/log';
@@ -8,7 +9,6 @@ import type { GatewayMessage } from './discord/gateway.ts';
 import { attachmentsHtml, isHidden, messageLinkHtml } from './discord/ix-common.ts';
 import { messages } from './i18n.ts';
 import type { TenantRuntime } from './notify.ts';
-import { PlaneApiError } from './plane/client.ts';
 import type { Store } from './store.ts';
 import { discordToPlaneHtml, planeMentionHtml } from './text.ts';
 

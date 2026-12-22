@@ -19,6 +19,7 @@ import { commandPayload, submitPayload } from './discord-harness.ts';
 import { Store } from '../src/store.ts';
 import { fixture } from './fixtures.ts';
 import {
+	ask,
 	ASSIGNEE,
 	CHANNEL,
 	delivery,
@@ -34,7 +35,6 @@ import {
 	SERVICE,
 	sign,
 	signed,
-	signer,
 	start,
 	TENANTS,
 	WORKSPACE,
@@ -321,6 +321,24 @@ describe('startService', () => {
 		});
 	});
 
+	test('прогрев: токен выдан, а API не отвечает — строка warm.failed называет статус 0 и причину', async () => {
+		const w = world();
+		const reached = w.options.fetch;
+		w.options.fetch = async (url, init) => {
+			if (new URL(url).pathname === '/auth/o/token/') return reached(url, init);
+			throw Object.assign(new TypeError('connect refused'), { code: 'ECONNREFUSED' });
+		};
+		start(w);
+		await w.until(() => w.entries().some((e) => e.event === 'warm.failed'));
+		expect(w.entries().find((e) => e.event === 'warm.failed')).toMatchObject({
+			level: 'warn',
+			tenant: 'acme',
+			error: 'PlaneApiError',
+			status: 0,
+			reason: 'ECONNREFUSED',
+		});
+	});
+
 	test('логгер, который бросает, не роняет ни запуск, ни ответ', async () => {
 		const w = world();
 		w.options.write = () => {
@@ -439,16 +457,6 @@ describe('startService: таймеры', () => {
 	});
 });
 
-/** An interaction signed by the test key, delivered to the real server over HTTP. */
-async function ask(base: string, payload: unknown) {
-	const signed = await signer.request(JSON.stringify(payload));
-	const res = await fetch(`${base}/discord/interactions`, {
-		method: 'POST',
-		body: await signed.text(),
-		headers: signed.headers,
-	});
-	return { status: res.status, body: (await res.json()) as any };
-}
 const UNMAPPED = '999999999999999999';
 const command = (channelId: string, id: string) =>
 	commandPayload({

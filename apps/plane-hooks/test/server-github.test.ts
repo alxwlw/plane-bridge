@@ -1,3 +1,4 @@
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { CYRILLIC } from '@alxwlw/plane-kit/testing';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,7 +8,6 @@ import { afterEach, describe, expect, test } from 'bun:test';
 
 import type { Tenant } from '../src/config.ts';
 import { messages } from '../src/i18n.ts';
-import { PlaneApiError } from '../src/plane.ts';
 import { Store } from '../src/store.ts';
 import { FakePlane } from './fake-plane.ts';
 import { INSTALLATION_ID } from './github-deliveries.ts';

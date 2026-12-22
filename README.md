@@ -85,7 +85,8 @@ Each app's Install checklist has the exact order, values and final check:
 
 - [`packages/plane-app`](packages/plane-app) — shared Plane App code: bot-token auth (`botTokenAuth`), the
   install redirect and callback (`planeSetupRedirect`, `planeOauthCallback`), the Plane webhook intake
-  (`planeWebhook`), the delivery journal with its silence rule (`Deliveries`) and an HTTP layer (`planeHttp`).
+  (`planeWebhook`), the delivery journal with its silence rule (`Deliveries`), an HTTP layer (`planeHttp`) and the
+  installation's bot user read through it (`installationBot`).
 - [`packages/plane-kit`](packages/plane-kit) — modules the Plane apps share: `body` (a request body read up to a
   limit), `html`, `queue`, `rate`, `ttl`, `log` and `capture` (the request-capture script behind each app's
   `scripts/capture.ts`), `locale` (the tenant languages), `links` (work item URLs) and `comment-id`, plus `testing`
