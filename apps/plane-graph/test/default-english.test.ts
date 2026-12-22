@@ -43,7 +43,7 @@ function setup(spec: CopySpec) {
 		store,
 		log: () => {},
 		now: () => NOW,
-		enqueue: () => {},
+		webhook: async () => new Response('ok'),
 		assets: new Map([['graph', 'console.log("graph")']]),
 		acceptRun: async () => true,
 	});

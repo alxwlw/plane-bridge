@@ -1,23 +1,18 @@
 // Adapted from apps/plane-miro/test/plane-webhook.test.ts.
-import { createHmac } from 'node:crypto';
-
+import { BadDelivery, readDelivery } from '@alxwlw/plane-app/webhook';
 import { describe, expect, test } from 'bun:test';
 
-import {
-	BadDelivery,
-	deliveryWorkspace,
-	parsePlaneDelivery,
-	type PlaneEvent,
-	verifyPlaneSignature,
-} from '../src/plane/webhook.ts';
+import { parsePlaneDelivery, type PlaneEvent } from '../src/plane/webhook.ts';
 import { fixture } from './fixtures.ts';
 
+const parseRaw = (headers: Headers, raw: string): PlaneEvent | null =>
+	parsePlaneDelivery(readDelivery('initech', headers, raw));
 const parse = (name: string, extra: Record<string, string> = {}): PlaneEvent | null => {
 	const fx = fixture(name);
-	return parsePlaneDelivery('initech', new Headers({ ...fx.headers, ...extra }), fx.raw);
+	return parseRaw(new Headers({ ...fx.headers, ...extra }), fx.raw);
 };
 const parseBody = (body: unknown, headers = new Headers()): PlaneEvent | null =>
-	parsePlaneDelivery('initech', headers, JSON.stringify(body));
+	parseRaw(headers, JSON.stringify(body));
 /** The fixture body after `edit` (deep copy). */
 function edited(name: string, edit: (body: any) => void): unknown {
 	const body = structuredClone(fixture(name).body) as any;
@@ -156,33 +151,6 @@ describe('parsePlaneDelivery: задача', () => {
 			expect(() => parseBody(body), message).toThrow(BadDelivery);
 			expect(() => parseBody(body)).toThrow(message);
 		}
-		expect(() => parsePlaneDelivery('t', new Headers(), 'not json')).toThrow(
-			'body is not an object',
-		);
-	});
-});
-
-describe('deliveryWorkspace и подпись', () => {
-	test('workspace_id берётся из тела; не JSON и не строка → null', () => {
-		const fx = fixture('plane-issue-state');
-		expect(deliveryWorkspace(fx.raw)).toBe((fx.body as any).workspace_id);
-		for (const raw of ['not json', 'null', '[]', '{}', '{"workspace_id":7}'])
-			expect(deliveryWorkspace(raw), raw).toBeNull();
-	});
-
-	test('подпись фикстуры сходится с test-secret и не сходится ни с чем иным', () => {
-		const fx = fixture('plane-issue-state');
-		const bytes = new TextEncoder().encode(fx.raw);
-		const sig = fx.headers['x-plane-signature']!;
-		expect(verifyPlaneSignature('test-secret', sig, bytes)).toBe(true);
-		expect(verifyPlaneSignature('test-secret', sig.toUpperCase(), bytes)).toBe(true);
-		expect(verifyPlaneSignature('other-secret', sig, bytes)).toBe(false);
-		expect(verifyPlaneSignature('test-secret', sig, new TextEncoder().encode(`${fx.raw} `))).toBe(
-			false,
-		);
-		for (const bad of [null, '', 'zz', sig.slice(2), `${sig}00`])
-			expect(verifyPlaneSignature('test-secret', bad, bytes), String(bad)).toBe(false);
-		const own = createHmac('sha256', 'k').update(bytes).digest('hex');
-		expect(verifyPlaneSignature('k', own, bytes)).toBe(true);
+		expect(() => parseRaw(new Headers(), 'not json')).toThrow('body is not an object');
 	});
 });

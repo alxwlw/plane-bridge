@@ -103,7 +103,7 @@ export async function demoHandler(locale: Locale): Promise<(req: Request) => Pro
 		store,
 		log: () => {},
 		now: () => Date.now(),
-		enqueue: () => {},
+		webhook: () => Promise.resolve(new Response('ok')),
 		assets: await buildWeb(join(ROOT, 'web')),
 		acceptRun: () => Promise.resolve(true),
 	});

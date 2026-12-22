@@ -191,7 +191,8 @@ Every 15 minutes, for each tenant (a failure of one never stops the others), log
 - **Stale copy.** The last successful reconcile older than 26 hours logs `watchdog.stale_sync` at `error`, at most
   once a day per tenant. A copy never synced is counted from the start.
 
-The watchdog keeps its alerts in memory, so a restart may repeat one. Once an hour the deduplication keys older
+An open silence alert is kept in the SQLite file, so a restart does not repeat `plane.silent`. Only
+`watchdog.stale_sync` is remembered in memory: a restart may repeat it. Once an hour the deduplication keys older
 than 30 days are deleted.
 
 ## Reconcile

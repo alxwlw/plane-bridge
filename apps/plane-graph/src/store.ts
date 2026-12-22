@@ -1,4 +1,5 @@
 // Adapted from apps/plane-miro/src/store.ts.
+import { Deliveries } from '@alxwlw/plane-app/webhook';
 import { Database } from 'bun:sqlite';
 
 import type {
@@ -76,21 +77,16 @@ const MARK_SELECT = `SELECT kind, from_id, to_id, item_id, label, run_id, added_
 	FROM marks`;
 const MARK_ORDER = 'ORDER BY added_at, kind, from_id, to_id, item_id, label';
 
-/** SQLite state: dedup keys, per-tenant heartbeat, the Plane copy, agent runs and their marks. */
+/** SQLite state: the Plane copy, agent runs and their marks; plane-app's delivery journal shares the connection. */
 export class Store {
 	readonly #db: Database;
+	readonly deliveries: Deliveries;
 
 	/** ':memory:' in tests. Creates the schema if missing. */
 	constructor(path: string) {
 		this.#db = new Database(path, { create: true });
 		this.#db.run('PRAGMA journal_mode = WAL');
-		this.#db.run('CREATE TABLE IF NOT EXISTS seen (key TEXT PRIMARY KEY, at INTEGER NOT NULL)');
-		this.#db.run(
-			`CREATE TABLE IF NOT EXISTS heartbeat (
-				tenant TEXT PRIMARY KEY,
-				last_event_at INTEGER
-			)`,
-		);
+		this.deliveries = new Deliveries(this.#db);
 		this.#db.run(
 			`CREATE TABLE IF NOT EXISTS sync (
 				tenant TEXT PRIMARY KEY,
@@ -158,36 +154,6 @@ export class Store {
 				PRIMARY KEY (tenant, kind, from_id, to_id, item_id, label)
 			)`,
 		);
-	}
-
-	/** Dedup: true the first time a key is seen. */
-	claim(key: string, now: number = Date.now()): boolean {
-		return (
-			this.#db.query('INSERT OR IGNORE INTO seen (key, at) VALUES (?, ?)').run(key, now).changes ===
-			1
-		);
-	}
-
-	prune(olderThanMs: number, now: number = Date.now()): number {
-		return this.#db.query('DELETE FROM seen WHERE at < ?').run(now - olderThanMs).changes;
-	}
-
-	touchEvent(tenant: string, at: number): void {
-		this.#db
-			.query(
-				`INSERT INTO heartbeat (tenant, last_event_at) VALUES (?, ?)
-				ON CONFLICT (tenant) DO UPDATE SET last_event_at = excluded.last_event_at`,
-			)
-			.run(tenant, at);
-	}
-
-	lastEventAt(tenant: string): number | null {
-		const row = this.#db
-			.query<{ last_event_at: number | null }, [string]>(
-				'SELECT last_event_at FROM heartbeat WHERE tenant = ?',
-			)
-			.get(tenant);
-		return row?.last_event_at ?? null;
 	}
 
 	/** Replaces one project's labels in the copy (an agent-made label the copy did not know yet). */

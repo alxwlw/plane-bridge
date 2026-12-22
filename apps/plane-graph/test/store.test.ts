@@ -1,4 +1,5 @@
 // Adapted from apps/plane-miro/test/store.test.ts.
+import type { LogEntry } from '@alxwlw/plane-kit/log';
 import { afterEach, describe, expect, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
@@ -64,38 +65,6 @@ function run(over: Partial<AgentRunIn> = {}): AgentRunIn {
 		...over,
 	};
 }
-
-describe('Store: дедуп и heartbeat', () => {
-	test('claim: первый раз true, второй false', () => {
-		const store = new Store(':memory:');
-		expect(store.claim('plane:acme:k1', 1000)).toBe(true);
-		expect(store.claim('plane:acme:k1', 2000)).toBe(false);
-		expect(store.claim('plane:acme:k2', 1000)).toBe(true);
-	});
-
-	test('prune удаляет ключи старше порога, свежие остаются', () => {
-		const store = new Store(':memory:');
-		store.claim('old', 1000);
-		store.claim('edge', 5000);
-		store.claim('fresh', 9000);
-		// threshold = 10000 - 5000 = 5000: strictly older than that goes
-		expect(store.prune(5000, 10_000)).toBe(1);
-		expect(store.claim('old', 10_000)).toBe(true);
-		expect(store.claim('edge', 10_000)).toBe(false);
-		expect(store.claim('fresh', 10_000)).toBe(false);
-	});
-
-	test('heartbeat: touchEvent → lastEventAt, у каждого тенанта свой', () => {
-		const store = new Store(':memory:');
-		expect(store.lastEventAt('acme')).toBeNull();
-		store.touchEvent('acme', 111);
-		store.touchEvent('beta', 5);
-		expect(store.lastEventAt('acme')).toBe(111);
-		store.touchEvent('acme', 333);
-		expect(store.lastEventAt('acme')).toBe(333);
-		expect(store.lastEventAt('beta')).toBe(5);
-	});
-});
 
 describe('Store: копия', () => {
 	test('копия читается как записана', () => {
@@ -389,24 +358,53 @@ describe('Store: файл', () => {
 	test('файл базы переживает переоткрытие', () => {
 		const path = tmpPath();
 		const a = new Store(path);
-		a.claim('k', 1000);
-		a.touchEvent('acme', 42);
+		a.deliveries.claim('k', 1000);
 		a.replaceCopy('acme', copyOf(), '2026-03-01T00:00:00Z');
 		a.putRun('acme', run(), 'now');
 		a.close();
-		expect(() => a.lastEventAt('acme')).toThrow();
+		expect(() => a.deliveries.claim('other', 1000)).toThrow();
 		const b = new Store(path);
-		expect(b.claim('k', 2000)).toBe(false);
-		expect(b.lastEventAt('acme')).toBe(42);
+		expect(b.deliveries.claim('k', 2000)).toBe(false);
 		expect(b.copy('acme').items).toHaveLength(2);
 		expect(b.marks('acme')).toHaveLength(3);
+		b.close();
+	});
+
+	test('база прежней версии: heartbeat без alerted_at открывается, ключи и копия на месте', async () => {
+		const path = tmpPath();
+		const a = new Store(path);
+		a.replaceCopy('acme', copyOf(), '2026-03-01T00:00:00Z');
+		a.close();
+		// the two journal tables as the previous version of the app created them
+		const old = new Database(path);
+		old.run('DROP TABLE seen');
+		old.run('DROP TABLE heartbeat');
+		old.run('CREATE TABLE seen (key TEXT PRIMARY KEY, at INTEGER NOT NULL)');
+		old.run('CREATE TABLE heartbeat (tenant TEXT PRIMARY KEY, last_event_at INTEGER)');
+		old.run("INSERT INTO seen (key, at) VALUES ('plane:acme:k1', 1000)");
+		old.run("INSERT INTO heartbeat (tenant, last_event_at) VALUES ('acme', 1000)");
+		old.close();
+
+		const b = new Store(path);
+		expect(b.deliveries.claim('plane:acme:k1', 2000)).toBe(false);
+		expect(b.copy('acme').items).toHaveLength(2);
+		const logs: LogEntry[] = [];
+		// started at the moment of the check: without the stored delivery time there would be no alert
+		await b.deliveries.checkSilence({
+			tenant: 'acme',
+			silenceHours: 72,
+			now: 1000 + 73 * 3_600_000,
+			startedAt: 1000 + 73 * 3_600_000,
+			log: (e) => logs.push(e),
+		});
+		expect(logs).toEqual([{ event: 'plane.silent', level: 'error', tenant: 'acme', hours: 73 }]);
 		b.close();
 	});
 
 	test('close сворачивает WAL: файла -wal на диске нет', () => {
 		const path = tmpPath();
 		const store = new Store(path);
-		store.touchEvent('acme', 1);
+		store.deliveries.touch('acme', 1);
 		store.close();
 		expect(existsSync(`${path}-wal`)).toBe(false);
 	});
