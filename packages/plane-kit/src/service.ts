@@ -34,7 +34,7 @@ export type App = {
 	longRequest?: (req: Request) => boolean;
 	ticks?: readonly Tick[];
 	sources?: readonly Source[];
-	/** Resolves when no accepted work is left. */
+	/** Resolves when no accepted work is left: queued jobs, and work that goes on behind a streamed response. */
 	idle?: () => Promise<void>;
 };
 

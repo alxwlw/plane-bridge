@@ -6,7 +6,7 @@ import type { Service } from '@alxwlw/plane-kit/service';
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 
 import { IDLE_TIMEOUT_S, startService } from '../src/index.ts';
-import { callTool } from './rpc.ts';
+import { callTool, MCP_HEADERS } from './rpc.ts';
 
 const APP = join(import.meta.dir, '..');
 const ENTRY = join(APP, 'src', 'main.ts');
@@ -113,6 +113,80 @@ async function start(
 	});
 	running.push(service);
 	return { service, reads };
+}
+
+/**
+ * `plane_create_item` whose client hangs up while Plane still holds the project list; `post` answers the create.
+ * Returns once the server has seen the client go. `seen` holds the log events and Plane's POST, in order.
+ */
+async function abandonedCreate(post: () => Response) {
+	const plane = fakePlane();
+	const listed = Promise.withResolvers<void>();
+	const reached = Promise.withResolvers<void>();
+	const gone = Promise.withResolvers<void>();
+	const seen: Record<string, unknown>[] = [];
+	const fetch: Fetch = async (url, init) => {
+		if (url.includes('/projects/?')) {
+			reached.resolve();
+			await listed.promise;
+		}
+		if (init.method === 'POST' && url.includes('/work-items/')) {
+			seen.push({ event: 'POST' });
+			return post();
+		}
+		return plane.fetch(url, init);
+	};
+	const serve = Bun.serve.bind(Bun);
+	const spy = spyOn(Bun, 'serve').mockImplementation(((options: Parameters<typeof serve>[0]) => {
+		const handle = options.fetch as (req: Request, srv: unknown) => unknown;
+		return serve({
+			...options,
+			fetch: (req: Request, srv: unknown) => {
+				req.signal.addEventListener('abort', () => gone.resolve());
+				return handle(req, srv);
+			},
+		} as never);
+	}) as never);
+	let started: Awaited<ReturnType<typeof start>>;
+	try {
+		started = await start(tenantsFile(ACME), fetch, (line) => seen.push(JSON.parse(line)));
+	} finally {
+		spy.mockRestore();
+	}
+	const { service } = started;
+	const client = new AbortController();
+	const call = globalThis
+		.fetch(`http://127.0.0.1:${service.port}/mcp`, {
+			method: 'POST',
+			signal: client.signal,
+			headers: { ...MCP_HEADERS, Host: 'plane-mcp' },
+			body: JSON.stringify({
+				jsonrpc: '2.0',
+				id: 1,
+				method: 'tools/call',
+				params: { name: 'plane_create_item', arguments: { project: 'WEB', title: 'x' } },
+			}),
+		})
+		.then((res) => res.text())
+		.catch(() => {});
+	await reached.promise;
+	client.abort();
+	await Promise.all([call, gone.promise]);
+	return { service, seen, listed };
+}
+
+/** Stops while the call still waits for Plane, lets Plane answer, and returns what happened after that. */
+async function stopDuring({ service, seen, listed }: Awaited<ReturnType<typeof abandonedCreate>>) {
+	const before = seen.length;
+	const stopped = service.stop();
+	// A stop that does not wait for the call is over long before this.
+	const early = await Promise.race([
+		stopped.then(() => 'stopped'),
+		Bun.sleep(100).then(() => 'waiting'),
+	]);
+	listed.resolve();
+	await stopped;
+	return { early, after: seen.slice(before).map(({ ts: _ts, ms: _ms, ...rest }) => rest) };
 }
 
 describe('startService', () => {
@@ -320,6 +394,32 @@ describe('startService', () => {
 			event: 'stopped',
 			level: 'warn',
 			drained: false,
+		});
+	});
+
+	test('a stop waits for a tool call whose client has gone', async () => {
+		const call = await abandonedCreate(() =>
+			Response.json({ id: ITEM, sequence_id: 32 }, { status: 201 }),
+		);
+		expect(await stopDuring(call)).toEqual({
+			early: 'waiting',
+			after: [
+				{ event: 'POST' },
+				{ event: 'tool', tool: 'plane_create_item', ok: true },
+				{ event: 'stopped', drained: true },
+			],
+		});
+	});
+
+	test('a call that fails after its client has gone does not make the stop reject', async () => {
+		const call = await abandonedCreate(() => new Response('broken', { status: 500 }));
+		expect(await stopDuring(call)).toEqual({
+			early: 'waiting',
+			after: [
+				{ event: 'POST' },
+				{ event: 'tool', tool: 'plane_create_item', ok: false },
+				{ event: 'stopped', drained: true },
+			],
 		});
 	});
 

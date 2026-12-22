@@ -30,7 +30,10 @@ export type ServiceOptions = ServeOptions &
 		write?: (line: string) => void;
 	};
 
-/** What plane-mcp is made of: the HTTP handler over a Plane client per tenant. No ticks, sources or queue. */
+/**
+ * What plane-mcp is made of: the HTTP handler over a Plane client per tenant, and `idle` over the tool calls in
+ * flight, those whose client has hung up included. No ticks, sources or queue.
+ */
 export function createApp(config: Config, deps: AppDeps): App {
 	const { log, fetch } = deps;
 	const workspaces: Workspace[] = config.tenants.map((tenant) => {
@@ -55,12 +58,17 @@ export function createApp(config: Config, deps: AppDeps): App {
 			plane: planeMcpClient(http),
 		};
 	});
+	const calls = new Set<Promise<unknown>>();
 	return {
 		fetch: createHandler({
 			deps: { workspaces, webUrl: config.planeWebUrl },
 			allowedHosts: config.allowedHosts,
 			log,
+			calls,
 		}),
+		idle: async () => {
+			while (calls.size > 0) await Promise.allSettled(calls);
+		},
 	};
 }
 

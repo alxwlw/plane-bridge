@@ -12,9 +12,11 @@ export function createHandler(opts: {
 	deps: ToolDeps;
 	allowedHosts: readonly string[];
 	log: Log;
+	/** The tool calls in flight, of all requests. */
+	calls: Set<Promise<unknown>>;
 }): (req: Request) => Promise<Response> {
 	// Stateless: each request gets a fresh server from the factory; 2025-era clients are served too (legacy default).
-	const mcp = createMcpHandler(() => buildMcpServer(opts.deps, opts.log), {
+	const mcp = createMcpHandler(() => buildMcpServer(opts.deps, opts.log, opts.calls), {
 		maxRequestBodySize: MAX_BODY_BYTES,
 	});
 	const allowedHosts = [...opts.allowedHosts];

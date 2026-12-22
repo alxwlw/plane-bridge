@@ -44,6 +44,7 @@ function setup(
 		deps: { workspaces, webUrl: 'https://web.example.com' },
 		allowedHosts: ['plane-mcp'],
 		log: (entry) => lines.push(entry),
+		calls: new Set(),
 	});
 	return { handler, lines, acmeCalls: a.calls, betaCalls: b.calls };
 }
