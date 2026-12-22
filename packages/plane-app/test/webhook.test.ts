@@ -160,6 +160,15 @@ describe('planeWebhook', () => {
 		expect(deliveries.claim(`plane:other:${ITEM}`, 0)).toBe(true);
 	});
 
+	test('ключ записан со временем доставки: через 30 суток после claim он ещё цел', async () => {
+		const { deliveries, handler } = setup();
+		await handler(signed(body()));
+		// the third reading of the clock: start, touch, claim
+		const claimedAt = 1_000 + 7 * 3;
+		deliveries.prune(claimedAt + 30 * 24 * HOUR);
+		expect(deliveries.claim(`plane:initech:${ITEM}`, 0)).toBe(false);
+	});
+
 	test('неверная подпись → bad_signature, тенант не живой', async () => {
 		const { deliveries, handler, accepted, logs } = setup();
 		const raw = body();

@@ -47,7 +47,10 @@ function toDelivery(tenant: string, headers: Headers, raw: string, body: unknown
 	return { tenant, event, action, body, id: headers.get('x-plane-delivery') || digest(raw) };
 }
 
-/** Raw request → delivery. For the parser tests: planeWebhook calls the same function. */
+/**
+ * Raw request → delivery, for the parser tests. planeWebhook builds its delivery by the same step, from the
+ * body it has already parsed to pick the tenant.
+ */
 export function readDelivery(tenant: string, headers: Headers, raw: string): PlaneDelivery {
 	return toDelivery(tenant, headers, raw, parseJson(raw));
 }
