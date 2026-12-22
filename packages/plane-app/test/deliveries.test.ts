@@ -108,6 +108,12 @@ test('у тенантов свои пороги и свои отметки', asy
 	deliveries.touch('other', T0 + 3 * HOUR);
 	await check(T0 + 3 * HOUR + 1, { silenceHours: 1 });
 	expect(lines).toStrictEqual([{ ...silent, hours: 2 }]);
+	// Nor does the open alert of one tenant hold back the alert of another, counted from its own delivery.
+	await check(T0 + 76 * HOUR, { tenant: 'other', silenceHours: 72 });
+	expect(lines).toStrictEqual([
+		{ ...silent, hours: 2 },
+		{ ...silent, tenant: 'other', hours: 73 },
+	]);
 });
 
 test('tell идёт раньше строки лога и получает новость', async () => {
