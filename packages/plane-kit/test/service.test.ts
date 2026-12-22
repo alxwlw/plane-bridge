@@ -442,6 +442,25 @@ describe('serve: stop', () => {
 		expect(lines.at(-1)).toEqual({ event: 'stopped', level: 'warn', drained: false });
 	});
 
+	test('a finished handler is not kept', async () => {
+		const spy = spyOn(Promise, 'allSettled');
+		try {
+			const { service, url } = start({
+				fetch: (req) => {
+					if (new URL(req.url).pathname === '/throws') throw new TypeError('secret-from-a-request');
+					return new Response('ok');
+				},
+			});
+			await (await fetch(url('/'))).text();
+			await (await fetch(url('/throws'))).text();
+			await service.stop();
+			// What the stop waits for: a server that runs for weeks must not collect its requests.
+			expect(spy.mock.calls.map(([handlers]) => [...handlers])).toEqual([[]]);
+		} finally {
+			spy.mockRestore();
+		}
+	});
+
 	test('stops in order', async () => {
 		const entered = gate();
 		const release = gate();
