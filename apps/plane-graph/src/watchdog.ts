@@ -1,5 +1,5 @@
 // Adapted from apps/plane-miro/src/watchdog.ts; the silence rule is plane-app's, the stale-sync check is new.
-import type { Log } from '@alxwlw/plane-kit/log';
+import { failure, type Log } from '@alxwlw/plane-kit/log';
 
 import type { Store } from './store.ts';
 
@@ -18,9 +18,6 @@ export type WatchdogState = {
 export const newWatchdogState = (): WatchdogState => ({
 	staleAt: new Map(),
 });
-
-/** The error's class name is all a log line gets: messages of failed calls may quote payloads. */
-const errorName = (error: unknown): string => (error instanceof Error ? error.name : 'unknown');
 
 /**
  * Per tenant: webhook silence and the age of the last successful reconcile (log lines only).
@@ -45,7 +42,7 @@ export async function checkHealth(deps: {
 			});
 			checkStaleSync(deps, id);
 		} catch (error) {
-			deps.log({ event: 'watchdog.failed', level: 'error', tenant: id, error: errorName(error) });
+			deps.log({ event: 'watchdog.failed', level: 'error', tenant: id, ...failure(error) });
 		}
 	}
 }

@@ -1,22 +1,18 @@
 // Adapted from apps/plane-miro/test/index.test.ts.
 import { createHmac } from 'node:crypto';
-import { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import process from 'node:process';
 
 import type { LogEntry } from '@alxwlw/plane-kit/log';
-import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { SerialQueue } from '@alxwlw/plane-kit/queue';
+import type { Service } from '@alxwlw/plane-kit/service';
+import { afterEach, describe, expect, jest, spyOn, test } from 'bun:test';
 
 import { PLANE_SCOPES } from '../src/config.ts';
 import type { CopyView } from '../src/contract.ts';
-import {
-	installProcessHandlers,
-	logUnhandled,
-	type Service,
-	type ServiceOptions,
-	startService,
-} from '../src/index.ts';
+import { type ServiceOptions, startService } from '../src/index.ts';
 import { Store } from '../src/store.ts';
 import { copyOf, idOf } from './copy-builder.ts';
 import { FakePlane } from './fake-plane.ts';
@@ -42,6 +38,7 @@ const TENANTS = JSON.stringify({
 });
 const T0 = Date.parse('2026-11-01T10:00:00.000Z');
 const MIN = 60_000;
+const DAY = 24 * 60 * MIN;
 
 const dirs: string[] = [];
 const running: Service[] = [];
@@ -49,6 +46,24 @@ afterEach(async () => {
 	for (const service of running.splice(0)) await service.stop();
 	for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
+
+/** A second tenant beside `acme`, with a workspace and secrets of its own. */
+function addBeta(w: { options: ServiceOptions; env: Record<string, string> }): void {
+	const acme = JSON.parse(TENANTS).tenants[0];
+	const beta = {
+		...acme,
+		id: 'beta',
+		workspaceSlug: 'second-ws',
+		workspaceId: '00000000-0000-4000-8000-000000000003',
+	};
+	w.options.readFile = () => JSON.stringify({ tenants: [acme, beta] });
+	Object.assign(w.env, {
+		PLANE_GRAPH_BETA_PLANE_SECRET: 'beta-plane-secret',
+		PLANE_GRAPH_BETA_WEBHOOK_SECRET: 'beta-webhook-secret',
+		PLANE_GRAPH_BETA_READ_KEY: 'beta-read-key',
+		PLANE_GRAPH_BETA_AGENT_KEY: 'beta-agent-key',
+	});
+}
 
 /** Plane in memory with the content of a copy; relations are reported from both ends, like Plane does. */
 function seed(plane: FakePlane, view: CopyView): void {
@@ -117,7 +132,7 @@ function world(withRelation = false) {
 	/** The reconcile timer that is armed now (not cancelled, not fired). */
 	const armed = (): Timer[] => timers.filter((t) => !t.cancelled && !t.fired);
 	const tickOf = (ms: number) => ticks.find((t) => t.ms === ms)?.tick as () => void;
-	return { plane, dbPath, clock, lines, entries, timers, armed, tickOf, options, env };
+	return { plane, dbPath, clock, lines, entries, timers, armed, ticks, tickOf, options, env };
 }
 
 async function start(w = world()) {
@@ -365,20 +380,7 @@ describe('клиент Plane', () => {
 
 	test('у каждого тенанта своё окно запросов', async () => {
 		const w = world();
-		const acme = JSON.parse(TENANTS).tenants[0];
-		const beta = {
-			...acme,
-			id: 'beta',
-			workspaceSlug: 'second-ws',
-			workspaceId: '00000000-0000-4000-8000-000000000003',
-		};
-		w.options.readFile = () => JSON.stringify({ tenants: [acme, beta] });
-		Object.assign(w.env, {
-			PLANE_GRAPH_BETA_PLANE_SECRET: 'beta-plane-secret',
-			PLANE_GRAPH_BETA_WEBHOOK_SECRET: 'beta-webhook-secret',
-			PLANE_GRAPH_BETA_READ_KEY: 'beta-read-key',
-			PLANE_GRAPH_BETA_AGENT_KEY: 'beta-agent-key',
-		});
+		addBeta(w);
 		const reads: Record<string, number> = {};
 		let n = 0;
 		w.options.plane = undefined;
@@ -433,6 +435,42 @@ describe('сверка по таймеру', () => {
 		await service.idle();
 		expect((await graph()).items.map((i) => i.key).sort()).toEqual(['ABC-1', 'ABC-3']);
 		expect(count(w.plane, 'listProjects')).toBe(2);
+	});
+
+	const failed = (w: ReturnType<typeof world>) =>
+		w.entries().filter((e) => e.event === 'reconcile.failed');
+	const boom = () => {
+		throw new TypeError('secret-from-a-request');
+	};
+	const line = () => ({
+		ts: expect.any(String),
+		event: 'reconcile.failed',
+		level: 'error' as const,
+		tenant: 'acme',
+		error: 'TypeError',
+		at: expect.stringMatching(/^test\/index\.test\.ts:\d+$/),
+	});
+
+	test('сверка бросила: reconcile.failed без текста ошибки, следующая через 10 минут', async () => {
+		const marks = spyOn(Store.prototype, 'marks').mockImplementation(boom);
+		try {
+			const { w } = await start();
+			expect(failed(w)).toEqual([line()]);
+			expect(w.armed().map((t) => t.ms)).toEqual([10 * MIN]);
+		} finally {
+			marks.mockRestore();
+		}
+	});
+
+	test('сверка не встала в очередь: reconcile.failed без текста ошибки, повтор через 10 минут', async () => {
+		const push = spyOn(SerialQueue.prototype, 'push').mockImplementation(boom);
+		try {
+			const { w } = await start();
+			expect(failed(w)).toEqual([line()]);
+			expect(w.armed().map((t) => t.ms)).toEqual([10 * MIN]);
+		} finally {
+			push.mockRestore();
+		}
 	});
 
 	test('сверка идёт задачей очереди тенанта: не рядом с обновлением задачи', async () => {
@@ -591,47 +629,233 @@ describe('периодические проверки', () => {
 		expect(of(next, 'plane.silent')).toEqual([]);
 	});
 
-	test('чистка: тик раз в час удаляет ключи старше 30 суток', async () => {
+	test('периоды: сторож 15 мин, чистка раз в сутки', async () => {
 		const { w } = await start();
+		expect(w.ticks.map((t) => t.ms)).toEqual([15 * MIN, DAY]);
+	});
+
+	test('чистка: при старте и раз в сутки удаляет ключи старше 30 суток', async () => {
+		const w = world();
 		const keys = new Store(w.dbPath);
-		const old = T0 - 31 * 24 * 3_600_000;
-		expect(keys.deliveries.claim('plane:acme:old', old)).toBe(true);
-		w.tickOf(60 * MIN)();
+		expect(keys.deliveries.claim('plane:acme:old', T0 - 31 * DAY)).toBe(true);
+		await start(w);
+		// gone right after the start, before any tick
 		expect(keys.deliveries.claim('plane:acme:old', T0)).toBe(true);
+		w.clock.ms += 31 * DAY;
+		w.tickOf(DAY)();
+		expect(keys.deliveries.claim('plane:acme:old', w.clock.ms)).toBe(true);
 		keys.close();
 	});
-});
 
-describe('installProcessHandlers', () => {
-	test('rejection логируется, процесс жив; SIGTERM и SIGINT вызывают shutdown', () => {
-		const proc = new EventEmitter();
-		const lines: unknown[] = [];
-		let shutdowns = 0;
-		installProcessHandlers(
-			proc,
-			(entry) => lines.push(entry),
-			() => void shutdowns++,
+	test('тики, упавшие целиком, — строки watchdog.failed и prune.failed без текста ошибки', async () => {
+		let broken = false;
+		const w = world();
+		w.options.now = () => {
+			if (broken) throw new TypeError('secret-from-a-request');
+			return T0;
+		};
+		await start(w);
+		w.lines.length = 0;
+		broken = true;
+		for (const { tick } of w.ticks) {
+			tick();
+			await flush();
+		}
+		broken = false;
+		expect(w.entries()).toEqual(
+			['watchdog.failed', 'prune.failed'].map((event) => ({
+				ts: expect.any(String),
+				event,
+				level: 'error',
+				error: 'TypeError',
+				at: expect.stringMatching(/^test\/index\.test\.ts:\d+$/),
+			})),
 		);
-		proc.emit('unhandledRejection', new RangeError('x'));
-		expect(lines).toEqual([{ event: 'unhandled.rejection', level: 'error', error: 'RangeError' }]);
-		expect(shutdowns).toBe(0);
-		proc.emit('SIGTERM');
-		expect(shutdowns).toBe(1);
-		proc.emit('SIGINT');
-		expect(shutdowns).toBe(2);
 	});
 });
 
-describe('logUnhandled', () => {
-	test('пишет класс ошибки, не текст; сбой журнала не пробрасывается', () => {
-		const lines: unknown[] = [];
-		logUnhandled((entry) => lines.push(entry))(new RangeError('секрет в тексте'));
-		expect(lines).toEqual([{ event: 'unhandled.rejection', level: 'error', error: 'RangeError' }]);
-		logUnhandled((entry) => lines.push(entry))('не ошибка');
-		expect(lines[1]).toEqual({ event: 'unhandled.rejection', level: 'error', error: 'unknown' });
-		const broken = logUnhandled(() => {
-			throw new Error('EPIPE');
+describe('два тенанта', () => {
+	/** Both tenants on a Plane of their own, whose reconcile waits until `release` of that tenant. */
+	function twoTenants() {
+		const w = world();
+		addBeta(w);
+		const planes = { acme: new FakePlane(), beta: new FakePlane() };
+		const release = { acme: () => {}, beta: () => {} };
+		for (const id of ['acme', 'beta'] as const) {
+			const gate = new Promise<void>((resolve) => {
+				release[id] = resolve;
+			});
+			const list = planes[id].listProjects.bind(planes[id]);
+			planes[id].listProjects = async () => {
+				await gate;
+				return list();
+			};
+		}
+		w.options.plane = (tenant) => planes[tenant.id as 'acme' | 'beta'];
+		return { w, release };
+	}
+	const tenantsOf = (w: ReturnType<typeof world>, event: string) =>
+		w
+			.entries()
+			.flatMap((e) => (e.event === event ? [e.tenant] : []))
+			.sort();
+
+	test('у каждого своя сверка на старте и свой таймер; остановка снимает оба', async () => {
+		const { w, release } = twoTenants();
+		release.acme();
+		release.beta();
+		const { service } = await start(w);
+		expect(w.entries().find((e) => e.event === 'listening')).toMatchObject({
+			tenants: [
+				{ id: 'acme', locale: 'ru', areaPrefix: 'код:' },
+				{ id: 'beta', locale: 'ru', areaPrefix: 'код:' },
+			],
 		});
-		expect(() => broken(new Error('x'))).not.toThrow();
+		expect(tenantsOf(w, 'sync.done')).toEqual(['acme', 'beta']);
+		const timers = w.armed();
+		expect(timers).toHaveLength(2);
+		await service.stop();
+		running.splice(0);
+		expect(timers.map((t) => t.cancelled)).toEqual([true, true]);
+	});
+
+	test('сторож проверяет обоих', async () => {
+		const { w, release } = twoTenants();
+		release.acme();
+		release.beta();
+		await start(w);
+		w.clock.ms += 100 * 3_600_000;
+		w.tickOf(15 * MIN)();
+		await flush();
+		expect(tenantsOf(w, 'plane.silent')).toEqual(['acme', 'beta']);
+	});
+
+	test.each([
+		['acme', 'beta'],
+		['beta', 'acme'],
+	] as const)('остановка и idle ждут очереди обоих: сначала %s, потом %s', async (first, last) => {
+		const { w, release } = twoTenants();
+		const service = await startService(w.env, w.options);
+		running.push(service);
+		let idle = false;
+		void service.idle().then(() => {
+			idle = true;
+		});
+		let stopped = false;
+		const stopping = service.stop().then(() => {
+			stopped = true;
+		});
+		release[first]();
+		await flush();
+		expect({ idle, stopped }).toEqual({ idle: false, stopped: false });
+		release[last]();
+		await stopping;
+		expect(idle).toBe(true);
+		expect(w.entries().find((e) => e.event === 'stopped')).toEqual({
+			ts: expect.any(String),
+			event: 'stopped',
+			drained: true,
+		});
+		// stopped before the reconciles ended: neither tenant arms a timer
+		expect(w.timers).toEqual([]);
+	});
+});
+
+describe('оболочка', () => {
+	test('остановка закрывает порт, снимает тики и закрывает базу', async () => {
+		const w = world();
+		let cancelled = 0;
+		w.options.every = () => () => void cancelled++;
+		const { service, url } = await start(w);
+		running.pop();
+		const closed = spyOn(Store.prototype, 'close');
+		try {
+			await service.stop();
+			expect(closed).toHaveBeenCalledTimes(1);
+		} finally {
+			closed.mockRestore();
+		}
+		expect(cancelled).toBe(2);
+		await expect(fetch(url('/healthz'))).rejects.toThrow();
+	});
+
+	test('без listenPort порт берётся из конфига; таймаут простоя — 10 с, idleTimeoutS его меняет', async () => {
+		const served = spyOn(Bun, 'serve').mockImplementation(
+			(options) =>
+				({
+					port: (options as { port: number }).port,
+					stop: async () => {},
+				}) as unknown as ReturnType<typeof Bun.serve>,
+		);
+		try {
+			const w = world();
+			w.options.listenPort = undefined;
+			w.env.PORT = '9123';
+			const { service } = await start(w);
+			expect(service.port).toBe(9123);
+			w.options.idleTimeoutS = 3;
+			await start(w);
+			expect(served.mock.calls.map(([o]) => (o as { idleTimeout?: number }).idleTimeout)).toEqual([
+				10, 3,
+			]);
+		} finally {
+			for (const service of running.splice(0)) await service.stop();
+			served.mockRestore();
+		}
+	});
+
+	test('без after и now таймер сверки и часы настоящие, остановка таймер снимает', async () => {
+		jest.useFakeTimers();
+		jest.setSystemTime(T0);
+		try {
+			const w = world();
+			w.options.after = undefined;
+			w.options.now = undefined;
+			const { service } = await start(w);
+			expect(jest.getTimerCount()).toBe(1);
+			jest.advanceTimersByTime(Date.parse('2026-11-02T03:00:00.000Z') - T0 - 1);
+			expect(count(w.plane, 'listProjects')).toBe(1);
+			jest.advanceTimersByTime(1);
+			await service.idle();
+			expect(count(w.plane, 'listProjects')).toBe(2);
+			await service.stop();
+			running.splice(0);
+			expect(jest.getTimerCount()).toBe(0);
+		} finally {
+			jest.useRealTimers();
+		}
+	});
+
+	test('логгер, который бросает, не роняет ни запуск, ни сбой маршрута, ни callback', async () => {
+		const w = world();
+		const events: string[] = [];
+		w.options.write = (line) => {
+			events.push((JSON.parse(line) as LogEntry).event);
+			throw new Error('EPIPE');
+		};
+		const { url } = await start(w);
+		const copy = spyOn(Store.prototype, 'copy').mockImplementation(() => {
+			throw new Error('boom');
+		});
+		try {
+			expect((await fetch(url(`/t/acme/graph.json?k=${READ_KEY}`))).status).toBe(500);
+		} finally {
+			copy.mockRestore();
+		}
+		const callback = await fetch(url('/plane/oauth/callback?app_installation_id=inst-1'));
+		expect(callback.status).toBe(200);
+		expect(events).toContain('http.failed');
+		expect(events).toContain('plane.installed');
+	});
+
+	test('запуск процесса с плохим конфигом → код 1 и имена переменных в stderr', async () => {
+		// `--no-orphans`: a runner that is killed takes the process with it.
+		const proc = Bun.spawn(
+			[process.execPath, '--no-orphans', join(import.meta.dir, '..', 'src', 'index.ts')],
+			{ env: { PATH: process.env.PATH ?? '' }, stdout: 'pipe', stderr: 'pipe' },
+		);
+		const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
+		expect(code).toBe(1);
+		expect(stderr).toContain('PLANE_GRAPH_PLANE_URL');
 	});
 });

@@ -129,6 +129,13 @@ workspace slug.
    a change of `tenants.json` needs `docker compose restart plane-graph`; a change of env needs
    `docker compose up -d --force-recreate plane-graph`.
 
+   A stop (`SIGTERM` or `SIGINT`: a new image, a restart) refuses new connections, waits up to 8 s for the requests
+   in flight and the queued jobs, then closes the database and logs `stopped` with `"drained":true`; if the work
+   did not fit (a stop during a reconcile, say), the line is a `warn` with `"drained":false` and what was left of
+   the queues is lost. A step of the stop that fails logs `stop.failed`, the other steps still run and the exit
+   code is 1. Do not set `stop_grace_period` (or `docker stop -t`) below 10 s, the Docker default: the container
+   could be killed before the database is closed.
+
    You see the `listening` line with `"id":"acme"` in `docker logs plane-graph`, and
    `curl https://plane-graph.example.com/healthz` answers `ok`. A `sync.failed` line follows while the
    installation id is a placeholder, and repeats every 10 minutes until step 6. All variables are in [Configuration](#configuration); a wrong value stops the
@@ -174,7 +181,7 @@ workspace slug.
 | `GET /assets/graph.js`                     | The bundled front end, no key                                                    |
 | `GET /t/<tenant>/snapshot.json`            | The whole copy plus waves and cycles; `Authorization: Bearer <agent key>`        |
 | `POST /t/<tenant>/agent-runs`              | A run of the agent, a JSON body up to 1 MiB; `Authorization: Bearer <agent key>` |
-| `GET /healthz`                             | `ok`                                                                             |
+| `GET /healthz`, `HEAD /healthz`            | `ok`; any other method answers 405                                               |
 
 The read key opens the graph only; the agent key opens `snapshot.json` and `agent-runs` only. Keys are compared in
 constant time. An unknown tenant is `404`; a wrong, missing or empty key is `401 {"error":"unauthorized"}`.
@@ -192,8 +199,8 @@ Every 15 minutes, for each tenant (a failure of one never stops the others), log
   once a day per tenant. A copy never synced is counted from the start.
 
 An open silence alert is kept in the SQLite file, so a restart does not repeat `plane.silent`. Only
-`watchdog.stale_sync` is remembered in memory: a restart may repeat it. Once an hour the deduplication keys older
-than 30 days are deleted.
+`watchdog.stale_sync` is remembered in memory: a restart may repeat it. At the start and then once a day the
+deduplication keys older than 30 days are deleted.
 
 ## Reconcile
 
@@ -302,14 +309,14 @@ a plain click on a task therefore shows a hint; Ctrl/⌘+click or the middle mou
 
 ## Operations
 
-- **Logs** are one JSON line per event on stdout: `{ts, event, tenant?, …ids, ms?, error?}`. Secrets, keys,
+- **Logs** are one JSON line per event on stdout: `{ts, event, tenant?, …ids, ms?, error?, code?, at?}`. Secrets, keys,
   tokens and the titles and descriptions of work items never reach them. There is no access log: failures are
   logged by route; no query string or header is logged.
 - **State** is one SQLite file (`/data`, a named volume): deduplication keys, the copy, the agent's runs and
   marks, the watchdog heartbeat. Losing it costs the history of the agent's runs and the deduplication window;
   the next reconcile rebuilds the copy from Plane.
-- **Queue** is in memory, one per tenant: a restart drops the events not yet handled, and the reconcile at start
-  covers them. A retryable failure is retried after 1 s, 5 s and 30 s.
+- **Queue** is in memory, one per tenant: a restart drops the events not handled within the 8 s of the stop, and the
+  reconcile at start covers them. A retryable failure is retried after 1 s, 5 s and 30 s.
 
 ## Image
 
