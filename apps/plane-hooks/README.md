@@ -554,7 +554,8 @@ One SQLite file (`PLANE_HOOKS_DB`, `/data` on a named volume — the image hands
   One that still fails after the retries (1 s, 5 s, 30 s for a 5xx, 429 or a dropped connection) stays `failed` and
   logs `job.dropped`. A GitHub delivery, a check run and a Vercel event are saved under their own key. Done ones are
   kept 14 days, so a GitHub redelivery or a Vercel repeat of one is recognised; a Redeliver of a failed one runs it
-  again.
+  again. The incident of a deploy is a job of its own: when only that job failed, the delivery is done, so a Redeliver
+  or a Vercel repeat of it answers `200 duplicate`, and only `scripts/inbox.ts retry` runs the incident again.
 - **Deploy cursor** — per tenant, repository and environment: the last handled sha and the time of its deploy.
 - **Journal** of status transitions (work item, from, to, cause, time), kept 180 days.
 
@@ -586,7 +587,7 @@ an `annotation` field; each carries `title`, `env` and `source`.
 
 - `annotation: "deploy"` — the `deploy.marked` line only: one for every finished rollout to an environment, successful
   or failed, none for a preview or a Vercel rollback without a commit. A successful deploy is marked after its work: one
-  whose job ends `failed` has no mark until `inbox.ts retry` runs it through. The line has `sha` when the event names a
+  whose job ends `failed` has no mark until the job is run again. The line has `sha` when the event names a
   commit, which a failed Dokploy build never does. GitHub deploys, failed ones too, are marked only in the environments
   of the repository's `delivery.repos` rule, and a successful one not when it is older than the last one of its
   environment or no App covers the repository. A deploy Vercel made is marked by the Vercel input when the tenant has
@@ -657,5 +658,6 @@ Scripts that talk to live systems need real credentials, so they are run by hand
   (the App id comes from `tenants.json`, the delivery id is fresh). Inside the container the env is already there:
   `docker exec -i <container> bun scripts/replay.ts acme grafana < grafana-firing.json`. The target is
   `http://localhost:$PORT` (`8080` without `PORT`) unless `PLANE_HOOKS_URL` names another hub. A Vercel body whose
-  event `id` is already done or pending answers `200 duplicate`: replaying it does nothing.
+  event `id`, or a `check_run` body whose run id, is already done or pending answers `200 duplicate`: replaying it does
+  nothing.
 - `scripts/capture.ts` and `scripts/sanitize-fixture.ts` record live deliveries and turn them into fixtures.

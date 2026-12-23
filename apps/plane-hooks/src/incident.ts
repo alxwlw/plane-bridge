@@ -215,13 +215,14 @@ export async function resolveIncidentProject(plane: PlaneApi, identifier: string
 }
 
 /**
- * Reports one incident signal and writes its line (with the mark `annotate` gives for the outcome).
+ * Reports one incident signal and writes its line; a written report also gets the mark `annotate` gives for it.
  * A failure is returned, not thrown: the HTTP path answers 502, a job rethrows it for the queue.
  */
 export async function reportLogged(
 	ctx: { tenant: string; incidents: IncidentReporter; log: Log },
 	report: IncidentReport,
 	options: {
+		/** The mark of a written report, by its action; a failed one has none. */
 		annotate?: (action: string) => LineMark | undefined;
 		/** True — the caller writes its own line for this error. */
 		quiet?: (error: unknown) => boolean;
@@ -248,7 +249,6 @@ export async function reportLogged(
 				action: 'error',
 				workItemId: null,
 				ms: since(started),
-				...options.annotate?.('error'),
 				error: describeError(error),
 			});
 		}

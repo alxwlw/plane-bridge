@@ -7,7 +7,7 @@ const SCHEMA_VERSION = 2;
 /** How long a write waits for another connection's lock before "database is locked". */
 const BUSY_TIMEOUT_MS = 5_000;
 const DAY_MS = 86_400_000;
-/** Done deliveries stay this long: a GitHub redelivery within the window is recognised as a duplicate. */
+/** Done deliveries stay this long: a repeat of a keyed one (GitHub delivery, check run, Vercel event) is a duplicate. */
 const KEEP_DONE_MS = 14 * DAY_MS;
 const KEEP_JOURNAL_MS = 180 * DAY_MS;
 
