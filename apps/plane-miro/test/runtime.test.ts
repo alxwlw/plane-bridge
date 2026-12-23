@@ -43,6 +43,41 @@ describe('createRuntime', () => {
 		expect((await rt.projects()).map((p) => p.identifier)).toEqual(['LAB']);
 	});
 
+	test('appInstallationId заглавными: бот находится в списке установок', async () => {
+		const file = {
+			tenants: [
+				{
+					id: 'acme',
+					workspace: 'example-ws',
+					workspaceId: '00000000-0000-4000-8000-000000000001',
+					plane: {
+						clientId: 'example-client-id',
+						appInstallationId: '0000000E-0000-4000-8000-00000000000F',
+					},
+					miro: { teamId: '3458764500000000001' },
+					embed: false,
+				},
+			],
+		};
+		const tenant = loadConfig(env(), read(JSON.stringify(file))).tenants[0];
+		if (tenant === undefined) throw new Error('tenant');
+		const rt = createRuntime(tenant, {
+			planeUrl: 'https://plane.example.com',
+			store: new Store(':memory:'),
+			fetch: async (url) => {
+				if (url.endsWith('/auth/o/token/'))
+					return Response.json({ access_token: 'bot-1', expires_in: 3600 });
+				if (url.includes('/auth/o/app-installation/'))
+					return Response.json([
+						{ id: '0000000e-0000-4000-8000-000000000001', app_bot: 'other-bot' },
+						{ id: '0000000e-0000-4000-8000-00000000000f', app_bot: 'bot-user' },
+					]);
+				return new Response(null, { status: 404 });
+			},
+		});
+		expect(await rt.plane.botUserId()).toBe('bot-user');
+	});
+
 	test('кэш живёт десять минут', () => {
 		expect(CACHE_TTL_MS).toBe(600_000);
 		expect(MISS_REFRESH_MS).toBe(30_000);

@@ -122,6 +122,12 @@ describe('loadConfig', () => {
 		expect(config.tenants[1]?.hiddenProjects).toEqual(['00000000-0000-4000-8000-000000000013']);
 	});
 
+	test('appInstallationId не в форме UUID (заглушка) читается как записан', () => {
+		const file = example();
+		file.tenants[0]!.plane.appInstallationId = 'Placeholder';
+		expect(load(file).tenants[0]?.auth.appInstallationId).toBe('Placeholder');
+	});
+
 	test('без silenceHours и hiddenProjects — значения по умолчанию', () => {
 		const file = example();
 		delete file.tenants[0]!.silenceHours;

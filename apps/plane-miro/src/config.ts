@@ -187,6 +187,8 @@ function parseTenant(
 		unknownKeys(raw.plane, ['clientId', 'appInstallationId'], `${at}.plane`);
 		clientId = str(raw.plane, 'clientId', `${at}.plane`);
 		appInstallationId = str(raw.plane, 'appInstallationId', `${at}.plane`);
+		// installationBot compares the id exactly: a UUID goes to lower case, a placeholder stays as written.
+		if (UUID.test(appInstallationId)) appInstallationId = appInstallationId.toLowerCase();
 	}
 
 	let miroTeamId = '';
