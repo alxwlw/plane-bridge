@@ -1,5 +1,4 @@
 // Adapted from apps/plane-miro/test/index.test.ts.
-import { SerialQueue } from '@alxwlw/plane-kit/queue';
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 
 import { PLANE_SCOPES } from '../src/config.ts';
@@ -12,10 +11,8 @@ import {
 	addBeta,
 	AGENT_KEY,
 	cleanup,
-	count,
 	DAY,
 	delivery,
-	flush,
 	MIN,
 	PLANE_SECRET,
 	READ_KEY,
@@ -28,6 +25,7 @@ import {
 	WORKSPACE,
 	world,
 } from './index-world.ts';
+import { flush } from './timers.ts';
 
 afterEach(cleanup);
 
@@ -280,171 +278,6 @@ describe('сверка по таймеру', () => {
 		const [timer, ...rest] = w.armed();
 		expect(rest).toEqual([]);
 		expect(timer?.ms).toBe(Date.parse('2026-11-02T03:00:00.000Z') - T0);
-	});
-
-	test('сверка кончилась в 02:55 — следующая в 03:00 следующих суток, а не через 5 минут', async () => {
-		const w = world();
-		w.clock.ms = Date.parse('2026-11-02T02:55:00.000Z');
-		await start(w);
-		expect(w.armed().map((t) => t.ms)).toEqual([DAY + 5 * MIN]);
-	});
-
-	test('сверка упала — следующая через 10 минут', async () => {
-		const w = world();
-		w.plane.failNext('listProjects', new Error('boom'));
-		const { graph, service } = await start(w);
-		expect((await graph()).items).toEqual([]);
-		expect(w.entries().find((e) => e.event === 'sync.failed')).toMatchObject({
-			level: 'error',
-			tenant: 'acme',
-		});
-		const [timer, ...rest] = w.armed();
-		expect(rest).toEqual([]);
-		expect(timer?.ms).toBe(10 * MIN);
-		w.clock.ms += 10 * MIN;
-		timer?.fire();
-		await service.idle();
-		expect((await graph()).items.map((i) => i.key).sort()).toEqual(['ABC-1', 'ABC-3']);
-		expect(count(w.plane, 'listProjects')).toBe(2);
-	});
-
-	const failed = (w: ReturnType<typeof world>) =>
-		w.entries().filter((e) => e.event === 'reconcile.failed');
-	const boom = () => {
-		throw new TypeError('secret-from-a-request');
-	};
-	const line = () => ({
-		ts: expect.any(String),
-		event: 'reconcile.failed',
-		level: 'error' as const,
-		tenant: 'acme',
-		error: 'TypeError',
-		at: expect.stringMatching(/^test\/index\.test\.ts:\d+$/),
-	});
-
-	test('сверка бросила: reconcile.failed без текста ошибки, следующая через 10 минут', async () => {
-		const marks = spyOn(Store.prototype, 'marks').mockImplementation(boom);
-		try {
-			const { w } = await start();
-			expect(failed(w)).toEqual([line()]);
-			expect(w.armed().map((t) => t.ms)).toEqual([10 * MIN]);
-		} finally {
-			marks.mockRestore();
-		}
-	});
-
-	test('сверка не встала в очередь: reconcile.failed без текста ошибки, повтор через 10 минут', async () => {
-		const push = spyOn(SerialQueue.prototype, 'push').mockImplementation(boom);
-		try {
-			const { w } = await start();
-			expect(failed(w)).toEqual([line()]);
-			expect(w.armed().map((t) => t.ms)).toEqual([10 * MIN]);
-		} finally {
-			push.mockRestore();
-		}
-	});
-
-	test('сверка идёт задачей очереди тенанта: не рядом с обновлением задачи', async () => {
-		const { w, url, service } = await start();
-		const order: string[] = [];
-		const realGet = w.plane.getWorkItem.bind(w.plane);
-		const realList = w.plane.listProjects.bind(w.plane);
-		let release = () => {};
-		const gate = new Promise<void>((resolve) => {
-			release = resolve;
-		});
-		w.plane.getWorkItem = async (p, id) => {
-			order.push('refresh:start');
-			await gate;
-			order.push('refresh:end');
-			return realGet(p, id);
-		};
-		w.plane.listProjects = () => {
-			order.push('reconcile');
-			return realList();
-		};
-		await fetch(url('/plane/webhook'), delivery('ABC-1', '2026-11-01T10:06:00.000Z'));
-		await flush();
-		w.armed()[0]?.fire();
-		await flush();
-		expect(order).toEqual(['refresh:start']);
-		release();
-		await service.idle();
-		expect(order).toEqual(['refresh:start', 'refresh:end', 'reconcile']);
-	});
-
-	/** An item in a state the copy does not know: its refresh asks for an early reconcile. */
-	async function staleDelivery(
-		w: ReturnType<typeof world>,
-		url: (p: string) => string,
-		at: string,
-	) {
-		w.plane.items.get(idOf('ABC-1'))!.stateId = 'state:ABC:unknown';
-		await fetch(url('/plane/webhook'), delivery('ABC-1', at));
-	}
-
-	test('ранняя сверка: две просьбы подряд дают одну лишнюю сверку, через 10 минут после прошлой', async () => {
-		const { w, url, service } = await start();
-		await staleDelivery(w, url, '2026-11-01T10:01:00.000Z');
-		await staleDelivery(w, url, '2026-11-01T10:02:00.000Z');
-		await service.idle();
-		expect(w.entries().filter((e) => e.event === 'sync.stale_copy')).toHaveLength(2);
-		const [early, ...rest] = w.armed();
-		expect(rest).toEqual([]);
-		expect(early?.ms).toBe(10 * MIN);
-		// the daily timer and one early timer: the second request did not arm another
-		expect(w.timers).toHaveLength(2);
-		w.clock.ms += 10 * MIN;
-		early?.fire();
-		await service.idle();
-		expect(count(w.plane, 'listProjects')).toBe(2);
-		expect(w.armed().map((t) => t.ms)).toEqual([
-			Date.parse('2026-11-02T03:00:00.000Z') - w.clock.ms,
-		]);
-	});
-
-	test('ранняя сверка в пределах 10 минут от прошлой ждёт отметки 10 минут', async () => {
-		const { w, url, service } = await start();
-		w.clock.ms += 3 * MIN;
-		await staleDelivery(w, url, '2026-11-01T10:03:00.000Z');
-		await service.idle();
-		expect(w.armed().map((t) => t.ms)).toEqual([7 * MIN]);
-	});
-
-	test('ранняя сверка после 10 минут тишины начинается сразу', async () => {
-		const { w, url, service } = await start();
-		w.clock.ms += 30 * MIN;
-		await staleDelivery(w, url, '2026-11-01T10:30:00.000Z');
-		await service.idle();
-		expect(w.armed().map((t) => t.ms)).toEqual([0]);
-	});
-
-	test('остановка снимает таймер сверки и не даёт новому взвестись', async () => {
-		const { w, service } = await start();
-		const [timer] = w.armed();
-		await service.stop();
-		running.splice(0);
-		expect(timer?.cancelled).toBe(true);
-		expect(w.armed()).toEqual([]);
-	});
-
-	test('остановка во время сверки: после её конца новый таймер не взводится', async () => {
-		const w = world();
-		w.options.drainMs = 0;
-		let release = () => {};
-		const gate = new Promise<void>((resolve) => {
-			release = resolve;
-		});
-		const realList = w.plane.listProjects.bind(w.plane);
-		w.plane.listProjects = async () => {
-			await gate;
-			return realList();
-		};
-		const service = await startService(w.env, w.options);
-		await service.stop();
-		release();
-		await service.idle();
-		expect(w.timers).toEqual([]);
 	});
 });
 

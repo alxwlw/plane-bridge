@@ -1,6 +1,6 @@
 // Sync layer: Plane reader -> SQLite store. Reconcile, webhook-driven refreshes, agent mark checks.
-import type { Log } from '@alxwlw/plane-kit/log';
-import type { SerialQueue } from '@alxwlw/plane-kit/queue';
+import { failure, type Log } from '@alxwlw/plane-kit/log';
+import { SerialQueue } from '@alxwlw/plane-kit/queue';
 
 import type { AgentRunIn, CopyData, Edge, ItemRow, LabelRename, MarkKey } from './contract.ts';
 import type { PlaneReader } from './plane/client.ts';
@@ -18,7 +18,7 @@ export interface SyncDeps {
 }
 
 /** The next reconcile starts no sooner than this after the previous one finished. */
-export const MIN_RECONCILE_GAP_MS = 10 * 60_000;
+const MIN_RECONCILE_GAP_MS = 10 * 60_000;
 const RECONCILE_HOUR_UTC = 3;
 
 const describeError = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -268,11 +268,122 @@ export function createRefresher(d: SyncDeps, queue: SerialQueue): (ev: PlaneEven
 }
 
 /** `now` is the end of the last reconcile; the mark is the gap after it. ok -> the first 03:00 UTC not before the mark, else the mark. */
-export function nextReconcileAt(now: Date, lastOk: boolean): Date {
+function nextReconcileAt(now: Date, lastOk: boolean): Date {
 	const mark = new Date(now.getTime() + MIN_RECONCILE_GAP_MS);
 	if (!lastOk) return mark;
 	const next = new Date(mark);
 	next.setUTCHours(RECONCILE_HOUR_UTC, 0, 0, 0);
 	if (next.getTime() < mark.getTime()) next.setUTCDate(next.getUTCDate() + 1);
 	return next;
+}
+
+/** Runs `fire` once after `ms`; returns the canceller. */
+export type After = (fire: () => void, ms: number) => () => void;
+
+function timeoutAfter(fire: () => void, ms: number): () => void {
+	const timer = setTimeout(fire, ms);
+	return () => clearTimeout(timer);
+}
+
+/** The copy of one tenant kept in step with Plane. A `Source` of the shell. */
+export type TenantSync = {
+	/** The first reconcile; from then on the module schedules the next one itself. */
+	start: () => void;
+	/** No reconcile starts from here on; one that is running goes on. */
+	stop: () => void;
+	/** The `accept` of `planeWebhook`: never throws. */
+	accept: (event: PlaneEvent) => void;
+	/** true: a new run; false: a runId seen before. */
+	acceptRun: (run: AgentRunIn) => Promise<boolean>;
+	/** Resolves when the queue of the tenant is empty. */
+	idle: () => Promise<void>;
+};
+
+/**
+ * One queue per tenant: a reconcile is always a job of it, never beside an item refresh, because
+ * `replaceCopy` after a long read would overwrite the writes made meanwhile. The next reconcile starts no
+ * sooner than 10 minutes after the previous one finished: after a failure at that mark, after a success at
+ * the first 03:00 UTC not before it, and earlier only on the request of a refresh that found the copy stale.
+ */
+export function createTenantSync(o: {
+	tenant: string;
+	plane: PlaneReader;
+	store: Store;
+	log: Log;
+	now: () => number;
+	/** Every wait of the module goes through it; default: `setTimeout`. */
+	after?: After;
+}): TenantSync {
+	const { tenant, store, log, now } = o;
+	const after = o.after ?? timeoutAfter;
+	const queue = new SerialQueue({
+		log: ({ event, ...rest }) =>
+			log({ event, level: event === 'job.dropped' ? 'error' : 'warn', tenant, ...rest }),
+		sleep: (ms) => new Promise((resolve) => after(resolve, ms)),
+	});
+	const deps: SyncDeps = {
+		tenant,
+		plane: o.plane,
+		store,
+		log,
+		now: () => new Date(now()),
+		requestReconcile,
+	};
+	const accept = createRefresher(deps, queue);
+
+	let lastFinish = Number.NEGATIVE_INFINITY;
+	// the armed timer and its moment
+	let cancel: (() => void) | null = null;
+	let nextAt = Number.POSITIVE_INFINITY;
+	// a reconcile is queued or running
+	let busy = false;
+	let stopped = false;
+
+	function arm(at: number): void {
+		cancel?.();
+		nextAt = at;
+		cancel = after(queueReconcile, Math.max(0, at - now()));
+	}
+
+	function queueReconcile(): void {
+		busy = true;
+		queue.push(`reconcile:${tenant}`, async () => {
+			// stopped while it waited for its turn
+			if (stopped) return;
+			let ok = false;
+			try {
+				ok = await reconcile(deps);
+			} catch (error) {
+				log({ event: 'reconcile.failed', level: 'error', tenant, ...failure(error) });
+			} finally {
+				// Every exit re-arms: a throw must not leave the tenant without a next reconcile.
+				finished(ok);
+			}
+		});
+	}
+
+	function finished(ok: boolean): void {
+		busy = false;
+		lastFinish = now();
+		// `stop` may have come during the reconcile
+		if (!stopped) arm(nextReconcileAt(new Date(lastFinish), ok).getTime());
+	}
+
+	/** Pulls the next reconcile forward to the 10-minute mark, or to now when the mark has passed. */
+	function requestReconcile(): void {
+		if (busy || stopped) return;
+		const at = Math.max(now(), lastFinish + MIN_RECONCILE_GAP_MS);
+		if (at < nextAt) arm(at);
+	}
+
+	return {
+		start: queueReconcile,
+		stop: () => {
+			stopped = true;
+			cancel?.();
+		},
+		accept,
+		acceptRun: (run) => acceptRun(deps, run, accept),
+		idle: () => queue.idle(),
+	};
 }

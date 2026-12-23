@@ -15,7 +15,6 @@ import {
 	cleanup,
 	count,
 	dirs,
-	flush,
 	MIN,
 	READ_KEY,
 	running,
@@ -24,6 +23,7 @@ import {
 	TENANTS,
 	world,
 } from './index-world.ts';
+import { flush } from './timers.ts';
 
 afterEach(cleanup);
 
