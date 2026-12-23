@@ -7,12 +7,11 @@ import { graphPage, planeBlock } from '../src/page.ts';
 
 const t: TenantConfig = {
 	id: 'acme',
-	workspaceSlug: 'example-ws',
+	workspace: 'example-ws',
 	workspaceId: 'ws',
-	clientId: 'c',
-	installationId: 'i',
-	planeSecret: 'p',
+	auth: { clientId: 'c', clientSecret: 'p', appInstallationId: 'i' },
 	webhookSecret: 'w',
+	silenceHours: 72,
 	readKey: 'read-aaaa',
 	agentKey: 'agent-bbbb',
 	locale: 'ru',

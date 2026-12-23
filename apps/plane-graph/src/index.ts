@@ -57,13 +57,13 @@ function planeClient(
 	return new PlaneClient(
 		planeHttp({
 			planeUrl: config.planeUrl,
-			workspace: tenant.workspaceSlug,
+			workspace: tenant.workspace,
 			fetch: deps.fetch,
 			auth: botTokenAuth({
 				planeUrl: config.planeUrl,
-				clientId: tenant.clientId,
-				clientSecret: tenant.planeSecret,
-				appInstallationId: tenant.installationId,
+				clientId: tenant.auth.clientId,
+				clientSecret: tenant.auth.clientSecret,
+				appInstallationId: tenant.auth.appInstallationId,
 				scopes: PLANE_SCOPES,
 				fetch: deps.fetch,
 				now: deps.now,
@@ -123,7 +123,7 @@ export function createApp(config: Config, deps: AppDeps): App {
 				everyMs: HEALTH_CHECK_MS,
 				run: () =>
 					checkHealth({
-						tenants: config.tenants.keys(),
+						tenants: config.tenants.values(),
 						store,
 						log,
 						now: now(),

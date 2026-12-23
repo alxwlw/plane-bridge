@@ -24,163 +24,79 @@ const errorOf = (fn: () => unknown): string => {
 };
 
 describe('loadConfig', () => {
-	test('a valid file and env give the config', () => {
-		const c = loadConfig(ENV, () => FILE);
-		expect(c.allowedHosts).toEqual(['plane-mcp', 'localhost']);
-		expect(c.planeUrl).toBe('https://plane.example.com');
-		expect(c.planeWebUrl).toBe('https://plane.example.com');
-		expect(c.port).toBe(8080);
-		expect(c.configPath).toBe('/config/tenants.json');
-		expect(c.tenants[0]).toEqual({
-			id: 'acme',
-			workspace: 'example-ws',
-			ownerId: OWNER,
-			auth: { clientId: 'example-client-id', clientSecret: 'secret-x', appInstallationId: INSTALL },
+	test('tenants.example.json and a full env give the whole config', () => {
+		const env = { ...ENV, PORT: '9090', PLANE_MCP_PLANE_WEB_URL: 'https://web.example.com//' };
+		expect(load(FILE, env)).toEqual({
+			port: 9090,
+			planeUrl: 'https://plane.example.com',
+			planeWebUrl: 'https://web.example.com',
+			allowedHosts: ['plane-mcp', 'localhost'],
+			tenants: [
+				{
+					id: 'acme',
+					workspace: 'example-ws',
+					ownerId: OWNER,
+					auth: {
+						clientId: 'example-client-id',
+						clientSecret: 'secret-x',
+						appInstallationId: INSTALL,
+					},
+				},
+			],
 		});
 	});
 
-	test('env overrides: web url, port, config path; owner id is lower-cased', () => {
+	test('without PLANE_WEB_URL the links go to PLANE_URL', () => {
+		expect(load(FILE).planeWebUrl).toBe('https://plane.example.com');
+	});
+
+	test('ownerId is a UUID, read in lower case', () => {
 		const f = example();
 		f.tenants[0]!.ownerId = '0000000A-0000-4000-8000-00000000000B';
-		const c = loadConfig(
-			{
-				...ENV,
-				PLANE_MCP_PLANE_WEB_URL: 'https://web.example.com//',
-				PORT: '9090',
-				PLANE_MCP_CONFIG: '/x/t.json',
-			},
-			(p) => {
-				expect(p).toBe('/x/t.json');
-				return JSON.stringify(f);
-			},
-		);
-		expect(c.planeWebUrl).toBe('https://web.example.com');
-		expect(c.port).toBe(9090);
-		expect(c.tenants[0]!.ownerId).toBe('0000000a-0000-4000-8000-00000000000b');
+		expect(load(f).tenants[0]!.ownerId).toBe('0000000a-0000-4000-8000-00000000000b');
+		for (const ownerId of ['x', 5, undefined]) {
+			f.tenants[0]!.ownerId = ownerId;
+			expect(errorOf(() => load(f))).toBe('plane-mcp: tenants[0].ownerId must be a UUID');
+		}
 	});
 
-	test('missing required env lists only the missing names', () => {
-		expect(errorOf(() => load(FILE, { PLANE_MCP_ACME_PLANE_SECRET: 's' }))).toBe(
-			'plane-mcp: missing env PLANE_MCP_PLANE_URL, PLANE_MCP_ALLOWED_HOSTS',
-		);
-		expect(errorOf(() => load(FILE, { ...ENV, PLANE_MCP_ALLOWED_HOSTS: undefined }))).toBe(
-			'plane-mcp: missing env PLANE_MCP_ALLOWED_HOSTS',
-		);
-	});
-
-	test('urls need a scheme; port must be in range', () => {
-		const msg = errorOf(() =>
-			load(FILE, {
-				...ENV,
-				PLANE_MCP_PLANE_URL: 'ftp://p',
-				PLANE_MCP_PLANE_WEB_URL: 'web.example.com',
-				PORT: '70000',
-			}),
-		);
-		expect(msg).toBe(
-			'plane-mcp: PLANE_MCP_PLANE_URL must start with http(s)://; PLANE_MCP_PLANE_WEB_URL must start with http(s)://; PORT must be an integer 1..65535',
-		);
-		for (const port of ['80.5', '0', '-1', 'abc'])
-			expect(errorOf(() => load(FILE, { ...ENV, PORT: port }))).toContain('PORT must be');
-		expect(load(FILE, { ...ENV, PORT: '65535' }).port).toBe(65_535);
-	});
-
-	test('every problem in one message, no values', () => {
-		const f = example();
-		const t = f.tenants[0]!;
-		t.ownerId = 'x';
-		t.workspaceId = 'w';
-		const msg = errorOf(() =>
-			load(f, { PLANE_MCP_ALLOWED_HOSTS: 'a:8080', PLANE_MCP_CONFIG: undefined }),
-		);
-		expect(msg).toBe(
-			'plane-mcp: missing env PLANE_MCP_PLANE_URL; ' +
-				'PLANE_MCP_ALLOWED_HOSTS must be a comma-separated list of host names without ports; ' +
-				'tenants[0].workspaceId is not a known key; tenants[0].ownerId must be a UUID; ' +
-				'missing env PLANE_MCP_ACME_PLANE_SECRET',
-		);
-		expect(msg).not.toContain('a:8080');
-	});
-
-	test('secret values never reach the message', () => {
-		const f = example();
-		f.tenants[0]!.ownerId = 'bad';
-		expect(errorOf(() => load(f))).not.toContain('secret-x');
+	test('ALLOWED_HOSTS is required, and a missing one is one problem', () => {
+		for (const hosts of [undefined, '  '])
+			expect(errorOf(() => load(FILE, { ...ENV, PLANE_MCP_ALLOWED_HOSTS: hosts }))).toBe(
+				'plane-mcp: missing env PLANE_MCP_ALLOWED_HOSTS',
+			);
 	});
 
 	test('host list rules', () => {
-		for (const bad of ['a b', 'https://a', 'a,', '-a', 'a_b'])
-			expect(errorOf(() => load(FILE, { ...ENV, PLANE_MCP_ALLOWED_HOSTS: bad }))).toContain(
-				'PLANE_MCP_ALLOWED_HOSTS must be a comma-separated',
+		for (const bad of ['a b', 'https://a', 'a,', '-a', 'a_b', 'a:8080'])
+			expect(errorOf(() => load(FILE, { ...ENV, PLANE_MCP_ALLOWED_HOSTS: bad }))).toBe(
+				'plane-mcp: PLANE_MCP_ALLOWED_HOSTS must be a comma-separated list of host names without ports',
 			);
 		expect(load(FILE, { ...ENV, PLANE_MCP_ALLOWED_HOSTS: 'a.b-c.d' }).allowedHosts).toEqual([
 			'a.b-c.d',
 		]);
 	});
 
-	test('duplicate id and workspace are reported', () => {
+	test('two tenants of one workspace are refused', () => {
 		const f = example();
-		const t = f.tenants[0]!;
-		f.tenants.push({ ...t });
-		expect(errorOf(() => load(f))).toBe(
-			'plane-mcp: tenants[1].id is a duplicate; tenants[1].workspace is a duplicate',
+		f.tenants.push({ ...f.tenants[0]!, id: 'beta' });
+		expect(errorOf(() => load(f, { ...ENV, PLANE_MCP_BETA_PLANE_SECRET: 's' }))).toBe(
+			'plane-mcp: tenants[1].workspace is a duplicate',
 		);
 	});
 
-	test('tenant key and plane key rules', () => {
+	test('a tenant of plane-mcp has no locale', () => {
 		const f = example();
-		const t = f.tenants[0]!;
-		t.id = 'Bad';
-		t.workspace = '';
-		t.plane = { clientId: 'c', appInstallationId: 'i', clientSecret: 'leak' };
-		const msg = errorOf(() => load(f));
-		expect(msg).toBe(
-			'plane-mcp: tenants[0].id must be a-z then up to 15 of a-z0-9; ' +
-				'tenants[0].workspace must be a non-empty string; ' +
-				'tenants[0].plane.clientSecret is not a known key',
-		);
-		expect(msg).not.toContain('leak');
+		f.tenants[0]!.locale = 'en';
+		expect(errorOf(() => load(f))).toBe('plane-mcp: tenants[0].locale is not a known key');
 	});
 
-	test('file shape rules', () => {
-		expect(errorOf(() => load({ tenants: [] }))).toBe('plane-mcp: tenants file lists no tenant');
-		expect(errorOf(() => load({ tenants: [], extra: 1 }))).toBe(
-			'plane-mcp: tenants file must be an object {"tenants": [...]}',
-		);
-		expect(errorOf(() => load([]))).toContain('must be an object {"tenants"');
-		expect(errorOf(() => load({ tenants: [5] }))).toBe('plane-mcp: tenants[0] must be an object');
-	});
-
-	test('wrong types are reported, not thrown', () => {
-		expect(errorOf(() => load('null'))).toContain('must be an object {"tenants"');
-		expect(errorOf(() => load({ tenants: 'x' }))).toContain('must be an object {"tenants"');
-		expect(errorOf(() => load({ tenants: [[]] }))).toBe('plane-mcp: tenants[0] must be an object');
+	test('the secret of the app and the values of the file never reach the message', () => {
 		const f = example();
-		const t = f.tenants[0]!;
-		t.id = 5;
-		delete t.plane;
-		expect(errorOf(() => load(f))).toBe(
-			'plane-mcp: tenants[0].id must be a-z then up to 15 of a-z0-9; tenants[0].plane must be an object',
-		);
-	});
-
-	test('a blank or absent secret is missing', () => {
-		for (const v of [undefined, '  '])
-			expect(errorOf(() => load(FILE, { ...ENV, PLANE_MCP_ACME_PLANE_SECRET: v }))).toBe(
-				'plane-mcp: missing env PLANE_MCP_ACME_PLANE_SECRET',
-			);
-	});
-
-	test('unreadable or non-JSON file names the path, not the content', () => {
-		const msg = errorOf(() => load('{"secret-content": nope'));
-		expect(msg).toBe('plane-mcp: PLANE_MCP_CONFIG: cannot read /config/tenants.json as JSON');
-		const thrown = errorOf(() =>
-			loadConfig(ENV, () => {
-				throw new Error('ENOENT secret-path-detail');
-			}),
-		);
-		expect(thrown).not.toContain('secret-path-detail');
-		expect(thrown).toContain('/config/tenants.json');
+		f.tenants[0]!.ownerId = 'leak-owner';
+		const msg = errorOf(() => load(f, { ...ENV, PLANE_MCP_ALLOWED_HOSTS: 'leak-host:80' }));
+		expect(msg).toContain('tenants[0].ownerId');
+		for (const value of ['secret-x', 'leak-owner', 'leak-host']) expect(msg).not.toContain(value);
 	});
 });
 

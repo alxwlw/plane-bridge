@@ -270,7 +270,7 @@ export function createHandler(deps: HandlerDeps): (req: Request) => Promise<Resp
 				return planeSetupRedirect({
 					planeUrl: config.planeUrl,
 					publicUrl: config.publicUrl,
-					clientId: tenant.plane.clientId,
+					clientId: tenant.auth.clientId,
 					scopes: PLANE_HOOKS_SCOPES,
 				});
 			}

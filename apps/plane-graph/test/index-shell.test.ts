@@ -130,6 +130,25 @@ describe('два тенанта', () => {
 		expect(tenantsOf(w, 'plane.silent')).toEqual(['acme', 'beta']);
 	});
 
+	test('порог тишины у каждого тенанта свой', async () => {
+		const { w, release } = twoTenants();
+		// `beta` is a copy of `acme` without the key: only `acme` gets a threshold of its own.
+		const file = JSON.parse(w.options.readFile!('')) as { tenants: Record<string, unknown>[] };
+		file.tenants[0]!.silenceHours = 24;
+		w.options.readFile = () => JSON.stringify(file);
+		release.acme();
+		release.beta();
+		await start(w);
+		w.clock.ms += 25 * 3_600_000;
+		w.tickOf(15 * MIN)();
+		await flush();
+		expect(tenantsOf(w, 'plane.silent')).toEqual(['acme']);
+		w.clock.ms += 48 * 3_600_000;
+		w.tickOf(15 * MIN)();
+		await flush();
+		expect(tenantsOf(w, 'plane.silent')).toEqual(['acme', 'beta']);
+	});
+
 	test.each([
 		['acme', 'beta'],
 		['beta', 'acme'],

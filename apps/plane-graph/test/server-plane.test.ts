@@ -15,11 +15,10 @@ const WORKSPACE = '00000000-0000-4000-8000-000000000002';
 const SECRET = 'test-secret';
 const tenant = (id: string, workspaceId: string, webhookSecret: string): TenantConfig => ({
 	id,
-	workspaceSlug: 'example-ws',
+	workspace: 'example-ws',
 	workspaceId,
-	clientId: 'client&id',
-	installationId: 'inst',
-	planeSecret: 'plane-secret',
+	auth: { clientId: 'client&id', clientSecret: 'plane-secret', appInstallationId: 'inst' },
+	silenceHours: 72,
 	webhookSecret,
 	readKey: 'read-key',
 	agentKey: 'agent-key',

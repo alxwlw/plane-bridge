@@ -5,6 +5,7 @@
 	"type": "module",
 	"exports": {
 		".": "./src/index.ts",
+		"./config": "./src/config.ts",
 		"./http": "./src/http.ts",
 		"./webhook": "./src/webhook.ts"
 	},
