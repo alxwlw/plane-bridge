@@ -209,7 +209,8 @@ describe('клиент Plane', () => {
 		expect(reads).toHaveLength(200);
 		expect(new Set(reads)).toEqual(new Set(['/api/v1/workspaces/example-ws/projects/']));
 		expect(w.entries().find((e) => e.event === 'sync.failed')).toMatchObject({
-			error: 'Plane GET /projects/: more than 200 pages',
+			error: 'Error',
+			at: expect.stringMatching(/plane-app\/src\/http\.ts:\d+$/),
 		});
 	});
 

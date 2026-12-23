@@ -1,4 +1,5 @@
 // The reconcile schedule of one tenant, through `createTenantSync`: the clock and the timers are driven by hand.
+import { PlaneAuthError } from '@alxwlw/plane-app';
 import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describe, expect, spyOn, test } from 'bun:test';
 
@@ -63,24 +64,6 @@ describe('расписание сверки', () => {
 		expect(reconciles(w)).toBe(3);
 	});
 
-	test('исключение после замены копии: следующая через 10 минут', async () => {
-		const w = tenantWorld();
-		spyOn(w.store, 'marks').mockImplementation(() => {
-			throw new TypeError('secret-from-a-request');
-		});
-		await w.ready();
-		expect(lines(w, 'reconcile.failed')).toEqual([
-			{
-				event: 'reconcile.failed',
-				level: 'error',
-				tenant: TENANT,
-				error: 'TypeError',
-				at: expect.stringMatching(/^test\/sync-schedule\.test\.ts:\d+$/),
-			},
-		]);
-		expect(delays(w)).toEqual([10 * MIN]);
-	});
-
 	test('журнал бросает на строке о сбое — следующая сверка всё равно взведена', async () => {
 		const w = tenantWorld();
 		spyOn(w.store, 'marks').mockImplementation(() => {
@@ -88,7 +71,7 @@ describe('расписание сверки', () => {
 		});
 		const push = w.logs.push.bind(w.logs);
 		spyOn(w.logs, 'push').mockImplementation((entry) => {
-			if (entry.event === 'reconcile.failed') throw new Error('EPIPE');
+			if (entry.event === 'sync.failed') throw new Error('EPIPE');
 			return push(entry);
 		});
 		await w.ready();
@@ -279,5 +262,56 @@ describe('расписание сверки', () => {
 		);
 		expect(lines(w, 'sync.stale_copy')).toHaveLength(1);
 		expect(w.armed()).toEqual([]);
+	});
+});
+
+describe('исход сверки в логе', () => {
+	const RETRY = [10 * 60_000];
+	const delays = (w: World) => w.armed().map((t) => t.ms);
+	const failed = (fields: { error: string; at?: string }) => ({
+		event: 'sync.failed',
+		level: 'error' as const,
+		tenant: TENANT,
+		...fields,
+	});
+	const HERE = expect.stringMatching(/^test\/sync-schedule\.test\.ts:\d+$/);
+
+	test('Plane ответил ошибкой: в строке метод, путь и статус', async () => {
+		const w = tenantWorld();
+		await w.ready();
+		const before = w.store.copy(TENANT);
+		w.logs.splice(0);
+		w.plane.items.get(idOf('ABC-1'))!.name = 'Renamed';
+		const path = '/projects/p/work-items/i/relations/';
+		w.plane.failNext('getRelations', new PlaneApiError(500, 'GET', path));
+		await fireReconcile(w);
+		expect(w.logs).toEqual([failed({ error: `Plane GET ${path} → 500` })]);
+		expect(w.store.copy(TENANT)).toEqual(before);
+		expect(delays(w)).toEqual(RETRY);
+	});
+
+	test('Plane не дал токен: в строке статус', async () => {
+		const w = tenantWorld();
+		w.plane.failNext('listProjects', new PlaneAuthError(401));
+		await w.ready();
+		expect(w.logs).toEqual([failed({ error: 'Plane token request → 401' })]);
+	});
+
+	test('другая ошибка: класс и место, без текста', async () => {
+		const w = tenantWorld();
+		w.plane.failNext('listProjects', new TypeError('secret-from-a-request'));
+		await w.ready();
+		expect(w.logs).toEqual([failed({ error: 'TypeError', at: HERE })]);
+	});
+
+	test('сбой проверки меток после замены копии: только sync.failed', async () => {
+		const w = tenantWorld();
+		spyOn(w.store, 'marks').mockImplementation(() => {
+			throw new TypeError('secret-from-a-request');
+		});
+		await w.ready();
+		expect(w.logs).toEqual([failed({ error: 'TypeError', at: HERE })]);
+		expect(w.store.copy(TENANT).items).toHaveLength(3);
+		expect(delays(w)).toEqual(RETRY);
 	});
 });

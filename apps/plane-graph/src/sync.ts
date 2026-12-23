@@ -1,4 +1,6 @@
 // Sync layer: Plane reader -> SQLite store. Reconcile, webhook-driven refreshes, agent mark checks.
+import { PlaneAuthError } from '@alxwlw/plane-app';
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { failure, type Log } from '@alxwlw/plane-kit/log';
 import { SerialQueue } from '@alxwlw/plane-kit/queue';
 
@@ -21,53 +23,54 @@ interface SyncDeps {
 const MIN_RECONCILE_GAP_MS = 10 * 60_000;
 const RECONCILE_HOUR_UTC = 3;
 
-const describeError = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+/**
+ * The error fields of `sync.failed`. The message of a Plane error names only the request and the status; any other
+ * message may quote a request, so only its class and place are logged.
+ */
+const errorFields = (error: unknown) =>
+	error instanceof PlaneApiError || error instanceof PlaneAuthError
+		? { error: error.message }
+		: failure(error);
 
 /**
- * Reads the whole workspace into memory, then swaps the copy in one `replaceCopy`. A failure up to the swap
- * logs `sync.failed` (error) and returns false with the old copy untouched.
+ * Reads the whole workspace into memory, swaps the copy in one `replaceCopy`, checks the marks against it and
+ * then logs `sync.done`. Every failure throws: up to the swap the old copy stays, after it the new one.
  */
-async function reconcile(d: SyncDeps): Promise<boolean> {
+async function reconcile(d: SyncDeps): Promise<void> {
 	const started = d.now().getTime();
-	try {
-		const projects = await d.plane.listProjects();
-		const data: CopyData = {
-			projects,
-			states: [],
-			labels: [],
-			modules: [],
-			items: [],
-			edges: [],
-		};
-		for (const p of projects) {
-			data.states.push(...(await d.plane.listStates(p.id)));
-			data.labels.push(...(await d.plane.listLabels(p.id)));
-			data.modules.push(...(await d.plane.listModules(p.id)));
-			data.items.push(...(await d.plane.listWorkItems(p.id)));
-		}
-		// relations are read per item; both ends report an edge, so keep one of each
-		const edges = new Map<string, Edge>();
-		for (const item of data.items) {
-			for (const e of await d.plane.getRelations(item.projectId, item.id)) {
-				edges.set(`${e.type}|${e.from}|${e.to}`, e);
-			}
-		}
-		data.edges = [...edges.values()];
-		logRenames(d, d.store.replaceCopy(d.tenant, data, d.now().toISOString()));
-		d.log({
-			event: 'sync.done',
-			tenant: d.tenant,
-			projects: data.projects.length,
-			items: data.items.length,
-			edges: data.edges.length,
-			ms: d.now().getTime() - started,
-		});
-	} catch (err) {
-		d.log({ event: 'sync.failed', level: 'error', tenant: d.tenant, error: describeError(err) });
-		return false;
+	const projects = await d.plane.listProjects();
+	const data: CopyData = {
+		projects,
+		states: [],
+		labels: [],
+		modules: [],
+		items: [],
+		edges: [],
+	};
+	for (const p of projects) {
+		data.states.push(...(await d.plane.listStates(p.id)));
+		data.labels.push(...(await d.plane.listLabels(p.id)));
+		data.modules.push(...(await d.plane.listModules(p.id)));
+		data.items.push(...(await d.plane.listWorkItems(p.id)));
 	}
+	// relations are read per item; both ends report an edge, so keep one of each
+	const edges = new Map<string, Edge>();
+	for (const item of data.items) {
+		for (const e of await d.plane.getRelations(item.projectId, item.id)) {
+			edges.set(`${e.type}|${e.from}|${e.to}`, e);
+		}
+	}
+	data.edges = [...edges.values()];
+	logRenames(d, d.store.replaceCopy(d.tenant, data, d.now().toISOString()));
 	checkMarks(d);
-	return true;
+	d.log({
+		event: 'sync.done',
+		tenant: d.tenant,
+		projects: data.projects.length,
+		items: data.items.length,
+		edges: data.edges.length,
+		ms: d.now().getTime() - started,
+	});
 }
 
 /** Re-reads one item and its relations; an item Plane no longer returns is deleted from the copy. */
@@ -332,9 +335,11 @@ export function createTenantSync(o: {
 			if (stopped) return;
 			let ok = false;
 			try {
-				ok = await reconcile(deps);
+				await reconcile(deps);
+				ok = true;
 			} catch (error) {
-				log({ event: 'reconcile.failed', level: 'error', tenant, ...failure(error) });
+				// The one catch of a reconcile: the job ends well, so the queue does not retry it.
+				log({ event: 'sync.failed', level: 'error', tenant, ...errorFields(error) });
 			} finally {
 				// Every exit re-arms: a throw must not leave the tenant without a next reconcile.
 				finished(ok);

@@ -66,23 +66,6 @@ describe('reconcile', () => {
 		const done = w.logs.find((l) => l.event === 'sync.done');
 		expect(done).toMatchObject({ tenant: TENANT, projects: 2, items: 3, edges: 2 });
 	});
-
-	test('оборванная сверка оставляет прежнюю копию', async () => {
-		const w = tenantWorld();
-		await w.ready();
-		const before = w.store.copy(TENANT);
-		w.plane.items.get(idOf('ABC-1'))!.name = 'Renamed';
-		w.plane.failNext('getRelations', new PlaneApiError(500, 'GET', '/relations/'));
-		await fireReconcile(w);
-		expect(delays(w)).toEqual(RETRY);
-		expect(w.store.copy(TENANT)).toEqual(before);
-		const failed = w.logs.find((l) => l.event === 'sync.failed');
-		expect(failed).toMatchObject({
-			level: 'error',
-			tenant: TENANT,
-			error: 'Plane GET /relations/ → 500',
-		});
-	});
 });
 
 describe('reconcile: журнал', () => {
@@ -98,7 +81,7 @@ describe('reconcile: журнал', () => {
 	});
 });
 
-describe('refreshItem и очередь событий', () => {
+describe('обновление задачи и очередь событий', () => {
 	test('событие обновляет задачу и её рёбра', async () => {
 		const w = tenantWorld();
 		await w.ready();
@@ -459,6 +442,7 @@ describe('метки агента', () => {
 		await sync.acceptRun(run({ relationsAdded: [{ fromId: a, toId: b }] }));
 		await sync.idle();
 		const first = store.marks(TENANT)[0]!.confirmedAt;
+		expect(first).toBe(NOW.toISOString());
 		await refresh(w, 'project:ABC', 'ABC-1');
 		expect(store.marks(TENANT)[0]).toMatchObject({ confirmedAt: first, rejectedAt: null });
 	});
