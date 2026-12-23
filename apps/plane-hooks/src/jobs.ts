@@ -272,9 +272,10 @@ function logSynced(runtime: TenantRuntime, results: readonly SyncResult[], deps:
 }
 
 /**
- * The "Resolved" update of a Dokploy deploy: it never blocks the delivery and never makes it run twice. Success writes the usual line. A failure that may clear (5xx, 429, network) writes the
- * error line and queues the signal as its own `incident.resolve` job, which the queue retries alone; one that will
- * not (the incident project missing, a 4xx) is a warn line once per cause per process.
+ * The "Resolved" update of a Dokploy deploy: it never blocks the delivery and never makes it run twice. Success
+ * writes the usual line. A failure that may clear (5xx, 429, network) writes the error line and queues the signal as
+ * its own `incident.resolve` job, which the queue retries alone; one that will not (the incident project missing, a
+ * 4xx) is a warn line once per cause per process.
  */
 export async function resolveBestEffort(
 	runtime: TenantRuntime,
