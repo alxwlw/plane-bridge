@@ -385,6 +385,9 @@ describe('Dokploy', () => {
 			'dokploy:api:build:2026-10-29T10:05:00.000Z:resolved',
 		]);
 		expect(w.lines('dokploy.deployed').map((l) => l.action)).toEqual(['commented']);
+		expect(w.lines('dokploy.failed').map((l) => [l.tenant, l.action])).toEqual([
+			['acme', 'created'],
+		]);
 
 		const down = world();
 		down.plane.failNext('createWorkItem', new PlaneApiError(500, 'POST', '/work-items/'));

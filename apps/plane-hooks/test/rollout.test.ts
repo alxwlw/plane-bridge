@@ -247,5 +247,7 @@ describe('reportIncident', () => {
 				ms: expect.any(Number),
 			},
 		]);
+		// A duration, not NaN.
+		expect(f.lines[0]?.ms).toBeGreaterThanOrEqual(0);
 	});
 });

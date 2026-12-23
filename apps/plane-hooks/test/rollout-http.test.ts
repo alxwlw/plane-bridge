@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { describe, expect, test } from 'bun:test';
 
+import type { Rollout } from '../src/rollout.ts';
 import { Store } from '../src/store.ts';
 import {
 	checkRunPayload,
@@ -203,6 +204,90 @@ describe('a rollout recorded on GitHub comes back', () => {
 		await expect(gh.createDeploymentStatus('acme/web', id, 'success', null)).rejects.toThrow(
 			'not acme/web',
 		);
+	});
+});
+
+describe('a queued rollout of a Vercel switch', () => {
+	// No input queues a `rollout` job yet: the job is submitted as it will be.
+	const productionTenant = () => {
+		const base = tenantOf();
+		return {
+			...base,
+			delivery: {
+				...base.delivery!,
+				repos: [
+					{
+						repo: 'acme/api',
+						environments: [{ name: 'Production', state: 'Done', release: false }],
+					},
+				],
+			},
+		};
+	};
+	const rolloutOf = (repo: string | null): Rollout => ({
+		source: 'vercel',
+		state: 'live',
+		environment: 'production',
+		sha: 'a1',
+		title: 'api → production · a1',
+		creator: null,
+		incident: null,
+		work: {
+			kind: 'switch',
+			switched: {
+				kind: 'promoted',
+				project: 'api',
+				repo,
+				sha: 'a1',
+				at: '2026-10-28T10:00:00.000Z',
+				url: null,
+			},
+		},
+	});
+	const marked = [
+		{
+			event: 'deploy.marked',
+			tenant: 'acme',
+			source: 'vercel',
+			annotation: 'deploy',
+			title: 'api → production · a1',
+			env: 'production',
+			sha: 'a1',
+		},
+	];
+
+	test('GitHub has a record of it: the deploy runs and the rollout is marked', async () => {
+		const w = world({ tenants: [productionTenant()] });
+		w.gh.commit('a1', [], 'ENG-1 change');
+		w.gh.deploy('acme/api', 'Production', 'a1', 'success', 'vercel[bot]');
+		const item = w.plane.addWorkItem('ENG-1', 'In Review');
+		w.runtime().submit('rollout', null, rolloutOf('acme/api'));
+		await w.idle();
+		expect(w.plane.workItems.find((candidate) => candidate.id === item)?.state).toBe('eng-done');
+		expect(w.lines('deploy').map((l) => [l.source, l.action])).toEqual([['vercel', 'delivered']]);
+		expect(w.lines('deploy.marked')).toEqual(marked);
+		expect(w.lines('vercel.switch')).toEqual([]);
+	});
+
+	test('no record, or no repository: a warn line, no deploy, still a mark', async () => {
+		for (const repo of ['acme/api', null]) {
+			const w = world({ tenants: [productionTenant()] });
+			w.runtime().submit('rollout', null, rolloutOf(repo));
+			await w.idle();
+			expect(w.lines('vercel.switch')).toEqual([
+				{
+					event: 'vercel.switch',
+					level: 'warn',
+					tenant: 'acme',
+					kind: 'promoted',
+					project: 'api',
+					action: 'no_deploy',
+				},
+			]);
+			expect(w.lines('deploy')).toEqual([]);
+			expect(w.lines('deploy.marked')).toEqual(marked);
+			expect(w.store.inboxFailedList()).toEqual([]);
+		}
 	});
 });
 
