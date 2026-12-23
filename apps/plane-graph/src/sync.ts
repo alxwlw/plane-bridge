@@ -17,7 +17,8 @@ export interface SyncDeps {
 	requestReconcile: () => void;
 }
 
-const RETRY_AFTER_FAILURE_MS = 10 * 60_000;
+/** The next reconcile starts no sooner than this after the previous one finished. */
+export const MIN_RECONCILE_GAP_MS = 10 * 60_000;
 const RECONCILE_HOUR_UTC = 3;
 
 const describeError = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -266,11 +267,12 @@ export function createRefresher(d: SyncDeps, queue: SerialQueue): (ev: PlaneEven
 	};
 }
 
-/** ok -> the next 03:00 UTC after `now`; after a failure -> now + 10 minutes. */
+/** `now` is the end of the last reconcile; the mark is the gap after it. ok -> the first 03:00 UTC not before the mark, else the mark. */
 export function nextReconcileAt(now: Date, lastOk: boolean): Date {
-	if (!lastOk) return new Date(now.getTime() + RETRY_AFTER_FAILURE_MS);
-	const next = new Date(now);
+	const mark = new Date(now.getTime() + MIN_RECONCILE_GAP_MS);
+	if (!lastOk) return mark;
+	const next = new Date(mark);
 	next.setUTCHours(RECONCILE_HOUR_UTC, 0, 0, 0);
-	if (next.getTime() <= now.getTime()) next.setUTCDate(next.getUTCDate() + 1);
+	if (next.getTime() < mark.getTime()) next.setUTCDate(next.getUTCDate() + 1);
 	return next;
 }

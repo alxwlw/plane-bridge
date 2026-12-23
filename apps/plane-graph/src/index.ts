@@ -22,15 +22,20 @@ import { PlaneClient, type PlaneReader } from './plane/client.ts';
 import { parsePlaneDelivery, type PlaneEvent } from './plane/webhook.ts';
 import { createHandler, type ServerDeps } from './server.ts';
 import { Store } from './store.ts';
-import { acceptRun, createRefresher, nextReconcileAt, reconcile, type SyncDeps } from './sync.ts';
+import {
+	acceptRun,
+	createRefresher,
+	MIN_RECONCILE_GAP_MS,
+	nextReconcileAt,
+	reconcile,
+	type SyncDeps,
+} from './sync.ts';
 import { checkHealth, newWatchdogState } from './watchdog.ts';
 import { buildWeb } from './web.ts';
 
 const MINUTE_MS = 60_000;
 const HEALTH_CHECK_MS = 15 * MINUTE_MS;
 const PRUNE_MS = 24 * 60 * MINUTE_MS;
-/** An early reconcile waits until this long after the previous one finished. */
-const MIN_RECONCILE_GAP_MS = 10 * MINUTE_MS;
 export type AppDeps = {
 	store: Store;
 	/** The built pages: the `assets` of ServerDeps. */
@@ -59,9 +64,9 @@ export function timeoutAfter(fire: () => void, ms: number): () => void {
 
 /**
  * One reconcile timer per tenant. A reconcile always runs as a job of the tenant's queue (never beside it), and
- * after each one the next is at `nextReconcileAt`: 03:00 UTC after a success, 10 minutes after a failure.
- * `request` (an item refresh found the copy stale) pulls the next one forward to the 10-minute mark after the
- * last finish; it does nothing while a reconcile is queued or running.
+ * after each one the next is at `nextReconcileAt`, never sooner than `MIN_RECONCILE_GAP_MS` after it finished.
+ * `request` (an item refresh found the copy stale) pulls the next one forward to that mark; it does nothing
+ * while a reconcile is queued or running.
  */
 function reconcileTimer(o: {
 	tenant: string;

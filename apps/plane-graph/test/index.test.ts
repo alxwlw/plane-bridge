@@ -282,6 +282,13 @@ describe('сверка по таймеру', () => {
 		expect(timer?.ms).toBe(Date.parse('2026-11-02T03:00:00.000Z') - T0);
 	});
 
+	test('сверка кончилась в 02:55 — следующая в 03:00 следующих суток, а не через 5 минут', async () => {
+		const w = world();
+		w.clock.ms = Date.parse('2026-11-02T02:55:00.000Z');
+		await start(w);
+		expect(w.armed().map((t) => t.ms)).toEqual([DAY + 5 * MIN]);
+	});
+
 	test('сверка упала — следующая через 10 минут', async () => {
 		const w = world();
 		w.plane.failNext('listProjects', new Error('boom'));
