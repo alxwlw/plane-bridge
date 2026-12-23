@@ -138,10 +138,10 @@ and it does not check its shape). Below, `acme` is the tenant id, `example-ws` t
 | `GET /healthz`, `HEAD /healthz`                              | probes                           | `ok`; any other method answers 405                                           |
 
 A disabled input (its secret unset), an unknown tenant and an unknown App answer 404 before the body is read,
-with no log line. Bodies over 4 MiB answer 413. A GitHub, Vercel or Dokploy event is saved to the inbox and answered
-`202` at once, without waiting for Plane or GitHub (GitHub waits 10 s and never retries by itself). A repeat of a
-GitHub delivery, or of a Vercel event with the same `id`, that is done or still pending answers `200 duplicate`; a
-Dokploy notification has no id, so each one is new.
+with no log line. Bodies over 4 MiB answer 413. An accepted GitHub, Vercel or Dokploy event is saved to the inbox
+and answered `202` at once, without waiting for Plane or GitHub (GitHub waits 10 s and never retries by itself). A
+repeat of a GitHub delivery, or of a Vercel event with the same `id`, that is done or still pending answers
+`200 duplicate`; a Dokploy notification has no id, so each one is new.
 
 Grafana is the one sender that waits for Plane: an alert is answered `502` when Plane fails, so Grafana retries; every
 write carries an `external_id`, so a retry duplicates nothing. The other events are retried from the inbox (see
@@ -303,12 +303,13 @@ Before you press the button:
 An account webhook to `https://hooks.example.com/hooks/<tenant>/vercel` with the events `deployment.succeeded`,
 `deployment.error`, `deployment.promoted` and `deployment.rollback`; its secret goes to
 `PLANE_HOOKS_<ID>_VERCEL_SECRET`. Vercel's own GitHub Deployments carry the production deploys; the webhook adds
-previews, promotes, rollbacks, failed builds and the deploy marks. Production is marked by `deployment.promoted`, when
-the traffic moves, also when GitHub has no `vercel[bot]` record of the commit: without that event a production deploy
-is not marked. Staging is marked by `deployment.succeeded`. While the tenant's Vercel input is on, a deployment created
-by `vercel[bot]` gets no mark through GitHub and a failed one opens no second incident there. `deployment.created` is
-accepted and ignored. A `deployment.rollback` carries no commit: it is only logged (`vercel.rollback.unresolved`, see
-Rollback below) and not marked.
+previews, promotes, rollbacks, failed builds and the deploy marks. `deployment.promoted` marks production when the
+traffic moves, also when GitHub has no `vercel[bot]` record of the commit: without that event a successful production
+deploy is not marked. `deployment.succeeded` marks staging, `deployment.error` a failed production or staging deploy.
+While the tenant's Vercel input is on, a deployment created by `vercel[bot]` gets no mark through GitHub and a failed
+one opens no second incident there. `deployment.created` is accepted and ignored. A `deployment.rollback` that names a
+commit marks production; one without a commit, as Vercel documents it, is only logged (`vercel.rollback.unresolved`,
+see Rollback below) and not marked.
 
 ### Grafana
 
@@ -584,10 +585,12 @@ Logs are one JSON line per event on stdout (`{ts, event, tenant?, …}`). Grafan
 an `annotation` field; each carries `title`, `env` and `source`.
 
 - `annotation: "deploy"` — the `deploy.marked` line only: one for every finished rollout to an environment, successful
-  or failed, none for a preview. It has `sha` when the event names a commit, which Dokploy's never does. A GitHub deploy
-  counts in the environments of the repository's `delivery.repos` rule; a successful one is not marked when it is older
-  than the last one of its environment or no App covers the repository. A deploy Vercel made is marked by the Vercel
-  input when the tenant has one, else through its GitHub deployment.
+  or failed, none for a preview or a Vercel rollback without a commit. A successful deploy is marked after its work: one
+  whose job ends `failed` has no mark until `inbox.ts retry` runs it through. The line has `sha` when the event names a
+  commit, which a failed Dokploy build never does. GitHub deploys, failed ones too, are marked only in the environments
+  of the repository's `delivery.repos` rule, and a successful one not when it is older than the last one of its
+  environment or no App covers the repository. A deploy Vercel made is marked by the Vercel input when the tenant has
+  one, else through its GitHub deployment.
 - `annotation: "incident"` — the `alert.*` line of a Grafana alert whose firing or "Resolved" was written to an
   incident; a repeated delivery that wrote nothing is no mark. It has no `sha`.
 
