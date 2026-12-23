@@ -724,7 +724,7 @@ describe('расписание сверки', () => {
 		w.plane.failNext('listProjects', new PlaneApiError(500, 'GET', '/projects/'));
 		await w.ready();
 		expect(w.store.copy(TENANT).items).toEqual([]);
-		expect(lines(w, 'sync.failed')).toHaveLength(1);
+		expect(lines(w, 'sync.failed')).toMatchObject([{ level: 'error', tenant: TENANT }]);
 		expect(delays(w)).toEqual([10 * MIN]);
 		await due(w);
 		expect(w.store.copy(TENANT).items).toHaveLength(3);
