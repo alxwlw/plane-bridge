@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { FakeGitHub } from './fake-github.ts';
+import { FakeGitHub, type SentStatus } from './fake-github.ts';
 
 /** a - b - c (main) ; b - d - e (feature) */
 function graph() {
@@ -215,5 +215,34 @@ describe('FakeGitHub deployments', () => {
 
 	test('статус неизвестного деплоя — ошибка', async () => {
 		await expect(new FakeGitHub().latestState('acme/api', 5)).rejects.toThrow('no deployment');
+	});
+});
+
+describe('FakeGitHub onStatus', () => {
+	test('createDeploymentStatus reports the status it was given to onStatus', async () => {
+		const gh = new FakeGitHub();
+		gh.deploy('acme/api', 'production', 's0', 'success');
+		const sent: SentStatus[] = [];
+		gh.onStatus = async (status) => {
+			// Recorded one turn of the event loop later: only an awaited call has it on return.
+			await new Promise<void>((resolve) => setImmediate(resolve));
+			sent.push(status);
+		};
+		const id = await gh.createDeployment('acme/api', {
+			sha: 's1',
+			environment: 'staging',
+			description: 'hub',
+		});
+		await gh.createDeploymentStatus('acme/api', id, 'failure', null);
+		expect(sent).toEqual([
+			{
+				repo: 'acme/api',
+				deploymentId: id,
+				sha: 's1',
+				environment: 'staging',
+				state: 'failure',
+				logUrl: null,
+			},
+		]);
 	});
 });

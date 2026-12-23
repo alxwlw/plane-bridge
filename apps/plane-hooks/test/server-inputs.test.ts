@@ -5,6 +5,7 @@ import type { Tenant } from '../src/config.ts';
 import { fixture } from './fixtures.ts';
 import {
 	DOKPLOY_SECRET,
+	dokployBuild,
 	dokployRequest,
 	T0,
 	tenantOf,
@@ -294,21 +295,6 @@ describe('Vercel', () => {
 	});
 });
 
-// по исходникам Dokploy v0.30.10 (packages/server/src/utils/notifications/*): плоское тело, все значения — строки
-const build = (status: 'success' | 'error', patch: Record<string, string> = {}) => ({
-	title: status === 'success' ? 'Build Success' : 'Build Error',
-	message: `Build ${status} for application: api`,
-	projectName: 'shop',
-	applicationName: 'api',
-	applicationType: 'application',
-	buildLink:
-		'https://dokploy.example.com/dashboard/project/p1/services/application/a1?tab=deployments',
-	timestamp: status === 'success' ? '2026-10-29T10:10:00.000Z' : '2026-10-29T10:05:00.000Z',
-	status,
-	type: 'build',
-	...(status === 'error' ? { errorMessage: 'npm ERR! missing script' } : {}),
-	...patch,
-});
 const backup = (outcome: 'success' | 'error', timestamp: string) => ({
 	title: outcome === 'success' ? 'Database Backup Successful' : 'Database Backup Failed',
 	message: 'Database backup',
@@ -326,7 +312,7 @@ describe('Dokploy', () => {
 	test('Dokploy: деплой сопоставленного приложения — Deployment в GitHub', async () => {
 		const w = world();
 		w.gh.branch('acme/api', 'main', SHA);
-		const res = await w.send(dokployRequest('acme', build('success')));
+		const res = await w.send(dokployRequest('acme', dokployBuild('success')));
 		expect([res.status, await res.text()]).toEqual([200, 'ok']);
 		expect(w.gh.calls.filter((call) => call.startsWith('create'))).toEqual([
 			`createDeployment acme/api production ${SHA}`,
@@ -347,12 +333,12 @@ describe('Dokploy', () => {
 	test('Dokploy: неверный Bearer — 401 до тела; несопоставленное — без записи, публичный — warn', async () => {
 		const w = world();
 		for (const auth of [null, 'Bearer wrong', DOKPLOY_SECRET, `Basic ${DOKPLOY_SECRET}`]) {
-			const req = dokployRequest('acme', build('success'), auth);
+			const req = dokployRequest('acme', dokployBuild('success'), auth);
 			expect((await w.handler(req)).status).toBe(401);
 			expect(req.bodyUsed).toBe(false);
 		}
 		expect(w.logs).toEqual([]);
-		await w.send(dokployRequest('acme', build('success', { applicationName: 'web' })));
+		await w.send(dokployRequest('acme', dokployBuild('success', { applicationName: 'web' })));
 		expect(w.lines('dokploy.recorded')).toEqual([
 			{
 				event: 'dokploy.recorded',
@@ -363,7 +349,7 @@ describe('Dokploy', () => {
 			},
 		]);
 		w.gh.visibility('acme/api', 'public');
-		await w.send(dokployRequest('acme', build('success')));
+		await w.send(dokployRequest('acme', dokployBuild('success')));
 		expect(w.lines('dokploy.recorded').at(-1)).toEqual({
 			event: 'dokploy.recorded',
 			tenant: 'acme',
@@ -378,13 +364,13 @@ describe('Dokploy', () => {
 	test('Dokploy: ошибка сборки — инцидент синхронно, сбой Plane — 502; деплой гасит его, сбой Погас деплой не держит', async () => {
 		const w = world();
 		w.gh.branch('acme/api', 'main', SHA);
-		expect((await w.send(dokployRequest('acme', build('error')))).status).toBe(200);
+		expect((await w.send(dokployRequest('acme', dokployBuild('error')))).status).toBe(200);
 		const [incident] = incidents(w);
 		expect([incident?.external_id, incident?.external_source]).toEqual([
 			'dokploy:api:build',
 			'dokploy',
 		]);
-		expect((await w.send(dokployRequest('acme', build('success')))).status).toBe(200);
+		expect((await w.send(dokployRequest('acme', dokployBuild('success')))).status).toBe(200);
 		expect(w.plane.commentsOf(incident?.id ?? '').map((c) => c.external_id)).toEqual([
 			'dokploy:api:build:2026-10-29T10:05:00.000Z:firing',
 			'dokploy:api:build:2026-10-29T10:05:00.000Z:resolved',
@@ -393,7 +379,7 @@ describe('Dokploy', () => {
 
 		const down = world();
 		down.plane.failNext('createWorkItem', new PlaneApiError(500, 'POST', '/work-items/'));
-		expect((await down.send(dokployRequest('acme', build('error')))).status).toBe(502);
+		expect((await down.send(dokployRequest('acme', dokployBuild('error')))).status).toBe(502);
 		// «Погас» of a deploy never holds it: the Deployment is recorded, Dokploy gets 200, the resolve goes
 		// through later as its own incident.resolve job.
 		const blocked = world();
@@ -406,7 +392,7 @@ describe('Dokploy', () => {
 				return { action: 'commented', workItemId: 'inc-1' };
 			},
 		};
-		expect((await blocked.send(dokployRequest('acme', build('success')))).status).toBe(200);
+		expect((await blocked.send(dokployRequest('acme', dokployBuild('success')))).status).toBe(200);
 		expect(blocked.gh.calls.filter((call) => call.startsWith('createDeployment '))).toEqual([
 			`createDeployment acme/api production ${SHA}`,
 		]);
@@ -425,7 +411,7 @@ describe('Dokploy', () => {
 		expect((await w.send(vercelRequest('acme', await preview()))).status).toBe(200);
 		expect(w.plane.commentsOf(item)).toHaveLength(1);
 		w.gh.branch('acme/api', 'main', SHA);
-		expect((await w.send(dokployRequest('acme', build('success')))).status).toBe(200);
+		expect((await w.send(dokployRequest('acme', dokployBuild('success')))).status).toBe(200);
 		expect(w.gh.calls.filter((call) => call.startsWith('createDeployment '))).toEqual([
 			`createDeployment acme/api production ${SHA}`,
 		]);
