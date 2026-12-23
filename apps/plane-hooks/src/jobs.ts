@@ -175,7 +175,7 @@ async function switchJob(
 	const client = switched.repo === null ? null : await runtime.sync.github(switched.repo);
 	const fact = client === null ? null : await vercelDeployFact(client, switched);
 	if (fact === null) {
-		// No record of vercel[bot] for this commit, or the event names no repository or commit.
+		// The event names no repository or commit, no App covers the repository, or vercel[bot] has no record of it.
 		deps.log({
 			event: 'vercel.switch',
 			level: 'warn',

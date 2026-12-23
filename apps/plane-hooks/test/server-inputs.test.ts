@@ -506,7 +506,7 @@ describe('Dokploy', () => {
 		expect([blocked.store.inboxPending(), blocked.store.inboxFailedList()]).toEqual([[], []]);
 	});
 
-	test('проекта инцидентов нет: превью Vercel и деплой Dokploy — 200, задачи выполнены, одна строка warn', async () => {
+	test('проекта инцидентов нет: превью Vercel — 202, деплой Dokploy — 200, задачи выполнены, одна строка warn', async () => {
 		const w = world({ tenants: [tenantOf({ incidents: { project: 'NOPE', priority: {} } })] });
 		const item = w.plane.addWorkItem('OPS-12', 'In Progress');
 		expect((await w.send(vercelRequest('acme', await preview()))).status).toBe(202);
