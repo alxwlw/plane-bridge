@@ -16,6 +16,7 @@ export type PlaneTenant = {
 	id: string;
 	/** Workspace slug. */
 	workspace: string;
+	/** Plane App only: the key mode (API key + workspace webhook v2) was dropped after the probe. */
 	auth: { clientId: string; clientSecret: string; appInstallationId: string };
 };
 

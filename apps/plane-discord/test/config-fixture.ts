@@ -5,7 +5,6 @@ export const configOf = (): Config => ({
 	planeUrl: 'https://plane.example.com',
 	planeWebUrl: 'https://plane.example.com',
 	publicUrl: 'https://plane-discord.example.com',
-	configPath: '/config/tenants.json',
 	dbPath: ':memory:',
 	discord: { applicationId: '123456789012345678', publicKey: 'a'.repeat(64), botToken: 'bot' },
 	tenants: [
