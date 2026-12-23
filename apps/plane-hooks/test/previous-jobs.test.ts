@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, test } from 'bun:test';
 
+import { previousJob } from '../src/previous-jobs.ts';
 import { Store } from '../src/store.ts';
 import { FakeGitHub } from './fake-github.ts';
 import { FakePlane } from './fake-plane.ts';
@@ -68,12 +69,14 @@ describe('a job of the previous version runs after the start', () => {
 				],
 			},
 		};
+		// Longer than the seven characters the title shows.
+		const sha = 'v1v1v1v1v1';
 		const gh = new FakeGitHub();
 		gh.commit('v0', [], 'init');
-		gh.commit('v1', ['v0'], 'ENG-3 ship (#3)');
-		gh.pull({ repo: 'acme/api', number: 3, title: 'ENG-3 ship' }).mergePull('acme/api', 3, 'v1');
+		gh.commit(sha, ['v0'], 'ENG-3 ship (#3)');
+		gh.pull({ repo: 'acme/api', number: 3, title: 'ENG-3 ship' }).mergePull('acme/api', 3, sha);
 		gh.deploy('acme/api', 'Production', 'v0', 'success', 'vercel[bot]');
-		gh.deploy('acme/api', 'Production', 'v1', 'success', 'vercel[bot]');
+		gh.deploy('acme/api', 'Production', sha, 'success', 'vercel[bot]');
 		const plane = FakePlane.delivery();
 		const item = plane.addWorkItem('ENG-3', 'In Review');
 		const w = await restarted(
@@ -81,7 +84,7 @@ describe('a job of the previous version runs after the start', () => {
 			{
 				repo: 'acme/api',
 				environment: 'Production',
-				sha: 'v1',
+				sha,
 				deploymentId: null,
 				logUrl: 'https://terminal-prom-example.vercel.app',
 				at: '2026-10-06T10:20:00.000Z',
@@ -95,9 +98,9 @@ describe('a job of the previous version runs after the start', () => {
 				tenant: 'acme',
 				source: 'vercel',
 				annotation: 'deploy',
-				title: 'acme/api → Production · v1',
+				title: 'acme/api → Production · v1v1v1v',
 				env: 'Production',
-				sha: 'v1',
+				sha,
 			},
 		]);
 		expect(left(w)).toEqual([[], []]);
@@ -156,5 +159,47 @@ describe('a job of the previous version runs after the start', () => {
 			'inbox kind vercel.unknown is unknown to this build',
 		]);
 		expect(w.store.inboxPending()).toEqual([]);
+	});
+});
+
+describe('previousJob', () => {
+	test('a preview keeps its sha and names its project; no environment, so no mark', () => {
+		const preview = {
+			project: 'terminal',
+			repo: 'acme/api',
+			branch: 'main',
+			url: 'https://terminal-example.vercel.app',
+			sha: 'a1',
+		};
+		expect(previousJob('vercel.preview', preview)).toEqual({
+			kind: 'rollout',
+			rollout: {
+				source: 'vercel',
+				state: 'live',
+				environment: null,
+				sha: 'a1',
+				title: 'terminal → preview',
+				creator: null,
+				incident: null,
+				work: { kind: 'preview', preview },
+			},
+		});
+	});
+
+	test('a Dokploy deploy keeps the app, time and link of the build', () => {
+		const build = { app: 'api', at: '2026-10-29T10:10:00.000Z', url: null };
+		expect(previousJob('dokploy.deployed', { kind: 'deployed', ...build })).toEqual({
+			kind: 'rollout',
+			rollout: {
+				source: 'dokploy',
+				state: 'built',
+				environment: null,
+				sha: null,
+				title: 'api',
+				creator: null,
+				incident: null,
+				work: { kind: 'record', build },
+			},
+		});
 	});
 });

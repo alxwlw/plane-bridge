@@ -291,6 +291,35 @@ describe('a queued rollout of a Vercel switch', () => {
 	});
 });
 
+describe('the work of a queued rollout', () => {
+	// Only an ignored deploy holds the mark back: a preview and a recorded build count as done.
+	test('a preview and a record leave the mark to the rollout', async () => {
+		const works: Rollout['work'][] = [
+			{
+				kind: 'preview',
+				preview: { project: 'api', repo: null, branch: null, url: 'https://x.example', sha: null },
+			},
+			{ kind: 'record', build: { app: 'web', at: '2026-10-29T10:10:00.000Z', url: null } },
+		];
+		for (const work of works) {
+			const w = world();
+			const rollout: Rollout = {
+				source: 'vercel',
+				state: 'live',
+				environment: 'production',
+				sha: null,
+				title: 'api → production',
+				creator: null,
+				incident: null,
+				work,
+			};
+			w.runtime().submit('rollout', null, rollout);
+			await w.idle();
+			expect(w.lines('deploy.marked').map((l) => l.title)).toEqual(['api → production']);
+		}
+	});
+});
+
 describe('a rollout job runs again', () => {
 	/** acme/api: staging had a0 and now has a1; the status of the a1 deployment is about to arrive. */
 	function stagingDeploy(options: { store?: Store } = {}) {
