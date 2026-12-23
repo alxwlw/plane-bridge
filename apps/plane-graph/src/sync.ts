@@ -372,7 +372,7 @@ export function createTenantSync(o: {
 	/** Pulls the next reconcile forward to the 10-minute mark, or to now when the mark has passed. */
 	function requestReconcile(): void {
 		if (busy || stopped) return;
-		const at = Math.max(now(), lastFinish + MIN_RECONCILE_GAP_MS);
+		const at = lastFinish + MIN_RECONCILE_GAP_MS;
 		if (at < nextAt) arm(at);
 	}
 

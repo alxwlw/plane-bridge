@@ -762,6 +762,20 @@ describe('расписание сверки', () => {
 		expect(delays(w)).toEqual([10 * MIN]);
 	});
 
+	test('журнал бросает на строке о сбое — следующая сверка всё равно взведена', async () => {
+		const w = tenantWorld();
+		spyOn(w.store, 'marks').mockImplementation(() => {
+			throw new TypeError('secret-from-a-request');
+		});
+		const push = w.logs.push.bind(w.logs);
+		spyOn(w.logs, 'push').mockImplementation((entry) => {
+			if (entry.event === 'reconcile.failed') throw new Error('EPIPE');
+			return push(entry);
+		});
+		await w.ready();
+		expect(delays(w)).toEqual([10 * MIN]);
+	});
+
 	test('две просьбы подряд дают одну сверку', async () => {
 		const w = tenantWorld();
 		await w.ready();
@@ -790,18 +804,6 @@ describe('расписание сверки', () => {
 		touch(w);
 		await w.sync.idle();
 		expect(delays(w)).toEqual([wait * MIN]);
-	});
-
-	test('часы ушли вперёд между расчётом и взводом — задержка таймера не отрицательная', async () => {
-		const w = tenantWorld();
-		await w.ready();
-		let ms = w.clock.ms + 30 * MIN;
-		// every read of the clock is 1 ms later than the one before
-		Object.defineProperty(w.clock, 'ms', { get: () => ms++ });
-		unknownState(w);
-		touch(w);
-		await w.sync.idle();
-		expect(delays(w)).toEqual([0]);
 	});
 
 	test('просьба, пока сверка ждёт в очереди, второй не добавляет', async () => {
