@@ -1,6 +1,11 @@
 import { PlaneApiError } from '@alxwlw/plane-app/http';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { describe, expect, test } from 'bun:test';
 
+import { Store } from '../src/store.ts';
 import {
 	checkRunPayload,
 	dokployBuild,
@@ -91,15 +96,15 @@ describe('the annotation of a deploy', () => {
 	test('the GitHub path keeps the mark of a Vercel deploy when the Vercel input is off', async () => {
 		const { moved, marks } = await deployTwice({ vercelInput: false, creator: 'vercel[bot]' });
 		expect(moved).toBe(true);
-		expect(marks.map((line) => [line.event, line.source])).toEqual([['deploy', 'github']]);
+		expect(marks.map((line) => [line.event, line.source])).toEqual([['deploy.marked', 'github']]);
 	});
 
 	test('a GitHub deploy by anyone else keeps its mark when the Vercel input is on', async () => {
 		const { moved, marks } = await deployTwice({ vercelInput: true, creator: 'octocat' });
 		expect(moved).toBe(true);
-		expect(marks.filter((line) => line.event === 'deploy').map((line) => line.source)).toEqual([
-			'github',
-		]);
+		expect(
+			marks.filter((line) => line.event === 'deploy.marked').map((line) => line.source),
+		).toEqual(['github']);
 	});
 
 	test.failing(
@@ -198,6 +203,77 @@ describe('a rollout recorded on GitHub comes back', () => {
 		await expect(gh.createDeploymentStatus('acme/web', id, 'success', null)).rejects.toThrow(
 			'not acme/web',
 		);
+	});
+});
+
+describe('a rollout job runs again', () => {
+	/** acme/api: staging had a0 and now has a1; the status of the a1 deployment is about to arrive. */
+	function stagingDeploy(options: { store?: Store } = {}) {
+		const w = world(options);
+		w.gh.commit('a0', [], 'init');
+		w.gh.commit('a1', ['a0'], 'ENG-1 change (#1)');
+		w.gh
+			.pull({ repo: 'acme/api', number: 1, title: 'ENG-1 change' })
+			.mergePull('acme/api', 1, 'a1');
+		w.gh.deploy('acme/api', 'staging', 'a0', 'success');
+		const id = w.gh.deploy('acme/api', 'staging', 'a1', 'success');
+		const item = w.plane.addWorkItem('ENG-1', 'In Review');
+		const request = () =>
+			githubRequest(
+				'deployment_status',
+				statusPayload('success', { id, sha: 'a1', environment: 'staging' }),
+			);
+		return { w, item, request };
+	}
+
+	test('GitHub is down once: one incident report, one deploy, one mark', async () => {
+		const { w, item, request } = stagingDeploy();
+		const compare = w.gh.compare.bind(w.gh);
+		let calls = 0;
+		w.gh.compare = async (repo, base, head) => {
+			calls += 1;
+			if (calls === 1) throw new TypeError('fetch failed');
+			return compare(repo, base, head);
+		};
+		await w.send(request());
+		expect(w.lines('job.retry').map((l) => l.label)).toEqual(['github#1']);
+		expect(w.lines('deployment.success')).toHaveLength(1);
+		expect(w.lines('deploy.marked')).toHaveLength(1);
+		expect(
+			w.plane.commentsOf(item).filter((c) => c.external_id.startsWith('deployed:')),
+		).toHaveLength(1);
+	});
+
+	test('a restart between the deploy and its incident writes the incident alone', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'plane-hooks-rollout-'));
+		const path = join(dir, 'hub.sqlite');
+		try {
+			const old = stagingDeploy({ store: new Store(path) });
+			// The report never answers: the process stops with the incident job still pending.
+			const reporting = Promise.withResolvers<void>();
+			old.w.runtime().incidents = {
+				report: () => {
+					reporting.resolve();
+					return new Promise(() => {});
+				},
+			};
+			await old.w.handler(old.request());
+			await reporting.promise;
+			expect(old.w.lines('deploy.marked')).toHaveLength(1);
+			expect(old.w.store.inboxPending().map((job) => job.kind)).toEqual(['incident']);
+			old.w.store.close();
+
+			const next = world({ store: new Store(path) });
+			await next.idle();
+			expect(next.lines('deployment.success').map((l) => [l.key, l.action])).toEqual([
+				['deploy:acme/api:staging', 'noop'],
+			]);
+			expect([next.lines('deploy'), next.lines('deploy.marked')]).toEqual([[], []]);
+			expect([next.store.inboxPending(), next.store.inboxFailedList()]).toEqual([[], []]);
+			next.store.close();
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 });
 

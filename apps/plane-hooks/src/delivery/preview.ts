@@ -2,6 +2,7 @@ import { esc, link, p } from '@alxwlw/plane-kit/html';
 
 import type { GitHubApi } from '../github/client.ts';
 import { type Messages, messages } from '../i18n.ts';
+import { madeByVercel } from '../rollout.ts';
 import type { VercelHookEvent, VercelPreview } from '../vercel.ts';
 import type { DeployFact } from './deploy.ts';
 import { ownedKeys } from './keys.ts';
@@ -9,7 +10,6 @@ import { tolerateGone } from './pr.ts';
 import { SOURCE, type SyncDeps } from './sync.ts';
 
 const DEPLOYMENTS_CHECKED = 20;
-const VERCEL_BOT = 'vercel[bot]';
 
 export type PreviewResult = { key: string; action: 'created' | 'updated' | 'noop' };
 
@@ -99,7 +99,7 @@ export async function vercelDeployFact(
 	if (event.repo === null || event.sha === null) return null;
 	for (const environment of ['Production', `Production – ${event.project}`]) {
 		const found = (await github.listDeployments(event.repo, environment, DEPLOYMENTS_CHECKED)).some(
-			(deployment) => deployment.sha === event.sha && deployment.creator === VERCEL_BOT,
+			(deployment) => deployment.sha === event.sha && madeByVercel(deployment.creator),
 		);
 		if (found)
 			return {

@@ -32,6 +32,9 @@ export const CACHE_TTL_MS = 10 * 60_000;
 /** The inbox kinds and the normalised event each one carries as its payload. */
 export type JobKind =
 	| 'github'
+	| 'rollout'
+	| 'incident'
+	// The kinds of the previous version, which the Vercel and Dokploy inputs still queue.
 	| 'vercel.preview'
 	| 'vercel.deploy'
 	| 'dokploy.deployed'
@@ -52,7 +55,7 @@ export type TenantRuntime = {
 	/** Last accepted delivery per input, for the watchdog. */
 	lastDelivery: Map<SilenceInput, number>;
 	/**
-	 * Saves the delivery in the inbox, then queues it; false — a GitHub delivery id already done or pending.
+	 * Saves the delivery in the inbox, then queues it; false — its delivery id is already done or pending.
 	 * The job ends in `inboxDone`, or in `inboxFailed` once the queue drops it.
 	 */
 	submit(kind: JobKind, deliveryId: string | null, event: unknown): boolean;

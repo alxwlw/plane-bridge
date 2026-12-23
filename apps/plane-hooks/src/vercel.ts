@@ -38,22 +38,25 @@ export type VercelPreview = {
 	url: string;
 	sha: string | null;
 };
+/** A promote or a rollback: which commit of which project now takes the traffic. */
+export type VercelSwitch = {
+	kind: 'promoted' | 'rolled_back';
+	project: string;
+	repo: string | null;
+	sha: string | null;
+	/** When the event itself happened (its own `createdAt`): the order of deploys on an environment. */
+	at: string;
+	url: string | null;
+};
 /** What a Vercel delivery means for plane-hooks: GitHub Deployments carry the deploys, Vercel adds the rest. */
 export type VercelHookEvent =
 	| { kind: 'failed'; signal: IncidentSignal; summary: DeploySummary }
 	| { kind: 'succeeded'; resolve: IncidentSignal; summary: DeploySummary }
 	| { kind: 'preview'; preview: VercelPreview; resolve: IncidentSignal }
-	| {
-			kind: 'promoted' | 'rolled_back';
-			project: string;
-			repo: string | null;
-			sha: string | null;
-			/** When the event itself happened (its own `createdAt`): the order of deploys on an environment. */
-			at: string;
-			url: string | null;
+	| (VercelSwitch & {
 			/** Rollback only: the deployment Vercel restores. The documented body carries no sha, only this id. */
 			toDeploymentId?: string;
-	  }
+	  })
 	| { kind: 'ignored'; type: string };
 
 /**

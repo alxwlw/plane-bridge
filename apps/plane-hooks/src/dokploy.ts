@@ -14,8 +14,11 @@ const ERROR_MAX = 2000;
 const TEST_TITLE = 'Test Notification';
 const BACKUP_TITLE = /^(?:Database|Volume) Backup (?:Successful|Failed)$/;
 
+/** A build that went through, as far as recording it on GitHub needs it. */
+export type DokployBuild = { app: string; at: string; url: string | null };
+
 export type DokployEvent =
-	| { kind: 'deployed'; app: string; at: string; url: string | null; resolve: IncidentSignal }
+	| ({ kind: 'deployed'; resolve: IncidentSignal } & DokployBuild)
 	| { kind: 'failed'; signal: IncidentSignal }
 	/** A backup that works again: only the incident is closed, there is nothing to record on GitHub. */
 	| { kind: 'resolved'; resolve: IncidentSignal }
@@ -170,12 +173,12 @@ function timestampOf(body: Record<string, unknown>): string {
  */
 export async function recordDokployDeploy(
 	deps: { tenant: Tenant; github: (repo: string) => Promise<GitHubApi | null> },
-	event: Extract<DokployEvent, { kind: 'deployed' }>,
+	build: DokployBuild,
 ): Promise<{
 	action: 'recorded' | 'unmapped' | 'no_sha' | 'public_repo' | 'no_app';
 	deploymentId?: number;
 }> {
-	const rule = deps.tenant.dokploy.find((app) => app.name === event.app);
+	const rule = deps.tenant.dokploy.find((app) => app.name === build.app);
 	if (rule === undefined) return { action: 'unmapped' };
 	const github = await deps.github(rule.repo);
 	if (github === null) return { action: 'no_app' };
@@ -192,6 +195,6 @@ export async function recordDokployDeploy(
 			DESCRIPTION_MAX,
 		),
 	});
-	await github.createDeploymentStatus(rule.repo, deploymentId, 'success', event.url);
+	await github.createDeploymentStatus(rule.repo, deploymentId, 'success', build.url);
 	return { action: 'recorded', deploymentId };
 }

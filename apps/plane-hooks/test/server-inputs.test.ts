@@ -229,8 +229,17 @@ describe('Vercel', () => {
 					action: 'delivered',
 					env: 'Production',
 					sha: 'v1',
+				},
+			]);
+			expect(w.lines('deploy.marked')).toEqual([
+				{
+					event: 'deploy.marked',
+					tenant: 'acme',
+					source: 'vercel',
 					annotation: 'deploy',
 					title: 'acme/api → Production · v1',
+					env: 'Production',
+					sha: 'v1',
 				},
 			]);
 			// The deploy is ordered by the promote event's own time.

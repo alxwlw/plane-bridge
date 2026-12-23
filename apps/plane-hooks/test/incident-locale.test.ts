@@ -1,9 +1,9 @@
 import { CYRILLIC } from '@alxwlw/plane-kit/testing';
 import { describe, expect, test } from 'bun:test';
 
+import { incidentAnnotation } from '../src/grafana.ts';
 import { messages } from '../src/i18n.ts';
 import type { IncidentSignal } from '../src/incident.ts';
-import { incidentAnnotation } from '../src/jobs.ts';
 import type { FakePlane } from './fake-plane.ts';
 import { FakePlane as Plane } from './fake-plane.ts';
 import { fixture, fixtureBytes } from './fixtures.ts';

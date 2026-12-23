@@ -4,22 +4,25 @@ import { isRetryable } from '@alxwlw/plane-kit/queue';
 import { recordCheckDeploy } from './checks.ts';
 import { type DeployDeps, type DeployFact, handleDeploy } from './delivery/deploy.ts';
 import { handlePullRequest } from './delivery/pr.ts';
-import { handlePreview } from './delivery/preview.ts';
+import { handlePreview, vercelDeployFact } from './delivery/preview.ts';
 import { containsVia, type SyncResult } from './delivery/sync.ts';
-import { type DokployEvent, recordDokployDeploy } from './dokploy.ts';
-import { deploymentSignal } from './github/failure.ts';
+import { type DokployBuild, recordDokployDeploy } from './dokploy.ts';
+import { githubRollout } from './github/rollout.ts';
 import type { GitHubEvent } from './github/webhook.ts';
-import { type Messages } from './i18n.ts';
-import { IncidentProjectMissing, type IncidentSignal } from './incident.ts';
+import {
+	IncidentProjectMissing,
+	type IncidentReport,
+	type IncidentSignal,
+	type LineMark,
+} from './incident.ts';
+import { previousJob } from './previous-jobs.ts';
+import { reportIncident, type Rollout, settle, type Work } from './rollout.ts';
 import type { TenantRuntime } from './runtime.ts';
 import type { InboxJob, Store } from './store.ts';
-import type { VercelPreview } from './vercel.ts';
+import type { VercelPreview, VercelSwitch } from './vercel.ts';
 
 export type JobDeps = { store: Store; log: Log; now: () => number };
 type GitHubJob = Exclude<GitHubEvent, { kind: 'ping' }>;
-type StatusEvent = Extract<GitHubEvent, { kind: 'deployment_status' }>;
-/** The fields the Grafana annotation layers query: exactly one line per event carries them. */
-type Annotation = { annotation: 'deploy' | 'incident'; title: string; env?: string; sha?: string };
 
 /** The deps of one event: the runtime's, plus a `contains` memo that lives as long as the event (never per runtime). */
 export function eventDeps(runtime: TenantRuntime): DeployDeps {
@@ -34,37 +37,27 @@ export async function runJob(runtime: TenantRuntime, job: InboxJob, deps: JobDep
 	const payload: unknown = JSON.parse(job.payload);
 	switch (job.kind) {
 		case 'github':
-			return githubJob(runtime, payload as GitHubJob, deps);
-		case 'vercel.preview':
-			return previewJob(runtime, payload as VercelPreview, deps);
-		case 'vercel.deploy':
-			return deployJob(runtime, payload as DeployFact, 'vercel', deps);
-		case 'dokploy.deployed':
-			return dokployJob(runtime, payload as Extract<DokployEvent, { kind: 'deployed' }>, deps);
-		case 'incident.resolve':
-			return resolveJob(runtime, payload as IncidentSignal, deps);
-		default:
-			throw new Error(`inbox kind ${job.kind} is unknown to this build`);
+			return githubJob(runtime, payload as GitHubJob, job.id, deps);
+		case 'rollout':
+			return rolloutJob(runtime, payload as Rollout, job.id, deps);
+		case 'incident':
+			return incidentJob(runtime, payload as IncidentReport, deps);
+		default: {
+			const previous = previousJob(job.kind, payload);
+			if (previous === null) throw new Error(`inbox kind ${job.kind} is unknown to this build`);
+			return previous.kind === 'rollout'
+				? rolloutJob(runtime, previous.rollout, job.id, deps)
+				: incidentJob(runtime, previous.report, deps);
+		}
 	}
 }
 
-/**
- * The deploy a successful `deployment_status` stands for. `at` is that status's own `created_at` (`event.at`):
- * handleDeploy orders the deploys of an environment by it and drops one older than its cursor as stale, so
- * neither the processing time nor the deployment's creation time may stand in.
- */
-export function githubDeployFact(event: StatusEvent): DeployFact {
-	return {
-		repo: event.deployment.repo,
-		environment: event.deployment.environment,
-		sha: event.deployment.sha,
-		deploymentId: event.deployment.id,
-		logUrl: event.logUrl,
-		at: event.at,
-	};
-}
-
-async function githubJob(runtime: TenantRuntime, event: GitHubJob, deps: JobDeps): Promise<void> {
+async function githubJob(
+	runtime: TenantRuntime,
+	event: GitHubJob,
+	jobId: number,
+	deps: JobDeps,
+): Promise<void> {
 	if (event.kind === 'pull_request') {
 		const { linked, synced } = await handlePullRequest(eventDeps(runtime), event);
 		logSynced(runtime, synced, deps);
@@ -79,30 +72,64 @@ async function githubJob(runtime: TenantRuntime, event: GitHubJob, deps: JobDeps
 		return;
 	}
 	if (event.kind === 'check_run') return checkJob(runtime, event, deps);
-	const signal = deploymentSignal(event, runtime.tenant, () => new Date(deps.now()));
-	if (event.state !== 'success') {
-		if (signal === null) return;
-		// A failed deploy opens an incident: a Plane failure is retried by the queue (the report is idempotent).
-		const reported = await reportLogged(runtime, signal, `deployment.${event.state}`, deps.log);
-		if (!reported.ok) throw reported.error;
-		return;
-	}
-	// The "Resolved" update never holds the deploy back; a transient failure of it becomes its own job.
-	if (signal !== null) await resolveBestEffort(runtime, signal, 'deployment.success', deps.log);
-	// A Vercel deploy is marked by the Vercel input when the tenant has one; its GitHub twin only moves work items.
-	const marked = !(
-		event.deployment.creator === 'vercel[bot]' && runtime.tenant.inputs.vercel !== null
-	);
-	await deployJob(runtime, githubDeployFact(event), 'github', deps, marked);
+	const rollout = githubRollout(event, runtime.tenant, () => new Date(deps.now()));
+	if (rollout !== null) await rolloutJob(runtime, rollout, jobId, deps);
 }
 
+function rolloutJob(
+	runtime: TenantRuntime,
+	rollout: Rollout,
+	jobId: number,
+	deps: JobDeps,
+): Promise<void> {
+	return settle(rollout, {
+		tenant: runtime.tenant,
+		// The key makes a second run of this job a no-op for the report it has already queued.
+		report: (incident) => {
+			runtime.submit('incident', `incident:${jobId}`, incident);
+		},
+		work: (work) => runWork(runtime, work, rollout.source, deps),
+		log: deps.log,
+	});
+}
+
+async function runWork(
+	runtime: TenantRuntime,
+	work: Work,
+	source: Rollout['source'],
+	deps: JobDeps,
+): Promise<boolean> {
+	switch (work.kind) {
+		case 'deploy':
+			return deployJob(runtime, work.fact, source, deps);
+		case 'switch':
+			await switchJob(runtime, work.switched, source, deps);
+			return true;
+		case 'preview':
+			await previewJob(runtime, work.preview, deps);
+			return true;
+		case 'record':
+			await dokployJob(runtime, work.build, deps);
+			return true;
+	}
+}
+
+function incidentJob(runtime: TenantRuntime, report: IncidentReport, deps: JobDeps): Promise<void> {
+	return reportIncident(report, {
+		tenant: runtime.tenant.id,
+		incidents: runtime.incidents,
+		warnOnce: runtime.sync.warnOnce,
+		log: deps.log,
+	});
+}
+
+/** False — the deploy was ignored. */
 async function deployJob(
 	runtime: TenantRuntime,
 	fact: DeployFact,
-	source: 'github' | 'vercel',
+	source: Rollout['source'],
 	deps: JobDeps,
-	marked = true,
-): Promise<void> {
+): Promise<boolean> {
 	const result = await handleDeploy(eventDeps(runtime), fact);
 	const tenant = runtime.tenant.id;
 	const kind = result.action === 'rolled_back' ? 'rolledback' : 'deployed';
@@ -130,7 +157,7 @@ async function deployJob(
 			error: result.releaseError,
 		});
 	}
-	// One line per deploy, and only it carries the annotation the dashboards draw; an ignored one is no mark.
+	// One line per deploy, an ignored one too.
 	deps.log({
 		event: 'deploy',
 		tenant,
@@ -139,10 +166,32 @@ async function deployJob(
 		action: result.action,
 		env: fact.environment,
 		sha: fact.sha,
-		...(result.action === 'ignored' || !marked
-			? {}
-			: { annotation: 'deploy', title: result.title }),
 	});
+	return result.action !== 'ignored';
+}
+
+/** The deploy a promote or a rollback stands for; GitHub may have no record of one. */
+async function switchJob(
+	runtime: TenantRuntime,
+	switched: VercelSwitch,
+	source: Rollout['source'],
+	deps: JobDeps,
+): Promise<void> {
+	const client = switched.repo === null ? null : await runtime.sync.github(switched.repo);
+	const fact = client === null ? null : await vercelDeployFact(client, switched);
+	if (fact === null) {
+		// A rollback carries no sha in the Vercel docs; a deploy GitHub has no record of is none either.
+		deps.log({
+			event: 'vercel.switch',
+			level: 'warn',
+			tenant: runtime.tenant.id,
+			kind: switched.kind,
+			project: switched.project,
+			action: 'no_deploy',
+		});
+		return;
+	}
+	await deployJob(runtime, fact, source, deps);
 }
 
 async function previewJob(
@@ -164,19 +213,19 @@ async function previewJob(
 
 async function dokployJob(
 	runtime: TenantRuntime,
-	event: Extract<DokployEvent, { kind: 'deployed' }>,
+	build: DokployBuild,
 	deps: JobDeps,
 ): Promise<void> {
 	const result = await recordDokployDeploy(
 		{ tenant: runtime.tenant, github: runtime.sync.github },
-		event,
+		build,
 	);
 	// No App, no branch head or a public repository: the config does not match GitHub — worth a warn.
 	const expected = result.action === 'recorded' || result.action === 'unmapped';
 	deps.log({
 		event: 'dokploy.recorded',
 		tenant: runtime.tenant.id,
-		app: event.app,
+		app: build.app,
 		action: result.action,
 		deploymentId: result.deploymentId,
 		...(expected ? {} : { level: 'warn' }),
@@ -228,44 +277,7 @@ function logSynced(runtime: TenantRuntime, results: readonly SyncResult[], deps:
 }
 
 /**
- * Reports one incident signal and writes its line (with the annotation `annotate` gives for the outcome).
- * A failure is returned, not thrown: the HTTP path answers 502, a job rethrows it for the queue.
- */
-export async function reportLogged(
-	runtime: TenantRuntime,
-	signal: IncidentSignal,
-	event: string,
-	log: Log,
-	annotate: (action: string) => Annotation | undefined = () => undefined,
-): Promise<{ ok: true } | { ok: false; error: unknown }> {
-	const started = performance.now();
-	const line = { event, tenant: runtime.tenant.id, source: signal.source, key: signal.key };
-	try {
-		const result = await runtime.incidents.report(signal);
-		log({
-			...line,
-			action: result.action,
-			workItemId: result.workItemId,
-			ms: since(started),
-			...annotate(result.action),
-		});
-		return { ok: true };
-	} catch (error) {
-		log({
-			...line,
-			level: 'error',
-			action: 'error',
-			workItemId: null,
-			ms: since(started),
-			...annotate('error'),
-			error: describeError(error),
-		});
-		return { ok: false, error };
-	}
-}
-
-/**
- * The "Resolved" update on a deploy path (a GitHub success, a Vercel preview, a Dokploy deploy): it never blocks the delivery and
+ * The "Resolved" update on a deploy path (a Vercel preview, a Dokploy deploy): it never blocks the delivery and
  * never makes it run twice. Success writes the usual line. A failure that may clear (5xx, 429, network) writes the
  * error line and queues the signal as its own `incident.resolve` job, which the queue retries alone; one that will
  * not (the incident project missing, a 4xx) is a warn line once per cause per process.
@@ -305,49 +317,13 @@ export async function resolveBestEffort(
 	}
 }
 
-/** A deploy path's "Resolved" update that failed for a transient reason: retried alone, the deploy is not run again. */
-async function resolveJob(
-	runtime: TenantRuntime,
-	signal: IncidentSignal,
-	deps: JobDeps,
-): Promise<void> {
-	const reported = await reportLogged(runtime, signal, 'incident.resolve', deps.log);
-	if (!reported.ok) throw reported.error;
-}
-
-/** Grafana alerts: a new firing or a new resolution is a mark on the dashboards; a replay (noop) or an error is not. */
-export function incidentAnnotation(
-	signal: IncidentSignal,
-	m: Messages,
-): (action: string) => Annotation | undefined {
-	return (action) => {
-		const fresh =
-			signal.status === 'firing'
-				? action === 'created' || action === 'reopened' || action === 'commented'
-				: action === 'commented';
-		if (!fresh) return undefined;
-		return {
-			annotation: 'incident',
-			title: (signal.status === 'firing' ? m.annotationFiring : m.annotationResolved)(
-				signal.title ?? signal.key,
-			),
-			env: markEnv(signal.env),
-		};
-	};
-}
-
 /** A Vercel production or staging deploy (or its failure) is a deploy mark whatever the incident outcome. */
 export function deployAnnotation(summary: {
 	title: string;
 	env: string;
 	sha?: string;
-}): () => Annotation {
+}): () => LineMark {
 	return () => ({ annotation: 'deploy', title: summary.title, env: summary.env, sha: summary.sha });
-}
-
-/** Deploy marks tag `production` / `staging`; an alert without an env label defaults to `prod` in its title, but the mark must match the deploy vocabulary. */
-function markEnv(env: string | undefined): string | undefined {
-	return env === 'prod' ? 'production' : env;
 }
 
 function since(started: number): number {

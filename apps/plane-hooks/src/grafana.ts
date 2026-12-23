@@ -2,7 +2,7 @@ import { esc, link, p, truncate, utc } from '@alxwlw/plane-kit/html';
 
 import type { PriorityTable } from './config.ts';
 import type { Messages } from './i18n.ts';
-import type { IncidentSignal } from './incident.ts';
+import type { IncidentSignal, LineMark } from './incident.ts';
 import { BadPayload, isRecord, isTimestamp, optString, stringMap } from './payload.ts';
 
 const TITLE_MAX = 200;
@@ -114,4 +114,30 @@ function describeAlert(
 	].filter((html): html is string => html !== null);
 	if (links.length > 0) parts.push(p(links.join(' · ')));
 	return parts.join('');
+}
+
+/** Grafana alerts: a new firing or a new resolution is a mark on the dashboards; a replay (noop) or an error is not. */
+export function incidentAnnotation(
+	signal: IncidentSignal,
+	m: Messages,
+): (action: string) => LineMark | undefined {
+	return (action) => {
+		const fresh =
+			signal.status === 'firing'
+				? action === 'created' || action === 'reopened' || action === 'commented'
+				: action === 'commented';
+		if (!fresh) return undefined;
+		return {
+			annotation: 'incident',
+			title: (signal.status === 'firing' ? m.annotationFiring : m.annotationResolved)(
+				signal.title ?? signal.key,
+			),
+			env: markEnv(signal.env),
+		};
+	};
+}
+
+/** Deploy marks tag `production` / `staging`; an alert without an env label defaults to `prod` in its title, but the mark must match the deploy vocabulary. */
+function markEnv(env: string | undefined): string | undefined {
+	return env === 'prod' ? 'production' : env;
 }

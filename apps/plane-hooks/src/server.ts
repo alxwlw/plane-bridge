@@ -9,9 +9,10 @@ import { vercelDeployFact } from './delivery/preview.ts';
 import { parseDokployWebhook, verifyDokploy } from './dokploy.ts';
 import { githubCallback, githubSetupPage } from './github/setup.ts';
 import { parseGitHubDelivery, verifyGitHubSignature } from './github/webhook.ts';
-import { parseGrafanaWebhook } from './grafana.ts';
+import { incidentAnnotation, parseGrafanaWebhook } from './grafana.ts';
 import { messages } from './i18n.ts';
-import { deployAnnotation, incidentAnnotation, reportLogged, resolveBestEffort } from './jobs.ts';
+import { reportLogged } from './incident.ts';
+import { deployAnnotation, resolveBestEffort } from './jobs.ts';
 import { BadPayload } from './payload.ts';
 import { PLANE_HOOKS_SCOPES } from './plane.ts';
 import type { Runtimes, TenantRuntime } from './runtime.ts';
@@ -113,14 +114,13 @@ export function createHandler(deps: HandlerDeps): (req: Request) => Promise<Resp
 	async function grafana(runtime: TenantRuntime, body: unknown): Promise<Response> {
 		const table = runtime.tenant.incidents?.priority ?? DEFAULT_PRIORITY;
 		const signals = parseGrafanaWebhook(body, table, messages(runtime.tenant.locale));
+		const ctx = { tenant: runtime.tenant.id, incidents: runtime.incidents, log };
 		let failed = 0;
 		for (const signal of signals) {
 			const reported = await reportLogged(
-				runtime,
-				signal,
-				`alert.${signal.status}`,
-				log,
-				incidentAnnotation(signal, messages(runtime.tenant.locale)),
+				ctx,
+				{ event: `alert.${signal.status}`, signal },
+				{ annotate: incidentAnnotation(signal, messages(runtime.tenant.locale)) },
 			);
 			if (!reported.ok) failed++;
 		}
@@ -140,11 +140,9 @@ export function createHandler(deps: HandlerDeps): (req: Request) => Promise<Resp
 			case 'succeeded': {
 				const signal = event.kind === 'failed' ? event.signal : event.resolve;
 				const reported = await reportLogged(
-					runtime,
-					signal,
-					event.kind === 'failed' ? 'deployment.error' : 'deployment.succeeded',
-					log,
-					deployAnnotation(event.summary),
+					{ tenant, incidents: runtime.incidents, log },
+					{ event: event.kind === 'failed' ? 'deployment.error' : 'deployment.succeeded', signal },
+					{ annotate: deployAnnotation(event.summary) },
 				);
 				return reported.ok ? text(200, 'ok') : text(502, 'plane failed');
 			}
@@ -209,7 +207,10 @@ export function createHandler(deps: HandlerDeps): (req: Request) => Promise<Resp
 			case 'failed':
 			case 'resolved': {
 				const signal = event.kind === 'failed' ? event.signal : event.resolve;
-				const reported = await reportLogged(runtime, signal, `dokploy.${event.kind}`, log);
+				const reported = await reportLogged(
+					{ tenant: runtime.tenant.id, incidents: runtime.incidents, log },
+					{ event: `dokploy.${event.kind}`, signal },
+				);
 				return reported.ok ? text(200, 'ok') : text(502, 'plane failed');
 			}
 			case 'deployed': {
