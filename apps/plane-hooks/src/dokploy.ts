@@ -5,8 +5,9 @@ import { esc, link, p, truncate } from '@alxwlw/plane-kit/html';
 import type { Tenant } from './config.ts';
 import type { GitHubApi } from './github/client.ts';
 import { type Messages, messages } from './i18n.ts';
-import type { IncidentSignal } from './incident.ts';
+import type { IncidentReport, IncidentSignal } from './incident.ts';
 import { BadPayload, isRecord, optString } from './payload.ts';
+import type { Rollout } from './rollout.ts';
 
 /** GitHub rejects a deployment description over 140 characters. */
 const DESCRIPTION_MAX = 140;
@@ -17,11 +18,11 @@ const BACKUP_TITLE = /^(?:Database|Volume) Backup (?:Successful|Failed)$/;
 /** A build that went through, as far as recording it on GitHub needs it. */
 export type DokployBuild = { app: string; at: string; url: string | null };
 
-export type DokployEvent =
-	| ({ kind: 'deployed'; resolve: IncidentSignal } & DokployBuild)
-	| { kind: 'failed'; signal: IncidentSignal }
-	/** A backup that works again: only the incident is closed, there is nothing to record on GitHub. */
-	| { kind: 'resolved'; resolve: IncidentSignal }
+/** What a Dokploy notification means for plane-hooks. */
+export type DokployDelivery =
+	| { kind: 'rollout'; rollout: Rollout }
+	/** A backup is no rollout: only its incident. */
+	| { kind: 'backup'; report: IncidentReport }
 	| { kind: 'ignored'; type: string };
 
 /** Constant-time check of the static `Authorization: Bearer <secret>` header of Dokploy's Custom notification. */
@@ -39,17 +40,18 @@ export function verifyDokploy(headers: Headers, secret: string): boolean {
  * Body of Dokploy's Custom notification → what plane-hooks does about it. The body is flat, every value a
  * string, and carries no commit, branch or repository. There is no uniform event field: a build is
  * `type: "build"` with `status`, a backup is told by its `title` and succeeds or fails by `status`.
+ * The tenant gives the language of the incident texts and the environment of an app listed in its `dokploy.apps`.
  * Throws BadPayload on a body Dokploy would not send.
  */
-export function parseDokployWebhook(body: unknown, m: Messages): DokployEvent {
+export function parseDokployWebhook(body: unknown, tenant: Tenant): DokployDelivery {
 	if (!isRecord(body)) throw new BadPayload('dokploy: body is not an object');
 	const title = optString(body.title) ?? '';
 	const status = optString(body.status);
 	const type = optString(body.type);
 
-	if (BACKUP_TITLE.test(title)) return backup(body, title, status, m);
+	if (BACKUP_TITLE.test(title)) return backup(body, title, status, messages(tenant.locale));
 	if (type === 'build' && (status === 'success' || status === 'error'))
-		return build(body, status, m);
+		return build(body, status, tenant);
 	// The Test button of the Custom notification sends only {title, message, timestamp}: no type, no status.
 	if (title === TEST_TITLE) return { kind: 'ignored', type: 'test' };
 	const kind = optString(body.alertType) ?? type;
@@ -60,48 +62,70 @@ export function parseDokployWebhook(body: unknown, m: Messages): DokployEvent {
 function build(
 	body: Record<string, unknown>,
 	status: 'success' | 'error',
-	m: Messages,
-): DokployEvent {
+	tenant: Tenant,
+): DokployDelivery {
+	const m = messages(tenant.locale);
 	const app = optString(body.applicationName);
 	if (app === null) throw new BadPayload(`dokploy: build ${status} without applicationName`);
 	const at = timestampOf(body);
 	const key = `dokploy:${app}:build`;
 	const buildLink = optString(body.buildLink);
 	const url = buildLink !== null && /^https?:\/\//i.test(buildLink) ? buildLink : null;
+	const facts = {
+		source: 'dokploy' as const,
+		// An app the config does not list has no environment to mark.
+		environment: tenant.dokploy.find((rule) => rule.name === app)?.environment ?? null,
+		sha: null,
+		creator: null,
+	};
 	if (status === 'success') {
 		return {
-			kind: 'deployed',
-			app,
-			at,
-			url,
-			resolve: {
-				status: 'resolved',
-				source: 'dokploy',
-				key,
-				at,
-				noteHtml: p(m.buildPassesAgainHtml(app)),
+			kind: 'rollout',
+			rollout: {
+				...facts,
+				// The status of the GitHub Deployment this build is recorded as says that it is live.
+				state: 'built',
+				title: app,
+				incident: {
+					event: 'dokploy.deployed',
+					signal: {
+						status: 'resolved',
+						source: 'dokploy',
+						key,
+						at,
+						noteHtml: p(m.buildPassesAgainHtml(app)),
+					},
+				},
+				work: { kind: 'record', build: { app, at, url } },
 			},
 		};
 	}
 	const project = optString(body.projectName);
 	const detail = link(url, m.dokployDeploys);
+	const signal: IncidentSignal = {
+		status: 'firing',
+		source: 'dokploy',
+		key,
+		occurrence: at,
+		at,
+		title: truncate(`${m.buildFailed}: ${app}`, 200),
+		bodyHtml: [
+			p(m.buildAppHtml(app, project)),
+			errorBlock(body.errorMessage),
+			detail ? p(detail) : '',
+		].join(''),
+		noteHtml: p(`${m.buildFailed}: <code>${esc(app)}</code>`),
+		priority: 'high',
+		label: 'deploy-failed',
+	};
 	return {
-		kind: 'failed',
-		signal: {
-			status: 'firing',
-			source: 'dokploy',
-			key,
-			occurrence: at,
-			at,
-			title: truncate(`${m.buildFailed}: ${app}`, 200),
-			bodyHtml: [
-				p(m.buildAppHtml(app, project)),
-				errorBlock(body.errorMessage),
-				detail ? p(detail) : '',
-			].join(''),
-			noteHtml: p(`${m.buildFailed}: <code>${esc(app)}</code>`),
-			priority: 'high',
-			label: 'deploy-failed',
+		kind: 'rollout',
+		rollout: {
+			...facts,
+			state: 'failed',
+			title: signal.title,
+			incident: { event: 'dokploy.failed', signal },
+			work: null,
 		},
 	};
 }
@@ -111,7 +135,7 @@ function backup(
 	title: string,
 	status: string | null,
 	m: Messages,
-): DokployEvent {
+): DokployDelivery {
 	const app = optString(body.applicationName);
 	if (app === null) throw new BadPayload(`dokploy: ${title} without applicationName`);
 	if (status !== 'success' && status !== 'error')
@@ -123,29 +147,35 @@ function backup(
 	const at = timestampOf(body);
 	if (status === 'success') {
 		return {
-			kind: 'resolved',
-			resolve: {
-				status: 'resolved',
-				source: 'dokploy',
-				key,
-				at,
-				noteHtml: p(m.backupPassesAgainHtml(name)),
+			kind: 'backup',
+			report: {
+				event: 'dokploy.resolved',
+				signal: {
+					status: 'resolved',
+					source: 'dokploy',
+					key,
+					at,
+					noteHtml: p(m.backupPassesAgainHtml(name)),
+				},
 			},
 		};
 	}
 	return {
-		kind: 'failed',
-		signal: {
-			status: 'firing',
-			source: 'dokploy',
-			key,
-			occurrence: at,
-			at,
-			title: truncate(`${m.backupFailed}: ${name}`, 200),
-			bodyHtml: [p(m.backupTargetHtml(volume, name)), errorBlock(body.errorMessage)].join(''),
-			noteHtml: p(`${m.backupFailed}: <code>${esc(name)}</code>`),
-			priority: 'high',
-			label: 'alert',
+		kind: 'backup',
+		report: {
+			event: 'dokploy.failed',
+			signal: {
+				status: 'firing',
+				source: 'dokploy',
+				key,
+				occurrence: at,
+				at,
+				title: truncate(`${m.backupFailed}: ${name}`, 200),
+				bodyHtml: [p(m.backupTargetHtml(volume, name)), errorBlock(body.errorMessage)].join(''),
+				noteHtml: p(`${m.backupFailed}: <code>${esc(name)}</code>`),
+				priority: 'high',
+				label: 'alert',
+			},
 		},
 	};
 }

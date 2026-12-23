@@ -60,7 +60,8 @@ export class Store {
 			)`);
 		}
 		if (version < 2) {
-			// delivery_id is the sender's key of the event (GitHub, Vercel); NULL (no key) never collides with another row.
+			// delivery_id is the key of one event: a GitHub delivery, a check run, a Vercel event, the incident of a
+			// rollout; NULL (no key) never collides with another row.
 			this.#db.run(`CREATE TABLE IF NOT EXISTS inbox (
 				id INTEGER PRIMARY KEY AUTOINCREMENT,
 				tenant TEXT NOT NULL,
@@ -88,9 +89,10 @@ export class Store {
 	}
 
 	/**
-	 * Records an accepted delivery as pending and returns its id. A delivery key seen before answers null
-	 * when that delivery is done or still pending (a redelivery must not run it twice); a failed one is reset to
-	 * pending with the new payload and runs again under its old id.
+	 * Records an accepted event as pending and returns its id. `deliveryId` is its key (a GitHub delivery, a check
+	 * run, a Vercel event, the incident of a rollout; null — none, always recorded). A key seen before answers
+	 * null when that event is done or still pending (it must not run twice); a failed one is reset to pending with
+	 * the new payload and runs again under its old id.
 	 */
 	inboxAdd(
 		tenant: string,

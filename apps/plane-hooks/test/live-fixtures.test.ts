@@ -7,7 +7,7 @@ import { parseGitHubDelivery } from '../src/github/webhook.ts';
 import { messages } from '../src/i18n.ts';
 import { parseVercelEvent } from '../src/vercel.ts';
 import { fixture } from './fixtures.ts';
-import { dokployRequest, githubRequest, vercelRequest, world } from './server-harness.ts';
+import { dokployRequest, githubRequest, tenantOf, vercelRequest, world } from './server-harness.ts';
 
 const APP_ID = 1_000_001;
 
@@ -123,13 +123,23 @@ describe('deployment_status от vercel[bot] (Preview)', () => {
 });
 
 describe('Dokploy: App Deploy compose-приложения', () => {
-	test('разбор: deployed с именем приложения, временем и ссылкой на деплой', async () => {
+	test('разбор: built с именем приложения, временем и ссылкой на деплой', async () => {
 		const { body } = await fixture('dokploy-deploy.json');
-		expect(parseDokployWebhook(body, messages('ru'))).toMatchObject({
-			kind: 'deployed',
-			app: 'example-app-1',
-			at: '2026-10-29T02:58:22.912Z',
-			url: 'https://host1.example.com/dashboard/project/id1/environment/id2/services/compose/id3?tab=deployments',
+		expect(parseDokployWebhook(body, tenantOf())).toMatchObject({
+			kind: 'rollout',
+			rollout: {
+				state: 'built',
+				environment: null,
+				title: 'example-app-1',
+				work: {
+					kind: 'record',
+					build: {
+						app: 'example-app-1',
+						at: '2026-10-29T02:58:22.912Z',
+						url: 'https://host1.example.com/dashboard/project/id1/environment/id2/services/compose/id3?tab=deployments',
+					},
+				},
+			},
 		});
 	});
 
@@ -140,7 +150,7 @@ describe('Dokploy: App Deploy compose-приложения', () => {
 		const sha = fakeSha('head');
 		w.gh.branch('acme/api', 'main', sha);
 		const res = await w.send(dokployRequest('acme', body));
-		expect([res.status, await res.text()]).toEqual([200, 'ok']);
+		expect([res.status, await res.text()]).toEqual([202, 'accepted']);
 		expect(w.gh.calls.filter((c) => c.startsWith('create'))[0]).toBe(
 			`createDeployment acme/api production ${sha}`,
 		);

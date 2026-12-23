@@ -11,7 +11,6 @@ import { parseGitHubDelivery, verifyGitHubSignature } from './github/webhook.ts'
 import { incidentAnnotation, parseGrafanaWebhook } from './grafana.ts';
 import { messages } from './i18n.ts';
 import { reportLogged } from './incident.ts';
-import { resolveBestEffort } from './jobs.ts';
 import { BadPayload } from './payload.ts';
 import { PLANE_HOOKS_SCOPES } from './plane.ts';
 import type { Runtimes, TenantRuntime } from './runtime.ts';
@@ -34,10 +33,9 @@ export type HandlerDeps = {
 };
 
 /**
- * HTTP surface of plane-hooks. GitHub and Vercel events are saved to the inbox and answered 202 at once, without
- * waiting for Plane or GitHub; Grafana alerts and the incident parts of Dokploy run synchronously and answer 502
- * on a Plane failure, so the sender retries (every write is idempotent); the rest of Dokploy goes through the
- * inbox too.
+ * HTTP surface of plane-hooks. GitHub, Vercel and Dokploy events are saved to the inbox and answered 202 at once,
+ * without waiting for Plane or GitHub. Grafana is the one input that waits for Plane and answers 502 on a failure,
+ * so the sender retries (every write is idempotent).
  * A disabled input, an unknown tenant and an unknown App answer 404 before the body is read, with no log line.
  */
 export function createHandler(deps: HandlerDeps): (req: Request) => Promise<Response> {
@@ -157,28 +155,21 @@ export function createHandler(deps: HandlerDeps): (req: Request) => Promise<Resp
 		}
 	}
 
-	async function dokploy(runtime: TenantRuntime, body: unknown): Promise<Response> {
-		const event = parseDokployWebhook(body, messages(runtime.tenant.locale));
-		switch (event.kind) {
+	function dokploy(runtime: TenantRuntime, body: unknown): Response {
+		const delivery = parseDokployWebhook(body, runtime.tenant);
+		// A Dokploy notification names no event id: each one is its own job, with no inbox key.
+		switch (delivery.kind) {
 			case 'ignored':
-				log({ event: 'dokploy.ignored', tenant: runtime.tenant.id, type: event.type });
+				log({ event: 'dokploy.ignored', tenant: runtime.tenant.id, type: delivery.type });
 				return text(200, 'ignored');
-			case 'failed':
-			case 'resolved': {
-				const signal = event.kind === 'failed' ? event.signal : event.resolve;
-				const reported = await reportLogged(
-					{ tenant: runtime.tenant.id, incidents: runtime.incidents, log },
-					{ event: `dokploy.${event.kind}`, signal },
-				);
-				return reported.ok ? text(200, 'ok') : text(502, 'plane failed');
-			}
-			case 'deployed': {
-				// The Deployment record never waits for the "Resolved" update: queued first, the resolve is best effort.
-				runtime.submit('dokploy.deployed', null, event);
-				await resolveBestEffort(runtime, event.resolve, 'dokploy.deployed', log);
-				return text(200, 'ok');
-			}
+			case 'rollout':
+				runtime.submit('rollout', null, delivery.rollout);
+				break;
+			case 'backup':
+				runtime.submit('incident', null, delivery.report);
+				break;
 		}
+		return text(202, 'accepted');
 	}
 
 	async function tenantHook(req: Request, id: string, input: InputName): Promise<Response> {
@@ -212,7 +203,7 @@ export function createHandler(deps: HandlerDeps): (req: Request) => Promise<Resp
 		try {
 			if (input === 'grafana') return await grafana(runtime, body);
 			if (input === 'vercel') return vercel(runtime, body);
-			return await dokploy(runtime, body);
+			return dokploy(runtime, body);
 		} catch (err) {
 			if (err instanceof BadPayload)
 				return rejected(runtime, input, 400, describeError(err), err.message);

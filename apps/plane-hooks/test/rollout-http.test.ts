@@ -168,7 +168,7 @@ describe('a rollout recorded on GitHub comes back', () => {
 	test('a successful Dokploy build moves the work item', async () => {
 		const rollout = awaitingRollout();
 		const res = await rollout.w.send(dokployRequest('acme', dokployBuild('success')));
-		expect(res.status).toBe(200);
+		expect(res.status).toBe(202);
 		expectDelivered(rollout);
 	});
 
@@ -392,13 +392,96 @@ describe('a rollout job runs again', () => {
 });
 
 describe('a failed rollout while Plane is down', () => {
-	test.failing(
-		'a Dokploy build that failed while Plane was down still opens its incident',
-		async () => {
+	test('a Dokploy build that failed while Plane was down still opens its incident', async () => {
+		const w = world();
+		w.plane.failNext('createWorkItem', new PlaneApiError(503, 'POST', '/work-items/'));
+		const res = await w.send(dokployRequest('acme', dokployBuild('error')));
+		expect([res.status, await res.text()]).toEqual([202, 'accepted']);
+		expect(w.plane.workItems.map((i) => i.external_id)).toContain('dokploy:api:build');
+	});
+
+	/** The one mark of the failed build. */
+	const failedBuildMark = {
+		event: 'deploy.marked',
+		tenant: 'acme',
+		source: 'dokploy',
+		annotation: 'deploy',
+		title: 'Сборка упала: api',
+		env: 'production',
+	};
+	const marks = (w: ReturnType<typeof world>) =>
+		w.logs.filter((line) => line.annotation === 'deploy');
+
+	test('only a failed build of an app in dokploy.apps is marked: another app and a backup are not', async () => {
+		const failedBackup = {
+			title: 'Database Backup Failed',
+			applicationName: 'pg',
+			databaseName: 'orders',
+			type: 'error',
+			status: 'error',
+			timestamp: '2026-10-29T03:00:00.000Z',
+		};
+		const cases = [
+			{ body: dokployBuild('error'), key: 'dokploy:api:build', marked: [failedBuildMark] },
+			{
+				body: dokployBuild('error', { applicationName: 'web' }),
+				key: 'dokploy:web:build',
+				marked: [],
+			},
+			{ body: failedBackup, key: 'dokploy:pg/orders:backup', marked: [] },
+		];
+		for (const { body, key, marked } of cases) {
 			const w = world();
-			w.plane.failNext('createWorkItem', new PlaneApiError(503, 'POST', '/work-items/'));
-			await w.send(dokployRequest('acme', dokployBuild('error')));
-			expect(w.plane.workItems.map((i) => i.external_id)).toContain('dokploy:api:build');
-		},
-	);
+			await w.send(dokployRequest('acme', body));
+			expect(w.plane.workItems.map((i) => i.external_id)).toEqual([key]);
+			expect(marks(w)).toEqual(marked);
+		}
+	});
+
+	test('Plane down for every retry: the failed build waits in the inbox', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'plane-hooks-dokploy-'));
+		const path = join(dir, 'hub.sqlite');
+		try {
+			const old = world({ store: new Store(path) });
+			old.runtime().incidents = {
+				report: async () => {
+					throw new PlaneApiError(503, 'POST', '/work-items/');
+				},
+			};
+			const res = await old.send(dokployRequest('acme', dokployBuild('error')));
+			expect([res.status, await res.text()]).toEqual([202, 'accepted']);
+			const [failed, ...others] = old.store.inboxFailedList();
+			expect([failed?.kind, others]).toEqual(['incident', []]);
+			expect(old.lines('job.dropped').map((l) => l.label)).toEqual([`incident#${failed?.id}`]);
+			expect(marks(old)).toEqual([failedBuildMark]);
+			expect(old.store.inboxRetry(failed?.id ?? 0)).toBe(true);
+			old.store.close();
+
+			const next = world({ store: new Store(path) });
+			await next.idle();
+			expect(next.plane.workItems.map((i) => i.external_id)).toEqual(['dokploy:api:build']);
+			expect(marks(next)).toEqual([]);
+			expect([next.store.inboxPending(), next.store.inboxFailedList()]).toEqual([[], []]);
+			next.store.close();
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test('firing and resolved keep their order when Plane fails once', async () => {
+		const w = world();
+		w.gh.branch('acme/api', 'main', 'a1');
+		w.plane.failNext('createWorkItem', new PlaneApiError(503, 'POST', '/work-items/'));
+		// No wait between the two: the second is queued while the first is still to run.
+		await w.handler(dokployRequest('acme', dokployBuild('error')));
+		await w.handler(dokployRequest('acme', dokployBuild('success')));
+		await w.idle();
+		expect(w.lines('job.retry')).toHaveLength(1);
+		const [incident, ...others] = w.plane.workItems;
+		expect(others).toEqual([]);
+		expect(w.plane.commentsOf(incident?.id ?? '').map((c) => c.external_id)).toEqual([
+			'dokploy:api:build:2026-10-29T10:05:00.000Z:firing',
+			'dokploy:api:build:2026-10-29T10:05:00.000Z:resolved',
+		]);
+	});
 });

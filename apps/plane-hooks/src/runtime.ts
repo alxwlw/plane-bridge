@@ -30,13 +30,7 @@ import type { InboxJob, Store } from './store.ts';
 export const CACHE_TTL_MS = 10 * 60_000;
 
 /** The inbox kinds and the normalised event each one carries as its payload. */
-export type JobKind =
-	| 'github'
-	| 'rollout'
-	| 'incident'
-	// The kinds of the previous version, which the Dokploy input still queues.
-	| 'dokploy.deployed'
-	| 'incident.resolve';
+export type JobKind = 'github' | 'rollout' | 'incident';
 
 export type TenantRuntime = {
 	tenant: Tenant;
@@ -53,7 +47,8 @@ export type TenantRuntime = {
 	/** Last accepted delivery per input, for the watchdog. */
 	lastDelivery: Map<SilenceInput, number>;
 	/**
-	 * Saves the delivery in the inbox, then queues it; false — its delivery id is already done or pending.
+	 * Saves the event in the inbox, then queues it. `deliveryId` is its key — a GitHub delivery, a check run, a
+	 * Vercel event, the incident of a rollout; null — none. False — the key is already done or pending.
 	 * The job ends in `inboxDone`, or in `inboxFailed` once the queue drops it.
 	 */
 	submit(kind: JobKind, deliveryId: string | null, event: unknown): boolean;

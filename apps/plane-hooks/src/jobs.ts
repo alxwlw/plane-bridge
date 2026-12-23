@@ -1,5 +1,4 @@
-import { describeError, type Log } from '@alxwlw/plane-kit/log';
-import { isRetryable } from '@alxwlw/plane-kit/queue';
+import type { Log } from '@alxwlw/plane-kit/log';
 
 import { recordCheckDeploy } from './checks.ts';
 import { type DeployDeps, type DeployFact, handleDeploy } from './delivery/deploy.ts';
@@ -9,7 +8,7 @@ import { containsVia, type SyncResult } from './delivery/sync.ts';
 import { type DokployBuild, recordDokployDeploy } from './dokploy.ts';
 import { githubRollout } from './github/rollout.ts';
 import type { GitHubEvent } from './github/webhook.ts';
-import { IncidentProjectMissing, type IncidentReport, type IncidentSignal } from './incident.ts';
+import type { IncidentReport } from './incident.ts';
 import { previousJob } from './previous-jobs.ts';
 import { reportIncident, type Rollout, settle, type Work } from './rollout.ts';
 import type { TenantRuntime } from './runtime.ts';
@@ -269,49 +268,4 @@ function logSynced(runtime: TenantRuntime, results: readonly SyncResult[], deps:
 			reason: result.reason,
 		});
 	}
-}
-
-/**
- * The "Resolved" update of a Dokploy deploy: it never blocks the delivery and never makes it run twice. Success
- * writes the usual line. A failure that may clear (5xx, 429, network) writes the error line and queues the signal as
- * its own `incident.resolve` job, which the queue retries alone; one that will not (the incident project missing, a
- * 4xx) is a warn line once per cause per process.
- */
-export async function resolveBestEffort(
-	runtime: TenantRuntime,
-	signal: IncidentSignal,
-	event: string,
-	log: Log,
-): Promise<void> {
-	const started = performance.now();
-	const line = { event, tenant: runtime.tenant.id, source: signal.source, key: signal.key };
-	try {
-		const result = await runtime.incidents.report(signal);
-		log({ ...line, action: result.action, workItemId: result.workItemId, ms: since(started) });
-	} catch (error) {
-		if (isRetryable(error)) {
-			log({
-				...line,
-				level: 'error',
-				action: 'error',
-				workItemId: null,
-				ms: since(started),
-				error: describeError(error),
-			});
-			runtime.submit('incident.resolve', null, signal);
-			return;
-		}
-		// A missing project was already warned about, once, by the tenant's incident reporter.
-		if (!(error instanceof IncidentProjectMissing)) {
-			const cause = describeError(error);
-			runtime.sync.warnOnce(`incident_resolve_failed:${signal.source}:${cause}`, {
-				source: signal.source,
-				error: cause,
-			});
-		}
-	}
-}
-
-function since(started: number): number {
-	return Math.round(performance.now() - started);
 }

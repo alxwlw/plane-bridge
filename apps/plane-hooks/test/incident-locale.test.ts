@@ -183,8 +183,8 @@ describe('two tenants in one process get incidents in their own language', () =>
 			status: 'error',
 		};
 		for (const id of ['en-team', 'ru-team']) {
-			expect((await w.send(dokployRequest(id, build))).status).toBe(200);
-			expect((await w.send(dokployRequest(id, backup))).status).toBe(200);
+			expect((await w.send(dokployRequest(id, build))).status).toBe(202);
+			expect((await w.send(dokployRequest(id, backup))).status).toBe(202);
 		}
 		const names = (id: 'en-team' | 'ru-team') => incidents(id).map((item) => item.name);
 		expect(names('en-team')).toEqual(['Build failed: api', 'Backup failed: pg/orders']);
@@ -205,7 +205,7 @@ describe('two tenants in one process get incidents in their own language', () =>
 				status: 'success',
 				timestamp: '2026-10-29T10:10:00.000Z',
 			};
-			expect((await w.send(dokployRequest(id, ok))).status).toBe(200);
+			expect((await w.send(dokployRequest(id, ok))).status).toBe(202);
 		}
 		const deployments = await w.gh.listDeployments('acme/api', 'production', 5);
 		expect(deployments.map((d) => d.description).sort()).toEqual([
