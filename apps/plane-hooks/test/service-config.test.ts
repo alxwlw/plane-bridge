@@ -213,6 +213,12 @@ describe('loadServiceConfig', () => {
 		]);
 	});
 
+	test('appId: наименьший — 1', () => {
+		expect(load((file) => (file.tenants[0].github[0].appId = 1)).tenants[0]?.github[0]?.appId).toBe(
+			1,
+		);
+	});
+
 	test('имя App не в том регистре всё равно называет свои переменные', () => {
 		expect(
 			message(
