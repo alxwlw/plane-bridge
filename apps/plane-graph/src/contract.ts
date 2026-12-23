@@ -66,6 +66,8 @@ export interface SnapshotJson {
 		name: string;
 		description: string;
 		stateGroup: StateGroup;
+		/** The state's name in Plane; null until the first sync after an upgrade from a version that did not store it. */
+		stateName: string | null;
 		closed: boolean;
 		parentId: string | null;
 		modules: string[];
@@ -110,6 +112,7 @@ export interface ProjectRow {
 export interface StateRow {
 	id: string;
 	projectId: string;
+	name: string | null;
 	group: StateGroup;
 }
 export interface LabelRow {

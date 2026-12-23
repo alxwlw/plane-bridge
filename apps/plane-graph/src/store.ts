@@ -102,9 +102,14 @@ export class Store {
 		this.#db.run(
 			`CREATE TABLE IF NOT EXISTS states (
 				tenant TEXT NOT NULL, id TEXT NOT NULL, project_id TEXT NOT NULL, grp TEXT NOT NULL,
+				name TEXT,
 				PRIMARY KEY (tenant, id)
 			)`,
 		);
+		// a file made by a version that did not store state names
+		const columns = this.#db.query<{ name: string }, []>('PRAGMA table_info(states)').all();
+		if (!columns.some((c) => c.name === 'name'))
+			this.#db.run('ALTER TABLE states ADD COLUMN name TEXT');
 		this.#db.run(
 			`CREATE TABLE IF NOT EXISTS labels (
 				tenant TEXT NOT NULL, id TEXT NOT NULL, project_id TEXT NOT NULL, name TEXT NOT NULL,
@@ -193,8 +198,8 @@ export class Store {
 			}
 			for (const s of copy.states) {
 				this.#db
-					.query('INSERT INTO states (tenant, id, project_id, grp) VALUES (?, ?, ?, ?)')
-					.run(tenant, s.id, s.projectId, s.group);
+					.query('INSERT INTO states (tenant, id, project_id, name, grp) VALUES (?, ?, ?, ?, ?)')
+					.run(tenant, s.id, s.projectId, s.name, s.group);
 			}
 			for (const l of copy.labels) {
 				this.#db
@@ -355,11 +360,11 @@ export class Store {
 				)
 				.all(tenant),
 			states: db
-				.query<{ id: string; project_id: string; grp: StateGroup }, [string]>(
-					'SELECT id, project_id, grp FROM states WHERE tenant = ? ORDER BY id',
+				.query<{ id: string; project_id: string; name: string | null; grp: StateGroup }, [string]>(
+					'SELECT id, project_id, name, grp FROM states WHERE tenant = ? ORDER BY id',
 				)
 				.all(tenant)
-				.map((r) => ({ id: r.id, projectId: r.project_id, group: r.grp })),
+				.map((r) => ({ id: r.id, projectId: r.project_id, name: r.name, group: r.grp })),
 			labels: db
 				.query<{ id: string; project_id: string; name: string }, [string]>(
 					'SELECT id, project_id, name FROM labels WHERE tenant = ? ORDER BY id',

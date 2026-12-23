@@ -16,6 +16,7 @@ type Node = {
 	row: ItemRow;
 	key: string;
 	group: StateGroup;
+	stateName: string | null;
 	closed: boolean;
 	labels: string[];
 };
@@ -27,13 +28,14 @@ function compareText(a: string, b: string): number {
 /** Resolves the copy into nodes by item id; skips items whose state or project is not in the copy yet
  * (their group is unknown; the next sync heals the copy), so they are in no output. */
 function indexItems(copy: CopyView): Map<string, Node> {
-	const groups = new Map(copy.states.map((s) => [s.id, s.group]));
+	const states = new Map(copy.states.map((s) => [s.id, s]));
 	const identifiers = new Map(copy.projects.map((p) => [p.id, p.identifier]));
 	const labelNames = new Map(copy.labels.map((l) => [l.id, l.name]));
 	const nodes = new Map<string, Node>();
 	for (const row of copy.items) {
-		const group = groups.get(row.stateId);
-		if (group === undefined) continue;
+		const state = states.get(row.stateId);
+		if (state === undefined) continue;
+		const { group, name: stateName } = state;
 		const identifier = identifiers.get(row.projectId);
 		if (identifier === undefined) continue;
 		const labels: string[] = [];
@@ -45,6 +47,7 @@ function indexItems(copy: CopyView): Map<string, Node> {
 			row,
 			key: `${identifier}-${row.sequenceId}`,
 			group,
+			stateName,
 			closed: group === 'completed' || group === 'cancelled',
 			labels: labels.toSorted(compareText),
 		});
@@ -316,6 +319,7 @@ export function buildSnapshot(
 		name: n.row.name,
 		description: n.row.description,
 		stateGroup: n.group,
+		stateName: n.stateName,
 		closed: n.closed,
 		parentId: n.row.parentId !== null && nodes.has(n.row.parentId) ? n.row.parentId : null,
 		modules: (moduleNames.get(n.row.id) ?? []).toSorted(compareText),

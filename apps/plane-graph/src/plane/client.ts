@@ -79,7 +79,7 @@ export class PlaneClient implements PlaneReader {
 		return (await this.#http.listAll(path`/projects/${projectId}/states/`)).map((row) => {
 			const group = str(row, 'group');
 			if (!STATE_GROUPS.has(group)) throw new Error('Plane response: unknown state group');
-			return { id: str(row, 'id'), projectId, group: group as StateGroup };
+			return { id: str(row, 'id'), projectId, name: str(row, 'name'), group: group as StateGroup };
 		});
 	}
 

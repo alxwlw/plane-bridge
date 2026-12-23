@@ -20,91 +20,109 @@
 		{
 			"id": "state:ABC:backlog",
 			"projectId": "project:ABC",
+			"name": "Backlog",
 			"group": "backlog"
 		},
 		{
 			"id": "state:ABC:unstarted",
 			"projectId": "project:ABC",
+			"name": "Todo",
 			"group": "unstarted"
 		},
 		{
 			"id": "state:ABC:started",
 			"projectId": "project:ABC",
+			"name": "In Progress",
 			"group": "started"
 		},
 		{
 			"id": "state:ABC:completed",
 			"projectId": "project:ABC",
+			"name": "Done",
 			"group": "completed"
 		},
 		{
 			"id": "state:ABC:cancelled",
 			"projectId": "project:ABC",
+			"name": "Cancelled",
 			"group": "cancelled"
 		},
 		{
 			"id": "state:ABC:triage",
 			"projectId": "project:ABC",
+			"name": "Triage",
 			"group": "triage"
 		},
 		{
 			"id": "state:PAY:backlog",
 			"projectId": "project:PAY",
+			"name": "Backlog",
 			"group": "backlog"
 		},
 		{
 			"id": "state:PAY:unstarted",
 			"projectId": "project:PAY",
+			"name": "Todo",
 			"group": "unstarted"
 		},
 		{
 			"id": "state:PAY:started",
 			"projectId": "project:PAY",
+			"name": "In Progress",
 			"group": "started"
 		},
 		{
 			"id": "state:PAY:completed",
 			"projectId": "project:PAY",
+			"name": "Done",
 			"group": "completed"
 		},
 		{
 			"id": "state:PAY:cancelled",
 			"projectId": "project:PAY",
+			"name": "Cancelled",
 			"group": "cancelled"
 		},
 		{
 			"id": "state:PAY:triage",
 			"projectId": "project:PAY",
+			"name": "Triage",
 			"group": "triage"
 		},
 		{
 			"id": "state:INF:backlog",
 			"projectId": "project:INF",
+			"name": "Backlog",
 			"group": "backlog"
 		},
 		{
 			"id": "state:INF:unstarted",
 			"projectId": "project:INF",
+			"name": "Todo",
 			"group": "unstarted"
 		},
 		{
 			"id": "state:INF:started",
 			"projectId": "project:INF",
+			"name": "In Progress",
 			"group": "started"
 		},
 		{
 			"id": "state:INF:completed",
 			"projectId": "project:INF",
+			"name": "Done",
 			"group": "completed"
 		},
 		{
 			"id": "state:INF:cancelled",
 			"projectId": "project:INF",
+			"name": "Cancelled",
 			"group": "cancelled"
 		},
 		{
 			"id": "state:INF:triage",
 			"projectId": "project:INF",
+			"name": "Triage",
 			"group": "triage"
 		}
 	],
