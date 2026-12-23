@@ -138,14 +138,17 @@ and it does not check its shape). Below, `acme` is the tenant id, `example-ws` t
 | `GET /healthz`, `HEAD /healthz`                              | probes                           | `ok`; any other method answers 405                                           |
 
 A disabled input (its secret unset), an unknown tenant and an unknown App answer 404 before the body is read,
-with no log line. Bodies over 4 MiB answer 413. A GitHub delivery is saved to the inbox and answered `202` at once
-(GitHub waits 10 s and never retries by itself); a repeat of a delivery already done answers `200 duplicate`.
-The incident part of Grafana, Vercel and Dokploy (an alert, a failed deploy, build or backup, a Vercel production
-deploy, a backup that recovered) runs while the sender waits and answers `502` when Plane fails, so the sender
-retries; every write carries an `external_id`, so a retry duplicates nothing. "Resolved" that comes with a deploy (a
-GitHub success, a Vercel preview, a Dokploy deploy) is best effort and never holds the deploy back: the deploy work
-is queued and done, a failure that may clear is an `error` line and its own inbox job (`incident.resolve`), retried
-alone while the deploy is done once, any other — the incident project missing, a 4xx — one `warn` line per cause.
+with no log line. Bodies over 4 MiB answer 413. A GitHub, Vercel or Dokploy event is saved to the inbox and answered
+`202` at once, without waiting for Plane or GitHub (GitHub waits 10 s and never retries by itself). A repeat of a
+GitHub delivery, or of a Vercel event with the same `id`, that is done or still pending answers `200 duplicate`; a
+Dokploy notification has no id, so each one is new.
+
+Grafana is the one sender that waits for Plane: an alert is answered `502` when Plane fails, so Grafana retries; every
+write carries an `external_id`, so a retry duplicates nothing. The other events are retried from the inbox (see
+[State](#state)). One that still fails stays `failed` and logs `job.dropped`: Vercel and Dokploy do not send it again,
+`scripts/inbox.ts failed` lists it and `retry` runs it at the next start. The incident of a deploy, a build or a
+backup, "Resolved" included, is a job of its own (`incident`), so it never holds its deploy back. A "Resolved" that no
+retry would help (the incident project missing, a 4xx) is not failed: it is one `warn` line per cause.
 
 ## Running the hub
 
@@ -300,9 +303,12 @@ Before you press the button:
 An account webhook to `https://hooks.example.com/hooks/<tenant>/vercel` with the events `deployment.succeeded`,
 `deployment.error`, `deployment.promoted` and `deployment.rollback`; its secret goes to
 `PLANE_HOOKS_<ID>_VERCEL_SECRET`. Vercel's own GitHub Deployments carry the production deploys; the webhook adds
-previews, promotes, rollbacks and failed builds. A failed deployment created by `vercel[bot]` opens no second
-incident through GitHub while the tenant's Vercel input is on. `deployment.created` is accepted and ignored. A
-`deployment.rollback` carries no commit and is only logged (`vercel.rollback.unresolved`, see Rollback below).
+previews, promotes, rollbacks, failed builds and the deploy marks. Production is marked by `deployment.promoted`, when
+the traffic moves, also when GitHub has no `vercel[bot]` record of the commit: without that event a production deploy
+is not marked. Staging is marked by `deployment.succeeded`. While the tenant's Vercel input is on, a deployment created
+by `vercel[bot]` gets no mark through GitHub and a failed one opens no second incident there. `deployment.created` is
+accepted and ignored. A `deployment.rollback` carries no commit: it is only logged (`vercel.rollback.unresolved`, see
+Rollback below) and not marked.
 
 ### Grafana
 
@@ -345,7 +351,9 @@ A «Custom» notification to `https://hooks.example.com/hooks/<tenant>/dokploy` 
 success, build error and database/volume backup. A successful build of an app listed in `dokploy.apps` becomes a
 GitHub Deployment (and its success status) of the app's repository and environment, which then takes the common
 deploy path. Dokploy's notification carries no commit, so the deployed sha is the head of the app's `branch` at
-the time of the notification, and the Deployment's description says so. No Dokploy API key is ever needed.
+the time of the notification, and the Deployment's description says so. No Dokploy API key is ever needed. The mark
+of a successful build is the mark of that Deployment. A failed build of a listed app is marked in its environment; a
+build of an app outside the list only opens or resolves its incident.
 
 ### Check runs
 
@@ -387,7 +395,7 @@ Optional keys: `github` (without it no GitHub App is served), `delivery` (no sta
 `incidents` (no incidents; required when the Grafana token is set), `dokploy`, `checks`, `silenceHours` and `locale`. The [full example with every key](https://github.com/alxwlw/plane-bridge/blob/main/apps/plane-hooks/tenants.example.json)
 is in the repository. The file is read only at start: every change needs a restart.
 
-`locale` is `en` (the default) or `ru`. Every text the hub writes (Plane comments, incidents and the setup pages) is in the tenant's language; logs, startup errors and the operator scripts are English, except the titles in the `annotation: "incident"` log lines, which follow the tenant's language. A request whose tenant is unknown is answered in English. A change takes effect after a restart.
+`locale` is `en` (the default) or `ru`. Every text the hub writes (Plane comments, incidents and the setup pages) is in the tenant's language; logs, startup errors and the operator scripts are English, except the titles in the `annotation: "incident"` lines and in the marks of failed deploys and builds, which follow the tenant's language. A request whose tenant is unknown is answered in English. A change takes effect after a restart.
 
 This one is a fuller tenant:
 
@@ -509,7 +517,8 @@ silently, and a wrong state name appears only as a later `warning` line:
   key to resolve it, so it logs one `vercel.rollback.unresolved` warn line (tenant, project, target deployment id)
   and changes nothing in Plane: the work items get "Rolled back" only with the next deploy.
 - **Promote.** A Vercel promote is the production deploy of its sha through the common deploy path, in the
-  environment where `vercel[bot]` recorded that sha (`Production` or `Production – <project>`).
+  environment where `vercel[bot]` recorded that sha (`Production` or `Production – <project>`). With no such record
+  nothing changes in Plane: a `vercel.switch` warn line with `action: "no_deploy"`, and the mark is still written.
 - **Releases.** A deploy of a `release: true` environment creates one Plane release per `repository@sha` (named
   `<date> · <sha7>`, plus the title of the PR whose merge commit was deployed) with the commits and work items in
   its changelog. Plane exposes no releases scope to Apps, and an App's bot token is refused (403, seen on a Commercial
@@ -539,11 +548,12 @@ Each incident has a key: for Grafana the alert fingerprint; for a failed GitHub 
 
 One SQLite file (`PLANE_HOOKS_DB`, `/data` on a named volume — the image hands `/data` to the `bun` user):
 
-- **Inbox.** Every accepted delivery is saved before the answer (as the normalised event, not the raw body) and
-  marked done afterwards, when its payload is dropped. After a restart the unfinished ones run again. One that
-  still fails after the retries (1 s, 5 s, 30 s for a 5xx, 429 or a dropped connection) stays `failed` and logs
-  `job.dropped`. Done deliveries are kept 14 days, so a GitHub redelivery of one is recognised; a Redeliver of a
-  failed one runs it again.
+- **Inbox.** Every accepted GitHub, Vercel and Dokploy event is saved before the answer (as the normalised event, not
+  the raw body) and marked done afterwards, when its payload is dropped. After a restart the unfinished ones run again.
+  One that still fails after the retries (1 s, 5 s, 30 s for a 5xx, 429 or a dropped connection) stays `failed` and
+  logs `job.dropped`. A GitHub delivery, a check run and a Vercel event are saved under their own key. Done ones are
+  kept 14 days, so a GitHub redelivery or a Vercel repeat of one is recognised; a Redeliver of a failed one runs it
+  again.
 - **Deploy cursor** — per tenant, repository and environment: the last handled sha and the time of its deploy.
 - **Journal** of status transitions (work item, from, to, cause, time), kept 180 days.
 
@@ -570,11 +580,18 @@ use `/healthz` and the `listening` line to see that the hub is up), log lines wi
 - `input.silent` / `input.alive` — an input listed in `silenceHours` got nothing for longer than that, counted
   from the last accepted delivery or from the start, whichever is later.
 
-Logs are one JSON line per event on stdout (`{ts, event, tenant?, …}`). Lines with `annotation: "deploy"` or
-`annotation: "incident"` carry `title`, `env`, `sha` and `source` for Grafana annotation layers. A Vercel production
-deploy is marked once: by the Vercel input when the tenant has one, else by the `deploy` line of its GitHub
-deployment. Secrets, tokens,
-request bodies, work item names, PR titles and comment texts never reach the log.
+Logs are one JSON line per event on stdout (`{ts, event, tenant?, …}`). Grafana annotation layers read the lines with
+an `annotation` field; each carries `title`, `env` and `source`.
+
+- `annotation: "deploy"` — the `deploy.marked` line only: one for every finished rollout to an environment, successful
+  or failed, none for a preview. It has `sha` when the event names a commit, which Dokploy's never does. A GitHub deploy
+  counts in the environments of the repository's `delivery.repos` rule; a successful one is not marked when it is older
+  than the last one of its environment or no App covers the repository. A deploy Vercel made is marked by the Vercel
+  input when the tenant has one, else through its GitHub deployment.
+- `annotation: "incident"` — the `alert.*` line of a Grafana alert whose firing or "Resolved" was written to an
+  incident; a repeated delivery that wrote nothing is no mark. It has no `sha`.
+
+Secrets, tokens, request bodies, work item names, PR titles and comment texts never reach the log.
 
 ## Upgrading from the API-key version
 
@@ -636,5 +653,6 @@ Scripts that talk to live systems need real credentials, so they are run by hand
   `bun scripts/replay.ts acme grafana|vercel|dokploy < body.json`, or `bun scripts/replay.ts github <event> [<app>]`
   (the App id comes from `tenants.json`, the delivery id is fresh). Inside the container the env is already there:
   `docker exec -i <container> bun scripts/replay.ts acme grafana < grafana-firing.json`. The target is
-  `http://localhost:$PORT` (`8080` without `PORT`) unless `PLANE_HOOKS_URL` names another hub.
+  `http://localhost:$PORT` (`8080` without `PORT`) unless `PLANE_HOOKS_URL` names another hub. A Vercel body whose
+  event `id` is already done or pending answers `200 duplicate`: replaying it does nothing.
 - `scripts/capture.ts` and `scripts/sanitize-fixture.ts` record live deliveries and turn them into fixtures.
