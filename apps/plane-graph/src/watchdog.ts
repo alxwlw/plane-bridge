@@ -20,7 +20,7 @@ export const newWatchdogState = (): WatchdogState => ({
 });
 
 /**
- * Per tenant: webhook silence and the age of the last successful reconcile (log lines only).
+ * Per tenant: webhook silence and the time since the copy was last replaced (log lines only).
  * One tenant's failure never stops the others.
  */
 export async function checkHealth(deps: {
