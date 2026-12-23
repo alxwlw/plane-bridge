@@ -250,6 +250,21 @@ describe('обновление задачи и очередь событий', (
 		expect(read.filter((id) => id === idOf('ABC-1'))).toHaveLength(1);
 	});
 
+	test('позднее событие без проекта не стирает проект ожидающего', async () => {
+		const w = tenantWorld();
+		await w.ready();
+		w.store.deleteItem(TENANT, idOf('ABC-1'));
+		const release = gate(w, 'getWorkItem');
+		// holds the queue while the two events of ABC-1 wait
+		w.sync.accept(touched('project:DEF', idOf('DEF-1')));
+		w.sync.accept(touched('project:ABC', idOf('ABC-1')));
+		w.sync.accept(touched(null, idOf('ABC-1')));
+		release();
+		await w.sync.idle();
+		expect(w.store.copy(TENANT).items.map((i) => i.id)).toContain(idOf('ABC-1'));
+		expect(w.logs.filter((l) => l.event === 'plane.unknown_item')).toEqual([]);
+	});
+
 	test('позднее событие с другим проектом заменяет ожидающее', async () => {
 		const w = tenantWorld();
 		await w.ready();

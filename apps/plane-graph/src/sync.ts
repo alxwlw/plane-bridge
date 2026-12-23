@@ -24,8 +24,9 @@ const MIN_RECONCILE_GAP_MS = 10 * 60_000;
 const RECONCILE_HOUR_UTC = 3;
 
 /**
- * The error fields of `sync.failed`. The message of a Plane error names only the request and the status; any other
- * message may quote a request, so only its class and place are logged.
+ * The error fields of `sync.failed`. The message of a Plane error names only the request and the status (at status 0
+ * also a reason: a code or class name such as `ECONNREFUSED`); any other message may quote a request, so only its
+ * class and place are logged.
  */
 const errorFields = (error: unknown) =>
 	error instanceof PlaneApiError || error instanceof PlaneAuthError

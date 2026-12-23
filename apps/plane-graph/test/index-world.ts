@@ -18,6 +18,9 @@ export const WEBHOOK_SECRET = 'acme-webhook-secret';
 export const READ_KEY = 'acme-read-key';
 export const AGENT_KEY = 'acme-agent-key';
 export const PLANE_SECRET = 'acme-plane-secret';
+export const BETA_WORKSPACE = '00000000-0000-4000-8000-000000000003';
+export const BETA_WEBHOOK_SECRET = 'beta-webhook-secret';
+export const BETA_AGENT_KEY = 'beta-agent-key';
 export const TENANTS = JSON.stringify({
 	tenants: [
 		{
@@ -50,14 +53,14 @@ export function addBeta(w: { options: ServiceOptions; env: Record<string, string
 		...acme,
 		id: 'beta',
 		workspaceSlug: 'second-ws',
-		workspaceId: '00000000-0000-4000-8000-000000000003',
+		workspaceId: BETA_WORKSPACE,
 	};
 	w.options.readFile = () => JSON.stringify({ tenants: [acme, beta] });
 	Object.assign(w.env, {
 		PLANE_GRAPH_BETA_PLANE_SECRET: 'beta-plane-secret',
-		PLANE_GRAPH_BETA_WEBHOOK_SECRET: 'beta-webhook-secret',
+		PLANE_GRAPH_BETA_WEBHOOK_SECRET: BETA_WEBHOOK_SECRET,
 		PLANE_GRAPH_BETA_READ_KEY: 'beta-read-key',
-		PLANE_GRAPH_BETA_AGENT_KEY: 'beta-agent-key',
+		PLANE_GRAPH_BETA_AGENT_KEY: BETA_AGENT_KEY,
 	});
 }
 
@@ -116,10 +119,16 @@ export async function start(w = world()) {
 	return { w, service, url, graph };
 }
 
-export const sign = (raw: string) => createHmac('sha256', WEBHOOK_SECRET).update(raw).digest('hex');
-/** The state-change delivery of the probe, re-signed with the tenant's secret and aimed at `key`. */
-export function delivery(key: string, activityAt: string): RequestInit {
+export const sign = (raw: string, secret = WEBHOOK_SECRET) =>
+	createHmac('sha256', secret).update(raw).digest('hex');
+/** The state-change delivery of the probe, aimed at `key` of the workspace of `to` and signed with its secret. */
+export function delivery(
+	key: string,
+	activityAt: string,
+	to = { workspaceId: WORKSPACE, secret: WEBHOOK_SECRET },
+): RequestInit {
 	const body = structuredClone(fixture('plane-issue-state').body) as any;
+	body.workspace_id = to.workspaceId;
 	body.data.id = idOf(key);
 	body.data.project = 'project:ABC';
 	body.data.last_activity_at = activityAt;
@@ -127,7 +136,7 @@ export function delivery(key: string, activityAt: string): RequestInit {
 	return {
 		method: 'POST',
 		body: raw,
-		headers: { 'x-plane-event': 'issue', 'x-plane-signature': sign(raw) },
+		headers: { 'x-plane-event': 'issue', 'x-plane-signature': sign(raw, to.secret) },
 	};
 }
 export const count = (plane: FakePlane, method: string) =>
