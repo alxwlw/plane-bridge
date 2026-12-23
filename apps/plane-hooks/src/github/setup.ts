@@ -44,12 +44,12 @@ export function githubManifest(publicUrl: string, name: string): Record<string, 
 }
 
 function sign(tenant: Tenant, seconds: number): string {
-	return createHmac('sha256', tenant.plane.clientSecret)
+	return createHmac('sha256', tenant.auth.clientSecret)
 		.update(`${tenant.id}.${seconds}`)
 		.digest('hex');
 }
 
-/** `<tenant>.<unix seconds>.<hex HMAC-SHA256(tenant.ts, tenant.plane.clientSecret)>`; valid for 1 hour. */
+/** `<tenant>.<unix seconds>.<hex HMAC-SHA256(tenant.ts, tenant.auth.clientSecret)>`; valid for 1 hour. */
 export function setupState(tenant: Tenant, nowSeconds: number): string {
 	return `${tenant.id}.${nowSeconds}.${sign(tenant, nowSeconds)}`;
 }

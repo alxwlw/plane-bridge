@@ -108,7 +108,7 @@ describe('страница установки', () => {
 
 describe('state', () => {
 	const tenant = tenantOf();
-	const other = tenantOf({ id: 'other', plane: { ...tenantOf().plane, clientSecret: 'another' } });
+	const other = tenantOf({ id: 'other', auth: { ...tenantOf().auth, clientSecret: 'another' } });
 	const tenants = [tenant, other];
 
 	test('свой тенант в пределах часа — тенант', () => {

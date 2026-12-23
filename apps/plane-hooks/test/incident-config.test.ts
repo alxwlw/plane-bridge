@@ -39,10 +39,14 @@ describe('incidents.priority', () => {
 	test('priority из конфига перекрывает умолчание по ячейке', () => {
 		const priority = tenantWith({
 			project: 'INC',
-			priority: { warning: { prod: 'medium' }, info: { '*': 'medium' } },
+			priority: {
+				critical: { staging: 'medium' },
+				warning: { prod: 'medium' },
+				info: { '*': 'medium' },
+			},
 		})?.incidents?.priority;
 		expect(priority).toEqual({
-			critical: { '*': 'urgent', staging: 'high' },
+			critical: { '*': 'urgent', staging: 'medium' },
 			warning: { '*': 'high', staging: 'medium', prod: 'medium' },
 			'*': { '*': 'urgent', staging: 'high' },
 			info: { '*': 'medium' },
@@ -52,12 +56,24 @@ describe('incidents.priority', () => {
 	test('неизвестный приоритет — ошибка с путём, без значения', () => {
 		expect(() =>
 			tenantWith({ project: 'INC', priority: { warning: { prod: 'low-secret' } } }),
-		).toThrow('tenants[0].incidents.priority.warning.prod must be urgent, high or medium');
+		).toThrow('tenants[0].incidents.priority.warning.prod must be one of urgent, high, medium');
 		try {
 			tenantWith({ project: 'INC', priority: { warning: { prod: 'low-secret' } } });
 		} catch (err) {
 			expect((err as Error).message).not.toContain('low-secret');
 		}
+	});
+
+	test('severity с именем члена Object.prototype — своя строка, прототип цел', () => {
+		const priority = tenantWith({ project: 'INC', priority: { toString: { prod: 'medium' } } })
+			?.incidents?.priority;
+		expect(Object.entries(priority ?? {})).toContainEqual(['toString', { prod: 'medium' }]);
+		expect(Object.hasOwn(Object.prototype.toString, 'prod')).toBe(false);
+	});
+
+	test('severity без ячеек строки не заводит', () => {
+		const priority = tenantWith({ project: 'INC', priority: { info: {} } })?.incidents?.priority;
+		expect(priority).toStrictEqual(DEFAULT_PRIORITY);
 	});
 
 	test('все три приоритета принимаются', () => {

@@ -1,7 +1,7 @@
+// What only plane-hooks reads. Env, the tenants file and the common keys are tested in packages/plane-app.
 import { describe, expect, test } from 'bun:test';
 import { generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { DEFAULT_LOCALE } from '@alxwlw/plane-kit/locale';
 import { loadServiceConfig, matchRepo, type RepoRule } from '../src/config.ts';
 import { TEST_KEY_PEM, tenantOf } from './config-fixture.ts';
 
@@ -47,28 +47,6 @@ function message(
 const without = (...names: string[]) =>
 	Object.fromEntries(Object.entries(ENV).filter(([name]) => !names.includes(name)));
 
-describe('loadServiceConfig: incidents.priority', () => {
-	test('priority из конфига перекрывает умолчание по ячейке', () => {
-		const config = load(
-			(f) => (f.tenants[0].incidents.priority = { critical: { staging: 'medium' } }),
-		);
-		expect(config.tenants[0]?.incidents?.priority.critical).toEqual({
-			'*': 'urgent',
-			staging: 'medium',
-		});
-		expect(config.tenants[0]?.incidents?.priority.warning).toEqual({
-			'*': 'high',
-			staging: 'medium',
-		});
-	});
-
-	test('неизвестный приоритет — ошибка с путём', () => {
-		expect(
-			message((f) => (f.tenants[0].incidents.priority = { critical: { '*': 'low' } })),
-		).toContain('tenants[0].incidents.priority.critical.* must be urgent, high or medium');
-	});
-});
-
 describe('loadServiceConfig', () => {
 	test('пример tenants.example.json грузится целиком', () => {
 		expect(loadServiceConfig(ENV, () => EXAMPLE)).toEqual({
@@ -80,27 +58,49 @@ describe('loadServiceConfig', () => {
 		});
 	});
 
-	test('все проблемы — одной ошибкой, без значений', () => {
-		const text = message(
-			(file) => {
-				file.tenants[0].id = 'Acme';
-				file.tenants[0].colour = 'red';
-			},
-			{
-				...without('PLANE_HOOKS_PUBLIC_URL', 'PLANE_HOOKS_GH_ACME_WEBHOOK_SECRET'),
-				PLANE_HOOKS_ACME_VERCEL_SECRET: ' ',
-			},
+	test('locale, PUBLIC_URL и DB тенанта и службы доходят до Config', () => {
+		const config = load((file) => (file.tenants[0].locale = 'ru'), {
+			...ENV,
+			PLANE_HOOKS_PUBLIC_URL: 'https://other.example.com/',
+			PLANE_HOOKS_DB: '/srv/hooks.sqlite',
+		});
+		expect(config.tenants[0]?.locale).toBe('ru');
+		expect(config.publicUrl).toBe('https://other.example.com');
+		expect(config.dbPath).toBe('/srv/hooks.sqlite');
+	});
+
+	test('PUBLIC_URL обязателен и начинается с http(s)://', () => {
+		expect(message(() => {}, without('PLANE_HOOKS_PUBLIC_URL'))).toBe(
+			'plane-hooks: missing env PLANE_HOOKS_PUBLIC_URL',
 		);
-		for (const name of [
-			'PLANE_HOOKS_PUBLIC_URL',
-			'tenants[0].id',
-			'tenants[0].colour',
-			'PLANE_HOOKS_ACME_VERCEL_SECRET',
-			'PLANE_HOOKS_GH_ACME_WEBHOOK_SECRET',
-		])
-			expect(text).toContain(name);
-		for (const value of ['plane-secret', TOKEN, 'dokploy-secret', KEY_B64, 'red', 'Acme'])
-			expect(text).not.toContain(value);
+		expect(message(() => {}, { ...ENV, PLANE_HOOKS_PUBLIC_URL: 'hooks.example.com' })).toBe(
+			'plane-hooks: PLANE_HOOKS_PUBLIC_URL must start with http(s)://',
+		);
+	});
+
+	test('секреты приложения и значения из файла не попадают в сообщение', () => {
+		const env = {
+			...without('PLANE_HOOKS_GH_ACME_WEBHOOK_SECRET'),
+			PLANE_HOOKS_ACME_GRAFANA_TOKEN: 'leak-token',
+			PLANE_HOOKS_ACME_VERCEL_SECRET: ' ',
+			PLANE_HOOKS_GH_ACME_PRIVATE_KEY: 'leak-key',
+		};
+		const text = message((file) => (file.tenants[0].delivery.repos[0].repo = 'leak-repo'), env);
+		expect(text.split('; ')).toEqual([
+			'plane-hooks: missing env PLANE_HOOKS_GH_ACME_WEBHOOK_SECRET',
+			'PLANE_HOOKS_ACME_GRAFANA_TOKEN must be ph_<48 lowercase hex>',
+			'PLANE_HOOKS_ACME_VERCEL_SECRET is set but empty: unset it or give it a value',
+			'PLANE_HOOKS_GH_ACME_PRIVATE_KEY must be an RSA private key in PEM, base64 on one line',
+			'tenants[0].delivery.repos[0].repo must be owner/name or owner/*',
+		]);
+		expect(text).not.toContain('leak');
+	});
+
+	test('appInstallationId заглавными читается строчными', () => {
+		const config = load(
+			(file) => (file.tenants[0].plane.appInstallationId = 'ABCDEF00-0000-4000-8000-00000000000A'),
+		);
+		expect(config.tenants[0]?.auth.appInstallationId).toBe('abcdef00-0000-4000-8000-00000000000a');
 	});
 
 	test('не задан — вход выключен', () => {
@@ -158,15 +158,24 @@ describe('loadServiceConfig', () => {
 		);
 	});
 
-	test('Grafana-токен — ph_ и 48 hex', () => {
-		const text = message(() => {}, { ...ENV, PLANE_HOOKS_ACME_GRAFANA_TOKEN: 'ph_123' });
-		expect(text).toContain('PLANE_HOOKS_ACME_GRAFANA_TOKEN');
-		expect(text).not.toContain('ph_123');
+	test('Grafana-токен — ph_ и 48 hex; непрочитанный токен проекта инцидентов не требует', () => {
+		expect(
+			message((file) => delete file.tenants[0].incidents, {
+				...ENV,
+				PLANE_HOOKS_ACME_GRAFANA_TOKEN: 'ph_123',
+			}),
+		).toBe('plane-hooks: PLANE_HOOKS_ACME_GRAFANA_TOKEN must be ph_<48 lowercase hex>');
 	});
 
 	test('вход инцидентов без проекта инцидентов — ошибка', () => {
-		expect(message((file) => delete file.tenants[0].incidents)).toContain(
-			'tenants[0].incidents.project is required for grafana',
+		expect(message((file) => delete file.tenants[0].incidents)).toBe(
+			'plane-hooks: tenants[0].incidents is required for grafana',
+		);
+	});
+
+	test('сломанный incidents при Grafana — одна проблема', () => {
+		expect(message((file) => (file.tenants[0].incidents = 'INC'))).toBe(
+			'plane-hooks: tenants[0].incidents must be an object',
 		);
 	});
 
@@ -189,14 +198,40 @@ describe('loadServiceConfig', () => {
 		).toContain('PLANE_HOOKS_GH_ACME_PRIVATE_KEY');
 	});
 
-	test('имена и id App уникальны во всех тенантах', () => {
-		const text = message((file) => {
-			const second = structuredClone(file.tenants[0]);
-			second.id = 'beta';
-			file.tenants.push(second);
-		});
-		expect(text).toContain('tenants[1].github[0].name is a duplicate');
-		expect(text).toContain('tenants[1].github[0].appId is a duplicate');
+	test('имена и id App уникальны во всех тенантах, прочие имена — внутри тенанта', () => {
+		const text = message(
+			(file) => {
+				const second = structuredClone(file.tenants[0]);
+				second.id = 'beta';
+				file.tenants.push(second);
+			},
+			{ ...ENV, PLANE_HOOKS_BETA_PLANE_SECRET: 'beta-secret' },
+		);
+		expect(text.split('; ')).toEqual([
+			'plane-hooks: tenants[1].github[0].name is a duplicate',
+			'tenants[1].github[0].appId is a duplicate',
+		]);
+	});
+
+	test('имя App не в том регистре всё равно называет свои переменные', () => {
+		expect(
+			message(
+				(file) => (file.tenants[0].github[0].name = 'Main'),
+				without('PLANE_HOOKS_GH_ACME_PRIVATE_KEY', 'PLANE_HOOKS_GH_ACME_WEBHOOK_SECRET'),
+			),
+		).toBe(
+			`plane-hooks: ${[
+				'missing env PLANE_HOOKS_GH_MAIN_PRIVATE_KEY, PLANE_HOOKS_GH_MAIN_WEBHOOK_SECRET',
+				'tenants[0].github[0].name must be a-z then up to 15 of a-z0-9',
+			].join('; ')}`,
+		);
+	});
+
+	test('имя App, негодное для переменной, — одна проблема', () => {
+		for (const name of ['a-b', 5, undefined])
+			expect(message((file) => (file.tenants[0].github[0].name = name))).toBe(
+				'plane-hooks: tenants[0].github[0].name must be a-z then up to 15 of a-z0-9',
+			);
 	});
 
 	test('repo — owner/name или owner/*', () => {
@@ -216,6 +251,15 @@ describe('loadServiceConfig', () => {
 		).toContain('tenants[0].delivery.repos[0].environments[1].name is a duplicate');
 	});
 
+	test('одно окружение в разных репозиториях — не повтор', () => {
+		const config = load((file) => {
+			file.tenants[0].delivery.repos[1].environments = [{ name: 'staging', state: 'On staging' }];
+		});
+		expect(config.tenants[0]?.delivery?.repos[1]?.environments).toEqual([
+			{ name: 'staging', state: 'On staging', release: false },
+		]);
+	});
+
 	test('ключи projects — идентификаторы проектов', () => {
 		expect(
 			message((file) => {
@@ -231,18 +275,30 @@ describe('loadServiceConfig', () => {
 		expect(config.tenants[0]?.delivery?.projects).toEqual({ QA: { Done: null } });
 	});
 
-	test('заданный пустым вход — ошибка старта, называет переменную', () => {
-		expect(message(() => {}, { ...ENV, PLANE_HOOKS_ACME_DOKPLOY_SECRET: '' })).toContain(
-			'PLANE_HOOKS_ACME_DOKPLOY_SECRET is set but empty',
-		);
-	});
+	test.each(['GRAFANA_TOKEN', 'VERCEL_SECRET', 'DOKPLOY_SECRET'])(
+		'заданный пустым %s — ошибка старта, называет переменную',
+		(input) => {
+			const name = `PLANE_HOOKS_ACME_${input}`;
+			for (const value of ['', ' '])
+				expect(message(() => {}, { ...ENV, [name]: value })).toBe(
+					`plane-hooks: ${name} is set but empty: unset it or give it a value`,
+				);
+		},
+	);
 
-	test('сбой чтения файла — без причины', () => {
-		expect(() =>
+	test('projects: ключ __proto__ — ошибка с путём на всех трёх уровнях', () => {
+		const withProjects = (projects: string) => () =>
 			loadServiceConfig(ENV, () => {
-				throw new Error('ENOENT secret-path-detail');
-			}),
-		).toThrow('PLANE_HOOKS_CONFIG: cannot read /config/tenants.json as JSON');
+				const file = example();
+				file.tenants[0].delivery.projects = 'PROJECTS';
+				return JSON.stringify(file).replace('"PROJECTS"', projects);
+			});
+		expect(withProjects('{"QA":{"__proto__":"X"}}')).toThrow(
+			'tenants[0].delivery.projects.QA.__proto__ is not an allowed key',
+		);
+		expect(withProjects('{"__proto__":{"Done":"X"}}')).toThrow(
+			'tenants[0].delivery.projects.__proto__ is not an allowed key',
+		);
 	});
 
 	test('silenceHours — только известные входы, 1..720', () => {
@@ -254,13 +310,17 @@ describe('loadServiceConfig', () => {
 		expect(text).toContain('tenants[0].silenceHours.github must be an integer 1..720');
 	});
 
-	test('silenceHours.github — вход доставок GitHub App, грузится', () => {
-		const config = loadServiceConfig(ENV, () => {
-			const file = JSON.parse(EXAMPLE);
-			file.tenants[0].silenceHours = { github: 24 };
-			return JSON.stringify(file);
+	test('silenceHours: каждый из четырёх входов грузится, неназванный отсутствует', () => {
+		const silence = (hours: unknown) =>
+			load((file) => (file.tenants[0].silenceHours = hours)).tenants[0]?.silenceHours;
+		expect(silence({ github: 24 })).toStrictEqual({ github: 24 });
+		expect(silence({ grafana: 1, vercel: 720, dokploy: 2, github: 3 })).toStrictEqual({
+			grafana: 1,
+			vercel: 720,
+			dokploy: 2,
+			github: 3,
 		});
-		expect(config.tenants[0]?.silenceHours).toEqual({ github: 24 });
+		expect(silence({})).toStrictEqual({});
 	});
 
 	const shapeCases: Array<[string, (file: Json) => void, string]> = [
@@ -269,20 +329,16 @@ describe('loadServiceConfig', () => {
 			(f) => (f.tenants[0].delivery.projects = []),
 			'delivery.projects must be an object',
 		],
-		['workspace = 5', (f) => (f.tenants[0].workspace = 5), 'tenants[0].workspace must be'],
-		['tenants — объект', (f) => (f.tenants = {}), 'tenants file must be an object'],
 		[
 			'projects = 5',
 			(f) => (f.tenants[0].delivery.projects = 5),
 			'delivery.projects must be an object',
 		],
-		['plane = null', (f) => (f.tenants[0].plane = null), 'tenants[0].plane must be an object'],
 		[
 			'github = [null]',
 			(f) => (f.tenants[0].github = [null]),
 			'tenants[0].github[0] must be an object',
 		],
-		['tenants = [null]', (f) => (f.tenants = [null]), 'tenants[0] must be an object'],
 		[
 			'incidents = null',
 			(f) => (f.tenants[0].incidents = null),
@@ -298,14 +354,6 @@ describe('loadServiceConfig', () => {
 			(f) => (f.tenants[0].dokploy.apps[0].repo = 'acme/*'),
 			'dokploy.apps[0].repo must be',
 		],
-		['тенант — не объект', (f) => (f.tenants[0] = 5), 'tenants[0] must be an object'],
-		[
-			'plane: лишний ключ',
-			(f) => (f.tenants[0].plane.x = 1),
-			'tenants[0].plane.x is not a known key',
-		],
-		['plane — не объект', (f) => (f.tenants[0].plane = 1), 'tenants[0].plane must be an object'],
-		['workspace пуст', (f) => (f.tenants[0].workspace = ' '), 'tenants[0].workspace must be'],
 		['github — не массив', (f) => (f.tenants[0].github = {}), 'tenants[0].github must be an array'],
 		['github: лишний ключ', (f) => (f.tenants[0].github[0].x = 1), 'tenants[0].github[0].x is not'],
 		['appId — не число', (f) => (f.tenants[0].github[0].appId = '1'), 'github[0].appId must be'],
@@ -414,7 +462,7 @@ describe('loadServiceConfig', () => {
 		[
 			'projects: значение — число',
 			(f) => (f.tenants[0].delivery.projects = { QA: { Done: 5 } }),
-			'projects.QA.Done must be',
+			'projects.QA.Done must be a non-empty string or null',
 		],
 		[
 			'projects: значение — пустая строка',
@@ -422,12 +470,36 @@ describe('loadServiceConfig', () => {
 			'projects.QA.Done must be',
 		],
 		[
-			'повтор id тенанта',
-			(f) => f.tenants.push({ ...f.tenants[0] }),
-			'tenants[1].id is a duplicate',
+			'delivery = null',
+			(f) => (f.tenants[0].delivery = null),
+			'tenants[0].delivery must be an object',
 		],
-		['корень с лишним ключом', (f) => (f.extra = 1), 'tenants file must be an object'],
-		['корень без tenants', (f) => delete f.tenants, 'tenants file must be an object'],
+		[
+			'dokploy = null',
+			(f) => (f.tenants[0].dokploy = null),
+			'tenants[0].dokploy must be an object',
+		],
+		['checks = null', (f) => (f.tenants[0].checks = null), 'tenants[0].checks must be an object'],
+		[
+			'silenceHours = null',
+			(f) => (f.tenants[0].silenceHours = null),
+			'tenants[0].silenceHours must be an object',
+		],
+		[
+			'projects = null',
+			(f) => (f.tenants[0].delivery.projects = null),
+			'delivery.projects must be an object',
+		],
+		[
+			'delivery без states',
+			(f) => delete f.tenants[0].delivery.states,
+			'delivery.states must be an object',
+		],
+		[
+			'release = null',
+			(f) => (f.tenants[0].delivery.repos[0].environments[0].release = null),
+			'environments[0].release must be a boolean',
+		],
 	];
 	for (const [name, edit, expected] of shapeCases)
 		test(`форма: ${name}`, () => {
@@ -440,10 +512,6 @@ describe('loadServiceConfig', () => {
 			without('PLANE_HOOKS_ACME_GRAFANA_TOKEN'),
 		);
 		expect(config.tenants[0]?.incidents).toBeNull();
-	});
-
-	test('корень файла — null: одна ошибка, не TypeError', () => {
-		expect(() => loadServiceConfig(ENV, () => 'null')).toThrow('tenants file must be an object');
 	});
 
 	test('необязательные github, hold, repos, environments по умолчанию []', () => {
@@ -463,6 +531,32 @@ describe('loadServiceConfig', () => {
 		expect(tenant?.delivery?.repos).toEqual([{ repo: 'acme/*', environments: [] }]);
 	});
 
+	test('github, hold, repos и environments со значением null — пустые списки', () => {
+		const noApp = without('PLANE_HOOKS_GH_ACME_PRIVATE_KEY', 'PLANE_HOOKS_GH_ACME_WEBHOOK_SECRET');
+		const nulled = (edit: (tenant: Json) => void) =>
+			load((file) => edit(file.tenants[0]), noApp).tenants[0];
+		const noGithub = (tenant: Json) => (tenant.github = null);
+		expect(nulled(noGithub)?.github).toEqual([]);
+		expect(
+			nulled((t) => {
+				noGithub(t);
+				t.delivery.hold = null;
+			})?.delivery?.hold,
+		).toEqual([]);
+		expect(
+			nulled((t) => {
+				noGithub(t);
+				t.delivery.repos = null;
+			})?.delivery?.repos,
+		).toEqual([]);
+		expect(
+			nulled((t) => {
+				noGithub(t);
+				t.delivery.repos = [{ repo: 'acme/*', environments: null }];
+			})?.delivery?.repos,
+		).toEqual([{ repo: 'acme/*', environments: [] }]);
+	});
+
 	test('delivery без repos и projects: пустые правила', () => {
 		const config = load((file) => {
 			delete file.tenants[0].delivery.repos;
@@ -480,46 +574,9 @@ describe('loadServiceConfig', () => {
 		expect(config.tenants[0]?.github[0]?.owner).toBe('acme-org');
 	});
 
-	test('нет секрета Plane — называет переменную', () => {
-		expect(message(() => {}, without('PLANE_HOOKS_ACME_PLANE_SECRET'))).toContain(
-			'missing env PLANE_HOOKS_ACME_PLANE_SECRET',
-		);
-	});
-
-	test('нет ключа GitHub App — называет переменную', () => {
-		expect(message(() => {}, without('PLANE_HOOKS_GH_ACME_PRIVATE_KEY'))).toContain(
-			'missing env PLANE_HOOKS_GH_ACME_PRIVATE_KEY',
-		);
-	});
-
-	test('PORT = 0 и дробный — ошибка; PLANE_HOOKS_CONFIG читает другой путь', () => {
-		expect(message(() => {}, { ...ENV, PORT: '0' })).toContain('PORT must be');
-		expect(message(() => {}, { ...ENV, PORT: '80.5' })).toContain('PORT must be');
-		let asked = '';
-		loadServiceConfig({ ...ENV, PLANE_HOOKS_CONFIG: '/etc/t.json' }, (path) => {
-			asked = path;
-			return EXAMPLE;
-		});
-		expect(asked).toBe('/etc/t.json');
-	});
-
-	test('PLANE_HOOKS_DB: значение среды без пробелов по краям, пустое — умолчание', () => {
-		const dbPath = (value: string | undefined) =>
-			load(() => {}, { ...ENV, PLANE_HOOKS_DB: value }).dbPath;
-		expect(dbPath(undefined)).toBe('/data/plane-hooks.sqlite');
-		expect(dbPath('/srv/hooks.sqlite')).toBe('/srv/hooks.sqlite');
-		expect(dbPath(' \t/srv/other.sqlite\n ')).toBe('/srv/other.sqlite');
-		expect(dbPath('   ')).toBe('/data/plane-hooks.sqlite');
-	});
-
-	test('PORT и URL', () => {
-		const text = message(() => {}, {
-			...ENV,
-			PORT: '70000',
-			PLANE_HOOKS_PLANE_URL: 'plane.example.com',
-		});
-		expect(text).toContain('PORT must be an integer 1..65535');
-		expect(text).toContain('PLANE_HOOKS_PLANE_URL must start with http(s)://');
+	test('нет ключа или секрета GitHub App — одна проблема с именем переменной', () => {
+		for (const name of ['PLANE_HOOKS_GH_ACME_PRIVATE_KEY', 'PLANE_HOOKS_GH_ACME_WEBHOOK_SECRET'])
+			expect(message(() => {}, without(name))).toBe(`plane-hooks: missing env ${name}`);
 	});
 });
 
