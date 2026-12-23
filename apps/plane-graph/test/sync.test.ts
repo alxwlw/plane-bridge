@@ -803,6 +803,19 @@ describe('расписание сверки', () => {
 		expect(reconciles(w)).toBe(1);
 	});
 
+	test('таймер, взведённый до start, второй сверки не добавляет', async () => {
+		const w = tenantWorld();
+		touch(w);
+		await w.sync.idle();
+		const [early] = w.armed();
+		const release = gate(w, 'listProjects');
+		w.sync.start();
+		early!.fire();
+		release();
+		await w.sync.idle();
+		expect(reconciles(w)).toBe(1);
+	});
+
 	test.each([
 		[3, 7],
 		[30, 0],

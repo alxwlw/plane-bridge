@@ -346,6 +346,7 @@ export function createTenantSync(o: {
 	}
 
 	function queueReconcile(): void {
+		if (busy) return;
 		busy = true;
 		queue.push(`reconcile:${tenant}`, async () => {
 			// stopped while it waited for its turn
