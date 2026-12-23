@@ -57,6 +57,10 @@ test.each([
 		const page = await handler(new Request('http://x/t/demo/graph?k=demo'));
 		expect(page.status).toBe(200);
 		expect(await page.text()).toContain(`<html lang="${locale}">`);
+		const setup = await handler(new Request('http://x/plane/setup?tenant=demo'));
+		expect(new URL(setup.headers.get('location')!).searchParams.get('client_id')).toBe(
+			'demo-client',
+		);
 		const res = await handler(new Request('http://x/t/demo/graph.json?k=demo'));
 		expect(res.status).toBe(200);
 		const body = (await res.json()) as GraphJson;

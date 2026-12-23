@@ -14,12 +14,11 @@ const READ = 'read-key-1111';
 /** A tenant without `locale` and `areaPrefix` (the loader fills the two defaults). */
 const tenant: TenantConfig = {
 	id: 'acme',
-	workspaceSlug: 'acme-ws',
+	workspace: 'acme-ws',
 	workspaceId: '00000000-0000-4000-8000-000000000001',
-	clientId: 'client',
-	installationId: 'inst',
-	planeSecret: 'plane-secret',
+	auth: { clientId: 'client', clientSecret: 'plane-secret', appInstallationId: 'inst' },
 	webhookSecret: 'hook-secret',
+	silenceHours: 72,
 	readKey: READ,
 	agentKey: 'agent-key-2222',
 	locale: DEFAULT_LOCALE,

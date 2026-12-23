@@ -202,7 +202,8 @@ A step of the stop that fails logs `stop.failed`, the other steps still run and 
 the database is closed.
 
 All variables are in [Environment](#environment). Any error in the file or the env stops the
-start with one message that names every JSON path and variable at fault (never a value).
+start with one message that names every JSON path and variable at fault (never a value). A tenants file that lists no
+tenant stops it too.
 
 ## Setting up a tenant
 

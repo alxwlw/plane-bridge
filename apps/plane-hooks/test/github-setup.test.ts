@@ -108,7 +108,7 @@ describe('страница установки', () => {
 
 describe('state', () => {
 	const tenant = tenantOf();
-	const other = tenantOf({ id: 'other', plane: { ...tenantOf().plane, clientSecret: 'another' } });
+	const other = tenantOf({ id: 'other', auth: { ...tenantOf().auth, clientSecret: 'another' } });
 	const tenants = [tenant, other];
 
 	test('свой тенант в пределах часа — тенант', () => {
@@ -131,6 +131,13 @@ describe('state', () => {
 		expect(
 			verifySetupState(tenants, `other.${ts}.${setupState(tenant, NOW).split('.')[2]}`, NOW),
 		).toBeNull();
+	});
+
+	test('тот же id и clientId, другой clientSecret — state не подходит', () => {
+		const twin = tenantOf({ auth: { ...tenant.auth, clientSecret: 'another' } });
+		const state = setupState(twin, NOW);
+		expect(verifySetupState([twin], state, NOW)?.id).toBe('acme');
+		expect(verifySetupState([tenant], state, NOW)).toBeNull();
 	});
 
 	test('кривой — null', () => {

@@ -15,7 +15,14 @@ function setup(tenants: string[] = ['initech']) {
 	const logs: LogEntry[] = [];
 	const state = newWatchdogState();
 	const check = (now: number, startedAt = 0) =>
-		checkHealth({ tenants, store, log: (e) => logs.push(e), now, startedAt, state });
+		checkHealth({
+			tenants: tenants.map((id) => ({ id, silenceHours: 72 })),
+			store,
+			log: (e) => logs.push(e),
+			now,
+			startedAt,
+			state,
+		});
 	const synced = (tenant: string, at: number) =>
 		store.replaceCopy(tenant, EMPTY, new Date(at).toISOString());
 	/** Like `check`, but the copy was just synced: only the silence rules are under test. */

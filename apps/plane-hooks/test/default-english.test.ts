@@ -15,7 +15,7 @@ import {
 	world,
 } from './server-harness.ts';
 
-// A tenant whose file has no `locale`: the loader fills in DEFAULT_LOCALE (locale-config.test.ts pins that).
+// A tenant whose file has no `locale`: the loader fills in DEFAULT_LOCALE (packages/plane-app pins that).
 const tenant = () => tenantOf({ locale: DEFAULT_LOCALE });
 
 /** Everything the service sent out through a fake Plane: its work items, comments, links, releases and calls. */

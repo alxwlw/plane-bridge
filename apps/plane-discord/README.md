@@ -249,7 +249,8 @@ Environment:
 | `PORT`                                 | no       | Listen port, default `8080`                                                                                     |
 
 `<ID>` is the tenant id in upper case. A missing or malformed value stops the start with one message
-listing every problem; the message names variables and JSON paths, never values.
+listing every problem; the message names variables and JSON paths, never values. A tenants file that lists no tenant
+stops it too.
 
 Tenants: [`tenants.example.json`](tenants.example.json) shows every key (tenant id, Discord server,
 Plane workspace and its UUID, the app's client id and installation id, the service channel, the channel

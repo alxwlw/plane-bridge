@@ -502,7 +502,7 @@ describe('startService', () => {
 				{ readFile: () => EXAMPLE, listenPort: 0, write: () => {} },
 			);
 		expect(start).toThrow(
-			'plane-hooks: missing env PLANE_HOOKS_ACME_PLANE_SECRET; PLANE_HOOKS_ACME_DOKPLOY_SECRET is set but empty (unset it to disable the input)',
+			'plane-hooks: missing env PLANE_HOOKS_ACME_PLANE_SECRET; PLANE_HOOKS_ACME_DOKPLOY_SECRET is set but empty: unset it or give it a value',
 		);
 	});
 

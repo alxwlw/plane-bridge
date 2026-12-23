@@ -1,6 +1,7 @@
+// What only plane-discord reads. Env, the tenants file and the common keys are tested in packages/plane-app.
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { DEFAULT_LOCALE } from '@alxwlw/plane-kit/locale';
+
 import { describeTenants, loadConfig } from '../src/config.ts';
 
 const EXAMPLE = readFileSync(new URL('../tenants.example.json', import.meta.url), 'utf8');
@@ -14,8 +15,15 @@ const BASE_ENV: Record<string, string> = {
 	PLANE_DISCORD_ACME_PLANE_SECRET: 'client-secret-value',
 	PLANE_DISCORD_ACME_WEBHOOK_SECRET: 'webhook-secret-value',
 };
+/** The same environment with the secrets of a second tenant, `beta`. */
+const TWO_ENV: Record<string, string> = {
+	...BASE_ENV,
+	PLANE_DISCORD_BETA_PLANE_SECRET: 'beta-client-secret',
+	PLANE_DISCORD_BETA_WEBHOOK_SECRET: 'beta-webhook-secret',
+};
 
-const example = () => JSON.parse(EXAMPLE) as { tenants: Array<Record<string, unknown>> };
+type TenantJson = Record<string, any>;
+const example = () => JSON.parse(EXAMPLE) as { tenants: TenantJson[] };
 const load = (file: unknown, env: Record<string, string | undefined> = BASE_ENV) =>
 	loadConfig(env, () => (typeof file === 'string' ? file : JSON.stringify(file)));
 const errorOf = (fn: () => unknown): string => {
@@ -27,194 +35,12 @@ const errorOf = (fn: () => unknown): string => {
 	throw new Error('expected loadConfig to throw');
 };
 
-describe('loadConfig: PLANE_DISCORD_PLANE_WEB_URL', () => {
-	const WEB = 'PLANE_DISCORD_PLANE_WEB_URL';
-	test('PLANE_DISCORD_PLANE_WEB_URL defaults to PLANE_DISCORD_PLANE_URL', () => {
-		const config = load(EXAMPLE);
-		expect(config.planeWebUrl).toBe('https://plane.example.com');
-		expect(config.planeWebUrl).toBe(config.planeUrl);
-	});
-	test('an empty PLANE_DISCORD_PLANE_WEB_URL falls back to PLANE_DISCORD_PLANE_URL', () => {
-		expect(load(EXAMPLE, { ...BASE_ENV, [WEB]: '  ' }).planeWebUrl).toBe(
-			'https://plane.example.com',
-		);
-		expect(load(EXAMPLE, { ...BASE_ENV, [WEB]: '' }).planeWebUrl).toBe('https://plane.example.com');
-	});
-	test('PLANE_DISCORD_PLANE_WEB_URL is read without the trailing slash', () => {
-		const config = load(EXAMPLE, { ...BASE_ENV, [WEB]: 'https://app.example.com/' });
-		expect(config.planeWebUrl).toBe('https://app.example.com');
-		expect(config.planeUrl).toBe('https://plane.example.com');
-	});
-	test('PLANE_DISCORD_PLANE_WEB_URL without a scheme is rejected', () => {
-		expect(errorOf(() => load(EXAMPLE, { ...BASE_ENV, [WEB]: 'app.example.com' }))).toContain(
-			'PLANE_DISCORD_PLANE_WEB_URL must start with http(s)://',
-		);
-	});
-});
-
 describe('loadConfig', () => {
-	test('tenants.example.json с полным env проходит; events по умолчанию — все три; silenceHours 72', () => {
-		const config = load(EXAMPLE);
-		expect(config.planeUrl).toBe('https://plane.example.com');
-		expect(config.port).toBe(8080);
-		expect(config.configPath).toBe('/config/tenants.json');
-		expect(config.tenants).toHaveLength(1);
-		const [tenant] = config.tenants;
-		expect(tenant?.id).toBe('acme');
-		expect(tenant?.channels[0]?.events).toEqual(['created', 'closed', 'mention']);
-		expect(tenant?.channels[0]?.moduleId).toBeNull();
-		expect(tenant?.silenceHours).toBe(72);
-		expect(describeTenants(config)).toEqual([{ id: 'acme', locale: 'en', channels: 1, users: 1 }]);
-	});
-
-	test('без silenceHours, hiddenProjects и serviceChannelId — значения по умолчанию', () => {
-		const file = example();
-		delete file.tenants[0]!.silenceHours;
-		delete file.tenants[0]!.hiddenProjects;
-		delete file.tenants[0]!.serviceChannelId;
-		const [tenant] = load(file).tenants;
-		expect(tenant?.silenceHours).toBe(72);
-		expect(tenant?.hiddenProjects).toEqual([]);
-		expect(tenant?.serviceChannelId).toBeNull();
-	});
-
-	test('нет трёх обязательных env — одна ошибка, в ней все три имени', () => {
-		const env = { ...BASE_ENV };
-		delete env.PLANE_DISCORD_PLANE_URL;
-		delete env.PLANE_DISCORD_DISCORD_PUBLIC_KEY;
-		delete env.PLANE_DISCORD_DISCORD_BOT_TOKEN;
-		const message = errorOf(() => load(EXAMPLE, env));
-		expect(message).toContain('PLANE_DISCORD_PLANE_URL');
-		expect(message).toContain('PLANE_DISCORD_DISCORD_PUBLIC_KEY');
-		expect(message).toContain('PLANE_DISCORD_DISCORD_BOT_TOKEN');
-	});
-
-	test('значение секрета не попадает в текст ошибки', () => {
-		const file = example();
-		file.tenants[0]!.guildId = 'not-a-snowflake';
-		const message = errorOf(() =>
-			load(file, { ...BASE_ENV, PLANE_DISCORD_ACME_PLANE_SECRET: 's3cr3t-value' }),
-		);
-		expect(message).toContain('tenants[0].guildId');
-		expect(message).not.toContain('s3cr3t-value');
-		expect(message).not.toContain('not-a-snowflake');
-	});
-
-	test('неизвестный ключ — ошибка с путём tenants[0].chanels', () => {
-		const file = example();
-		file.tenants[0]!.chanels = [];
-		expect(errorOf(() => load(file))).toContain('tenants[0].chanels');
-	});
-
-	test('нет WEBHOOK_SECRET — ошибка с именем PLANE_DISCORD_ACME_WEBHOOK_SECRET, client secret его не заменяет', () => {
-		const env = { ...BASE_ENV };
-		delete env.PLANE_DISCORD_ACME_WEBHOOK_SECRET;
-		const message = errorOf(() => load(EXAMPLE, env));
-		expect(message).toContain('PLANE_DISCORD_ACME_WEBHOOK_SECRET');
-		expect(message).not.toContain('PLANE_DISCORD_ACME_PLANE_SECRET');
-	});
-
-	test('webhookSecret — значение WEBHOOK_SECRET, auth.clientSecret — значение PLANE_SECRET', () => {
-		const [tenant] = load(EXAMPLE).tenants;
-		expect(tenant?.webhookSecret).toBe('webhook-secret-value');
-		expect(tenant?.auth.clientSecret).toBe('client-secret-value');
-		expect(tenant?.auth.clientId).toBe('example-client-id');
-	});
-
-	test('plane.mode в файле — ошибка с путём tenants[0].plane.mode', () => {
-		const file = example();
-		(file.tenants[0]!.plane as Record<string, unknown>).mode = 'app';
-		expect(errorOf(() => load(file))).toContain('tenants[0].plane.mode');
-	});
-
-	test('повтор guildId, workspaceId, channelId, users.plane, users.discord — по ошибке на каждый', () => {
+	test('tenants.example.json с полным env: весь Config', () => {
 		const file = example();
 		const first = file.tenants[0]!;
-		const channel = (first.channels as Array<Record<string, unknown>>)[0]!;
-		const user = (first.users as Array<Record<string, unknown>>)[0]!;
-		first.channels = [channel, { ...channel }];
-		first.users = [user, { ...user }];
-		file.tenants.push({ ...first, id: 'beta' });
-		const env = {
-			...BASE_ENV,
-			PLANE_DISCORD_BETA_PLANE_SECRET: 'x',
-			PLANE_DISCORD_BETA_WEBHOOK_SECRET: 'y',
-		};
-		const message = errorOf(() => load(file, env));
-		for (const path of [
-			'tenants[1].guildId',
-			'tenants[1].workspaceId',
-			'tenants[0].channels[1].channelId',
-			'tenants[0].users[1].plane',
-			'tenants[0].users[1].discord',
-		])
-			expect(message).toContain(`${path} is a duplicate`);
-		expect(message).not.toContain('tenants[1].id is a duplicate');
-	});
-
-	test('повтор id тенанта — ошибка', () => {
-		const file = example();
-		file.tenants.push({
-			...file.tenants[0]!,
-			guildId: '666666666666666666',
-			workspaceId: '00000000-0000-4000-8000-000000000009',
-		});
-		expect(errorOf(() => load(file))).toContain('tenants[1].id is a duplicate');
-	});
-
-	test('events: [] — ошибка; serviceChannelId: null допустим', () => {
-		const file = example();
-		const first = file.tenants[0]!;
-		first.serviceChannelId = null;
-		(first.channels as Array<Record<string, unknown>>)[0]!.events = [];
-		expect(errorOf(() => load(file))).toContain('tenants[0].channels[0].events');
-		(first.channels as Array<Record<string, unknown>>)[0]!.events = ['closed'];
-		const [tenant] = load(file).tenants;
-		expect(tenant?.serviceChannelId).toBeNull();
-		expect(tenant?.channels[0]?.events).toEqual(['closed']);
-	});
-
-	test('id umbrella читает PLANE_DISCORD_UMBRELLA_PLANE_SECRET', () => {
-		const file = example();
-		file.tenants[0]!.id = 'umbrella';
-		const env = { ...BASE_ENV };
-		delete env.PLANE_DISCORD_ACME_PLANE_SECRET;
-		delete env.PLANE_DISCORD_ACME_WEBHOOK_SECRET;
-		env.PLANE_DISCORD_UMBRELLA_PLANE_SECRET = 'umbrella-client';
-		env.PLANE_DISCORD_UMBRELLA_WEBHOOK_SECRET = 'umbrella-hook';
-		const [tenant] = load(file, env).tenants;
-		expect(tenant?.auth.clientSecret).toBe('umbrella-client');
-		expect(tenant?.webhookSecret).toBe('umbrella-hook');
-	});
-
-	test('файл не читается или не JSON — ошибка с PLANE_DISCORD_CONFIG и путём файла, без содержимого', () => {
-		const env = { ...BASE_ENV, PLANE_DISCORD_CONFIG: '/cfg/t.json' };
-		const notJson = errorOf(() => load('{"secret-looking": oops', env));
-		expect(notJson).toContain('PLANE_DISCORD_CONFIG');
-		expect(notJson).toContain('/cfg/t.json');
-		expect(notJson).not.toContain('secret-looking');
-		const unreadable = errorOf(() =>
-			loadConfig(env, () => {
-				throw new Error('EACCES: leaked-detail');
-			}),
-		);
-		expect(unreadable).toContain('/cfg/t.json');
-		expect(unreadable).not.toContain('leaked-detail');
-	});
-
-	test('silenceHours вне 1..720, hiddenProjects не UUID, PORT вне диапазона — ошибки с путями', () => {
-		const file = example();
-		file.tenants[0]!.silenceHours = 721;
-		file.tenants[0]!.hiddenProjects = ['nope'];
-		const message = errorOf(() => load(file, { ...BASE_ENV, PORT: '70000' }));
-		expect(message).toContain('tenants[0].silenceHours');
-		expect(message).toContain('tenants[0].hiddenProjects[0]');
-		expect(message).toContain('PORT');
-	});
-
-	test('все поля разобраны: полный объект Config', () => {
-		const file = example();
-		const first = file.tenants[0]!;
+		// The example keeps the defaults; a value that differs shows that the field is read.
+		first.locale = 'ru';
 		first.silenceHours = 24;
 		first.hiddenProjects = ['00000000-0000-4000-8000-0000000000aa'];
 		first.channels = [
@@ -222,21 +48,21 @@ describe('loadConfig', () => {
 				channelId: '333333333333333333',
 				projectId: '00000000-0000-4000-8000-000000000003',
 				moduleId: '00000000-0000-4000-8000-0000000000bb',
-				events: ['mention', 'created'],
+				events: ['mention', 'created', 'mention'],
 			},
 		];
-		const config = load(file, {
+		const env = {
 			...BASE_ENV,
 			PORT: '9090',
+			PLANE_DISCORD_PLANE_WEB_URL: 'https://web.example.com/',
+			PLANE_DISCORD_PUBLIC_URL: 'https://p.example.com/',
 			PLANE_DISCORD_DB: '/tmp/x.sqlite',
-			PLANE_DISCORD_CONFIG: '/cfg/t.json',
-		});
-		expect(config).toEqual({
+		};
+		expect(load(file, env)).toEqual({
 			port: 9090,
 			planeUrl: 'https://plane.example.com',
-			planeWebUrl: 'https://plane.example.com',
-			publicUrl: 'https://plane-discord.example.com',
-			configPath: '/cfg/t.json',
+			planeWebUrl: 'https://web.example.com',
+			publicUrl: 'https://p.example.com',
 			dbPath: '/tmp/x.sqlite',
 			discord: {
 				applicationId: '555555555555555555',
@@ -248,7 +74,7 @@ describe('loadConfig', () => {
 					id: 'acme',
 					guildId: '111111111111111111',
 					workspace: 'example-ws',
-					locale: 'en',
+					locale: 'ru',
 					workspaceId: '00000000-0000-4000-8000-000000000001',
 					auth: {
 						clientId: 'example-client-id',
@@ -271,178 +97,222 @@ describe('loadConfig', () => {
 				},
 			],
 		});
-		expect(
-			loadConfig({ ...BASE_ENV, PLANE_DISCORD_PUBLIC_URL: 'https://p.example.com/' }, () => EXAMPLE)
-				.publicUrl,
-		).toBe('https://p.example.com');
-		expect(load(EXAMPLE).dbPath).toBe('/data/plane-discord.sqlite');
 	});
 
-	test('UUID заглавными читаются строчными во всех полях', () => {
+	test('без PLANE_WEB_URL и DB: адрес API и /data/plane-discord.sqlite; events — все три', () => {
+		const config = load(EXAMPLE);
+		expect(config.planeWebUrl).toBe('https://plane.example.com');
+		expect(config.dbPath).toBe('/data/plane-discord.sqlite');
+		expect(config.tenants[0]?.channels[0]?.events).toEqual(['created', 'closed', 'mention']);
+		expect(config.tenants[0]?.channels[0]?.moduleId).toBeNull();
+	});
+
+	test('serviceChannelId и moduleId: нет ключа или null — null', () => {
+		for (const value of [undefined, null]) {
+			// JSON.stringify drops an undefined value: the key is absent
+			const file = example();
+			file.tenants[0]!.serviceChannelId = value;
+			file.tenants[0]!.channels[0].moduleId = value;
+			const [tenant] = load(file).tenants;
+			expect(tenant?.serviceChannelId).toBeNull();
+			expect(tenant?.channels[0]?.moduleId).toBeNull();
+		}
+	});
+
+	test('the startup summary names each tenant locale', () => {
+		const file = example();
+		file.tenants[0]!.locale = 'ru';
+		file.tenants[0]!.users = [];
+		expect(describeTenants(load(file))).toEqual([
+			{ id: 'acme', locale: 'ru', channels: 1, users: 0 },
+		]);
+	});
+
+	test('URL приложения, переменные Discord обязательны и стоят в одном списке', () => {
+		const env = {
+			...BASE_ENV,
+			PLANE_DISCORD_PUBLIC_URL: undefined,
+			PLANE_DISCORD_DISCORD_APPLICATION_ID: '  ',
+			PLANE_DISCORD_DISCORD_PUBLIC_KEY: undefined,
+			PLANE_DISCORD_DISCORD_BOT_TOKEN: '  ',
+		};
+		expect(errorOf(() => load(EXAMPLE, env))).toBe(
+			'plane-discord: missing env PLANE_DISCORD_PUBLIC_URL, PLANE_DISCORD_DISCORD_APPLICATION_ID, PLANE_DISCORD_DISCORD_PUBLIC_KEY, PLANE_DISCORD_DISCORD_BOT_TOKEN',
+		);
+	});
+
+	test('APPLICATION_ID и PUBLIC_KEY не той формы — ошибки с именами', () => {
+		for (const [name, value, hint] of [
+			['PLANE_DISCORD_DISCORD_APPLICATION_ID', '12', 'a snowflake (17-20 digits)'],
+			['PLANE_DISCORD_DISCORD_PUBLIC_KEY', 'abc', '64 hex characters'],
+		] as const)
+			expect(errorOf(() => load(EXAMPLE, { ...BASE_ENV, [name]: value }))).toBe(
+				`plane-discord: ${name} must be ${hint}`,
+			);
+	});
+
+	const badFile: Array<[string, (t: TenantJson) => void, string]> = [
+		['нет guildId', (t) => delete t.guildId, 'guildId must be a snowflake (17-20 digits)'],
+		[
+			'guildId не snowflake',
+			(t) => (t.guildId = '12'),
+			'guildId must be a snowflake (17-20 digits)',
+		],
+		[
+			'serviceChannelId не snowflake',
+			(t) => (t.serviceChannelId = '12'),
+			'serviceChannelId must be a snowflake or null',
+		],
+		['нет channels', (t) => delete t.channels, 'channels must be an array'],
+		['channels не массив', (t) => (t.channels = {}), 'channels must be an array'],
+		['channel не объект', (t) => (t.channels = [5]), 'channels[0] must be an object'],
+		[
+			'channelId не snowflake',
+			(t) => (t.channels[0].channelId = '1'),
+			'channels[0].channelId must be a snowflake (17-20 digits)',
+		],
+		[
+			'нет projectId',
+			(t) => delete t.channels[0].projectId,
+			'channels[0].projectId must be a UUID',
+		],
+		[
+			'projectId не UUID',
+			(t) => (t.channels[0].projectId = 'x'),
+			'channels[0].projectId must be a UUID',
+		],
+		[
+			'moduleId не UUID',
+			(t) => (t.channels[0].moduleId = 'x'),
+			'channels[0].moduleId must be a UUID',
+		],
+		[
+			'events не массив',
+			(t) => (t.channels[0].events = 'created'),
+			'channels[0].events must be an array',
+		],
+		[
+			'events пустой',
+			(t) => (t.channels[0].events = []),
+			'channels[0].events must be a non-empty array of created, closed, mention',
+		],
+		[
+			'events с чужим значением',
+			(t) => (t.channels[0].events = ['created', 'deleted']),
+			'channels[0].events[1] must be one of created, closed, mention',
+		],
+		['нет users', (t) => delete t.users, 'users must be an array'],
+		['users не массив', (t) => (t.users = {}), 'users must be an array'],
+		['user не объект', (t) => (t.users = [1]), 'users[0] must be an object'],
+		[
+			'user.plane пуст',
+			(t) => (t.users[0].plane = ''),
+			'users[0].plane must be a non-empty string',
+		],
+		[
+			'user.discord не snowflake',
+			(t) => (t.users[0].discord = 'x'),
+			'users[0].discord must be a snowflake (17-20 digits)',
+		],
+	];
+	for (const [name, mutate, problem] of badFile) {
+		test(`некорректный файл: ${name} — ошибка с путём`, () => {
+			const file = example();
+			mutate(file.tenants[0]!);
+			expect(errorOf(() => load(file))).toBe(`plane-discord: tenants[0].${problem}`);
+		});
+	}
+
+	test('повтор guildId, channelId, users.plane, users.discord — по ошибке на каждый', () => {
+		const file = example();
+		const first = file.tenants[0]!;
+		const [channel] = first.channels;
+		const user = { plane: '0000000f-0000-4000-8000-00000000000f', discord: '444444444444444444' };
+		first.channels = [channel, { ...channel }];
+		first.users = [
+			user,
+			{ plane: user.plane.toUpperCase(), discord: '666666666666666666' },
+			{ plane: 'other-user', discord: user.discord },
+		];
+		file.tenants.push({
+			...first,
+			id: 'beta',
+			workspaceId: '00000000-0000-4000-8000-000000000011',
+			channels: [channel],
+			users: [user],
+		});
+		expect(errorOf(() => load(file, TWO_ENV))).toBe(
+			`plane-discord: ${[
+				'tenants[0].channels[1].channelId is a duplicate',
+				'tenants[0].users[1].plane is a duplicate',
+				'tenants[0].users[2].discord is a duplicate',
+				'tenants[1].guildId is a duplicate',
+			].join('; ')}`,
+		);
+	});
+
+	test('одинаковые channelId, users.plane и users.discord у двух тенантов — не повтор', () => {
+		const file = example();
+		file.tenants.push({
+			...file.tenants[0]!,
+			id: 'beta',
+			guildId: '666666666666666666',
+			workspaceId: '00000000-0000-4000-8000-000000000011',
+		});
+		const [first, second] = load(file, TWO_ENV).tenants;
+		expect(second?.channels).toEqual(first!.channels);
+		expect(second?.users).toEqual(first!.users);
+		expect(second?.id).toBe('beta');
+	});
+
+	test('UUID заглавными читаются строчными в channels и users', () => {
 		const ids = {
-			workspaceId: '0000000a-0000-4000-8000-00000000000a',
-			appInstallationId: '0000000b-0000-4000-8000-00000000000b',
-			hidden: '0000000c-0000-4000-8000-00000000000c',
 			projectId: '0000000d-0000-4000-8000-00000000000d',
 			moduleId: '0000000e-0000-4000-8000-00000000000e',
 			user: '0000000f-0000-4000-8000-00000000000f',
 		};
 		const file = example();
 		const first = file.tenants[0]!;
-		first.workspaceId = ids.workspaceId.toUpperCase();
-		(first.plane as Record<string, unknown>).appInstallationId =
-			ids.appInstallationId.toUpperCase();
-		first.hiddenProjects = [ids.hidden.toUpperCase()];
-		const channel = (first.channels as Array<Record<string, unknown>>)[0]!;
-		channel.projectId = ids.projectId.toUpperCase();
-		channel.moduleId = ids.moduleId.toUpperCase();
-		(first.users as Array<Record<string, unknown>>)[0]!.plane = ids.user.toUpperCase();
+		first.channels[0].projectId = ids.projectId.toUpperCase();
+		first.channels[0].moduleId = ids.moduleId.toUpperCase();
+		first.users[0].plane = ids.user.toUpperCase();
 		const [tenant] = load(file).tenants;
-		expect(tenant?.workspaceId).toBe(ids.workspaceId);
-		expect(tenant?.auth.appInstallationId).toBe(ids.appInstallationId);
-		expect(tenant?.hiddenProjects).toEqual([ids.hidden]);
 		expect(tenant?.channels[0]?.projectId).toBe(ids.projectId);
 		expect(tenant?.channels[0]?.moduleId).toBe(ids.moduleId);
 		expect(tenant?.users[0]?.plane).toBe(ids.user);
 	});
 
-	test('не-UUID в users.plane и appInstallationId и clientId остаются как написаны', () => {
+	test('не-UUID в users.plane остаётся как написан', () => {
+		const file = example();
+		file.tenants[0]!.users[0].plane = 'User-A';
+		expect(load(file).tenants[0]?.users[0]?.plane).toBe('User-A');
+	});
+
+	test('секреты приложения и значения из файла не попадают в сообщение', () => {
 		const file = example();
 		const first = file.tenants[0]!;
-		first.plane = { clientId: 'Client-A', appInstallationId: 'Inst-A' };
-		(first.users as Array<Record<string, unknown>>)[0]!.plane = 'User-A';
-		const [tenant] = load(file).tenants;
-		expect(tenant?.auth.clientId).toBe('Client-A');
-		expect(tenant?.auth.appInstallationId).toBe('Inst-A');
-		expect(tenant?.users[0]?.plane).toBe('User-A');
-	});
-
-	test('элемент hiddenProjects не строкой — ошибка с путём, даже если он печатается как UUID', () => {
-		const file = example();
-		file.tenants[0]!.hiddenProjects = [['0000000c-0000-4000-8000-00000000000c']];
-		expect(errorOf(() => load(file))).toContain('tenants[0].hiddenProjects[0] must be a UUID');
-	});
-
-	test('повтор workspaceId и users.plane в другом регистре — ошибка', () => {
-		const workspaceId = '0000000a-0000-4000-8000-00000000000a';
-		const plane = '0000000f-0000-4000-8000-00000000000f';
-		const file = example();
-		const first = file.tenants[0]!;
-		first.workspaceId = workspaceId;
-		first.users = [
-			{ plane, discord: '444444444444444444' },
-			{ plane: plane.toUpperCase(), discord: '555555555555555555' },
-		];
-		file.tenants.push({
-			...first,
-			id: 'beta',
-			guildId: '666666666666666666',
-			workspaceId: workspaceId.toUpperCase(),
-		});
-		const env = {
-			...BASE_ENV,
-			PLANE_DISCORD_BETA_PLANE_SECRET: 'x',
-			PLANE_DISCORD_BETA_WEBHOOK_SECRET: 'y',
-		};
-		const message = errorOf(() => load(file, env));
-		expect(message).toContain('tenants[1].workspaceId is a duplicate');
-		expect(message).toContain('tenants[0].users[1].plane is a duplicate');
-	});
-
-	const badFile: Array<[string, (t: Record<string, any>) => void, string]> = [
-		['workspace пуст', (t) => (t.workspace = ' '), 'tenants[0].workspace'],
-		['workspace не строка', (t) => (t.workspace = 5), 'tenants[0].workspace'],
-		['workspaceId не UUID', (t) => (t.workspaceId = 'x'), 'tenants[0].workspaceId'],
-		['id с заглавной', (t) => (t.id = 'Acme'), 'tenants[0].id'],
-		['plane не объект', (t) => (t.plane = 'x'), 'tenants[0].plane must be an object'],
-		[
-			'нет appInstallationId',
-			(t) => delete t.plane.appInstallationId,
-			'tenants[0].plane.appInstallationId',
-		],
-		['нет clientId', (t) => delete t.plane.clientId, 'tenants[0].plane.clientId'],
-		[
-			'serviceChannelId не snowflake',
-			(t) => (t.serviceChannelId = '12'),
-			'tenants[0].serviceChannelId',
-		],
-		['silenceHours 0', (t) => (t.silenceHours = 0), 'tenants[0].silenceHours'],
-		['silenceHours дробное', (t) => (t.silenceHours = 1.5), 'tenants[0].silenceHours'],
-		['silenceHours строка', (t) => (t.silenceHours = '5'), 'tenants[0].silenceHours'],
-		[
-			'hiddenProjects не массив',
-			(t) => (t.hiddenProjects = 'x'),
-			'tenants[0].hiddenProjects must be an array',
-		],
-		['hiddenProjects с числом', (t) => (t.hiddenProjects = [5]), 'tenants[0].hiddenProjects[0]'],
-		['channels не массив', (t) => (t.channels = {}), 'tenants[0].channels must be an array'],
-		['channel не объект', (t) => (t.channels = [5]), 'tenants[0].channels[0] must be an object'],
-		['channel с лишним ключом', (t) => (t.channels[0].extra = 1), 'tenants[0].channels[0].extra'],
-		[
-			'channelId не snowflake',
-			(t) => (t.channels[0].channelId = '1'),
-			'tenants[0].channels[0].channelId',
-		],
-		['нет projectId', (t) => delete t.channels[0].projectId, 'tenants[0].channels[0].projectId'],
-		['moduleId не UUID', (t) => (t.channels[0].moduleId = 'x'), 'tenants[0].channels[0].moduleId'],
-		[
-			'events не массив',
-			(t) => (t.channels[0].events = 'created'),
-			'tenants[0].channels[0].events',
-		],
-		[
-			'events с чужим значением',
-			(t) => (t.channels[0].events = ['created', 'deleted']),
-			'tenants[0].channels[0].events',
-		],
-		['users не массив', (t) => (t.users = {}), 'tenants[0].users must be an array'],
-		['user не объект', (t) => (t.users = [1]), 'tenants[0].users[0] must be an object'],
-		['user с лишним ключом', (t) => (t.users[0].email = 'a'), 'tenants[0].users[0].email'],
-		['user.plane пуст', (t) => (t.users[0].plane = ''), 'tenants[0].users[0].plane'],
-		['user.discord не snowflake', (t) => (t.users[0].discord = 'x'), 'tenants[0].users[0].discord'],
-	];
-	for (const [name, mutate, path] of badFile) {
-		test(`некорректный файл: ${name} — ошибка с путём`, () => {
-			const file = example();
-			mutate(file.tenants[0]!);
-			expect(errorOf(() => load(file))).toContain(path);
-		});
-	}
-
-	test('корень файла не {tenants: [...]} — ошибка', () => {
-		for (const root of [[], { tenants: {} }, { tenants: [], extra: 1 }, null]) {
-			expect(errorOf(() => load(root))).toContain('{"tenants": [...]}');
-		}
-		expect(errorOf(() => load({ tenants: [5] }))).toContain('tenants[0] must be an object');
-	});
-
-	test('некорректные глобальные env — ошибки с именами', () => {
-		const cases: Array<[string, string, string]> = [
-			['PLANE_DISCORD_PLANE_URL', 'ftp://x', 'PLANE_DISCORD_PLANE_URL'],
-			['PLANE_DISCORD_PUBLIC_URL', 'x.example.com', 'PLANE_DISCORD_PUBLIC_URL'],
-			['PLANE_DISCORD_DISCORD_APPLICATION_ID', '12', 'PLANE_DISCORD_DISCORD_APPLICATION_ID'],
-			['PLANE_DISCORD_DISCORD_PUBLIC_KEY', 'abc', 'PLANE_DISCORD_DISCORD_PUBLIC_KEY'],
-			['PORT', '0', 'PORT'],
-			['PORT', '1.5', 'PORT'],
-			['PORT', 'abc', 'PORT'],
-		];
-		for (const [name, value, expected] of cases)
-			expect(errorOf(() => load(EXAMPLE, { ...BASE_ENV, [name]: value }))).toContain(expected);
-		for (const name of [
-			'PLANE_DISCORD_PUBLIC_URL',
-			'PLANE_DISCORD_DISCORD_APPLICATION_ID',
-			'PLANE_DISCORD_DISCORD_BOT_TOKEN',
-		]) {
-			const env = { ...BASE_ENV, [name]: '  ' };
-			expect(errorOf(() => load(EXAMPLE, env))).toContain(`missing env ${name}`);
-		}
-	});
-
-	test('нет PLANE_SECRET — ошибка с именем, WEBHOOK_SECRET его не заменяет', () => {
-		const env = { ...BASE_ENV };
-		delete env.PLANE_DISCORD_ACME_PLANE_SECRET;
-		const message = errorOf(() => load(EXAMPLE, env));
-		expect(message).toContain('PLANE_DISCORD_ACME_PLANE_SECRET');
-		expect(message).not.toContain('PLANE_DISCORD_ACME_WEBHOOK_SECRET');
+		first.guildId = 'leak-guild';
+		first.channels[0].events = ['leak-event'];
+		first.users[0].discord = 'leak-user';
+		const message = errorOf(() =>
+			load(file, {
+				...BASE_ENV,
+				PLANE_DISCORD_DISCORD_PUBLIC_KEY: 'leak-key',
+				PLANE_DISCORD_DISCORD_APPLICATION_ID: 'leak-app',
+			}),
+		);
+		expect(message).toContain('tenants[0].guildId');
+		expect(message).toContain('PLANE_DISCORD_DISCORD_PUBLIC_KEY');
+		for (const value of [
+			'bot-token-value',
+			'client-secret-value',
+			'webhook-secret-value',
+			'leak-guild',
+			'leak-event',
+			'leak-user',
+			'leak-key',
+			'leak-app',
+		])
+			expect(message).not.toContain(value);
 	});
 });

@@ -122,9 +122,9 @@ function createRuntime(
 				fetch: deps.fetch,
 				auth: botTokenAuth({
 					planeUrl: config.planeUrl,
-					clientId: tenant.plane.clientId,
-					clientSecret: tenant.plane.clientSecret,
-					appInstallationId: tenant.plane.appInstallationId,
+					clientId: tenant.auth.clientId,
+					clientSecret: tenant.auth.clientSecret,
+					appInstallationId: tenant.auth.appInstallationId,
 					scopes: PLANE_HOOKS_SCOPES,
 					fetch: deps.fetch,
 					now,
