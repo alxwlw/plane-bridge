@@ -228,20 +228,20 @@ describe('FakeGitHub onStatus', () => {
 			await new Promise<void>((resolve) => setImmediate(resolve));
 			sent.push(status);
 		};
-		const id = await gh.createDeployment('acme/api', {
+		const id = await gh.createDeployment('acme/web', {
 			sha: 's1',
 			environment: 'staging',
 			description: 'hub',
 		});
-		await gh.createDeploymentStatus('acme/api', id, 'failure', null);
+		await gh.createDeploymentStatus('acme/web', id, 'failure', 'https://ci.example.com/run/17');
 		expect(sent).toEqual([
 			{
-				repo: 'acme/api',
+				repo: 'acme/web',
 				deploymentId: id,
 				sha: 's1',
 				environment: 'staging',
 				state: 'failure',
-				logUrl: null,
+				logUrl: 'https://ci.example.com/run/17',
 			},
 		]);
 	});
