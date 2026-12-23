@@ -1,42 +1,20 @@
 import { PlaneApiError } from '@alxwlw/plane-app/http';
-import type { LogEntry } from '@alxwlw/plane-kit/log';
-import { SerialQueue } from '@alxwlw/plane-kit/queue';
 import { describe, expect, test } from 'bun:test';
 
-import type { AgentRunIn, CopyView } from '../src/contract.ts';
+import type { CopyView } from '../src/contract.ts';
 import { buildGraph } from '../src/graph.ts';
-import type { PlaneEvent } from '../src/plane/webhook.ts';
-import { Store } from '../src/store.ts';
+import { copyOf, idOf } from './copy-builder.ts';
 import {
-	acceptRun,
-	checkMarks,
-	createRefresher,
-	reconcile,
-	refreshItem,
-	type SyncDeps,
-} from '../src/sync.ts';
-import { copyOf, type CopySpec, idOf } from './copy-builder.ts';
-import { FakePlane, seed } from './fake-plane.ts';
-import { NOW, run, SPEC, TENANT, touched } from './sync-world.ts';
-
-function setup(spec: CopySpec = SPEC) {
-	const plane = new FakePlane();
-	seed(plane, copyOf(spec));
-	const store = new Store(':memory:');
-	const logs: LogEntry[] = [];
-	const reconciles: number[] = [];
-	const deps: SyncDeps = {
-		tenant: TENANT,
-		plane,
-		store,
-		log: (e) => logs.push(e),
-		now: () => NOW,
-		requestReconcile: () => reconciles.push(1),
-	};
-	const queue = new SerialQueue({ log: () => {}, delaysMs: [] });
-	const refresh = createRefresher(deps, queue);
-	return { plane, store, logs, deps, queue, refresh, reconciles };
-}
+	fireReconcile,
+	gate,
+	NOW,
+	run,
+	SPEC,
+	TENANT,
+	tenantWorld,
+	touched,
+	type World,
+} from './sync-world.ts';
 
 const byId = <T extends { id: string }>(rows: T[]) =>
 	[...rows].sort((a, b) => a.id.localeCompare(b.id));
@@ -55,25 +33,50 @@ function normalized(view: CopyView): CopyView {
 	};
 }
 
+const MIN = 60_000;
+/** A reconcile that ended at NOW: the daily one is next, or the retry after a failure. */
+const DAILY = [Date.parse('2026-11-02T03:00:00.000Z') - NOW.getTime()];
+const RETRY = [10 * MIN];
+const delays = (w: World) => w.armed().map((t) => t.ms);
+
+/** Takes one event of a task and waits for the queue. */
+async function refresh(w: World, projectId: string | null, key: string) {
+	w.sync.accept(touched(projectId, idOf(key)));
+	await w.sync.idle();
+}
+
+/** The ids `getWorkItem` is asked for, in order. */
+function reads(w: World): string[] {
+	const ids: string[] = [];
+	const real = w.plane.getWorkItem.bind(w.plane);
+	w.plane.getWorkItem = (projectId, id) => {
+		ids.push(id);
+		return real(projectId, id);
+	};
+	return ids;
+}
+
 describe('reconcile', () => {
 	test('сверка заполняет копию', async () => {
-		const { deps, store, logs } = setup();
-		expect(await reconcile(deps)).toBe(true);
+		const w = tenantWorld();
+		await w.ready();
+		expect(delays(w)).toEqual(DAILY);
 		const expected = copyOf({ ...SPEC, syncedAt: NOW.toISOString() });
-		expect(normalized(store.copy(TENANT))).toEqual(normalized(expected));
-		const done = logs.find((l) => l.event === 'sync.done');
+		expect(normalized(w.store.copy(TENANT))).toEqual(normalized(expected));
+		const done = w.logs.find((l) => l.event === 'sync.done');
 		expect(done).toMatchObject({ tenant: TENANT, projects: 2, items: 3, edges: 2 });
 	});
 
 	test('оборванная сверка оставляет прежнюю копию', async () => {
-		const { deps, store, plane, logs } = setup();
-		await reconcile(deps);
-		const before = store.copy(TENANT);
-		plane.items.get(idOf('ABC-1'))!.name = 'Renamed';
-		plane.failNext('getRelations', new PlaneApiError(500, 'GET', '/relations/'));
-		expect(await reconcile(deps)).toBe(false);
-		expect(store.copy(TENANT)).toEqual(before);
-		const failed = logs.find((l) => l.event === 'sync.failed');
+		const w = tenantWorld();
+		await w.ready();
+		const before = w.store.copy(TENANT);
+		w.plane.items.get(idOf('ABC-1'))!.name = 'Renamed';
+		w.plane.failNext('getRelations', new PlaneApiError(500, 'GET', '/relations/'));
+		await fireReconcile(w);
+		expect(delays(w)).toEqual(RETRY);
+		expect(w.store.copy(TENANT)).toEqual(before);
+		const failed = w.logs.find((l) => l.event === 'sync.failed');
 		expect(failed).toMatchObject({
 			level: 'error',
 			tenant: TENANT,
@@ -84,26 +87,28 @@ describe('reconcile', () => {
 
 describe('reconcile: журнал', () => {
 	test('sync.done несёт длительность по часам зависимостей', async () => {
-		const { deps, logs } = setup();
-		const times = [0, 250].map((ms) => new Date(NOW.getTime() + ms));
-		let i = 0;
-		await reconcile({ ...deps, now: () => times[Math.min(i++, 1)]! });
-		expect(logs.find((l) => l.event === 'sync.done')).toMatchObject({ ms: 250 });
+		const w = tenantWorld();
+		const list = w.plane.listProjects.bind(w.plane);
+		w.plane.listProjects = () => {
+			w.clock.ms += 250;
+			return list();
+		};
+		await w.ready();
+		expect(w.logs.find((l) => l.event === 'sync.done')).toMatchObject({ ms: 250 });
 	});
 });
 
 describe('refreshItem и очередь событий', () => {
 	test('событие обновляет задачу и её рёбра', async () => {
-		const { deps, store, plane, refresh, queue } = setup();
-		await reconcile(deps);
-		plane.items.get(idOf('ABC-1'))!.name = 'Renamed';
-		plane.relations.set(idOf('ABC-1'), [
+		const w = tenantWorld();
+		await w.ready();
+		w.plane.items.get(idOf('ABC-1'))!.name = 'Renamed';
+		w.plane.relations.set(idOf('ABC-1'), [
 			{ from: idOf('ABC-1'), to: idOf('ABC-2'), type: 'blocks' },
 			{ from: idOf('DEF-1'), to: idOf('ABC-1'), type: 'blocks' },
 		]);
-		refresh(touched('project:ABC', idOf('ABC-1')));
-		await queue.idle();
-		const copy = store.copy(TENANT);
+		await refresh(w, 'project:ABC', 'ABC-1');
+		const copy = w.store.copy(TENANT);
 		expect(copy.items.find((i) => i.id === idOf('ABC-1'))?.name).toBe('Renamed');
 		expect(copy.edges.map(edgeKey).sort()).toEqual(
 			[
@@ -115,108 +120,109 @@ describe('refreshItem и очередь событий', () => {
 	});
 
 	test('исчезнувшая задача удаляется с рёбрами', async () => {
-		const { deps, store, plane } = setup();
-		await reconcile(deps);
-		plane.items.delete(idOf('ABC-2'));
-		await refreshItem(deps, 'project:ABC', idOf('ABC-2'));
-		const copy = store.copy(TENANT);
+		const w = tenantWorld();
+		await w.ready();
+		w.plane.items.delete(idOf('ABC-2'));
+		await refresh(w, 'project:ABC', 'ABC-2');
+		const copy = w.store.copy(TENANT);
 		expect(copy.items.map((i) => i.id).sort()).toEqual([idOf('ABC-1'), idOf('DEF-1')]);
 		expect(copy.edges).toEqual([]);
 	});
 
 	test('удаление по событию убирает задачу и проверяет метки', async () => {
-		const { deps, store, refresh, queue } = setup();
-		await reconcile(deps);
-		store.putRun(
-			TENANT,
+		const w = tenantWorld();
+		await w.ready();
+		await w.sync.acceptRun(
 			run({ relationsAdded: [{ fromId: idOf('ABC-1'), toId: idOf('ABC-2') }] }),
-			'x',
 		);
-		checkMarks(deps);
-		refresh({ kind: 'item.deleted', tenant: TENANT, eventKey: 'd', workItemId: idOf('ABC-2') });
-		await queue.idle();
-		expect(store.copy(TENANT).items.map((i) => i.id)).not.toContain(idOf('ABC-2'));
-		expect(store.rejected(TENANT).relations).toEqual([
+		await w.sync.idle();
+		w.sync.accept({
+			kind: 'item.deleted',
+			tenant: TENANT,
+			eventKey: 'd',
+			workItemId: idOf('ABC-2'),
+		});
+		await w.sync.idle();
+		expect(w.store.copy(TENANT).items.map((i) => i.id)).not.toContain(idOf('ABC-2'));
+		expect(w.store.rejected(TENANT).relations).toEqual([
 			{ fromId: idOf('ABC-1'), toId: idOf('ABC-2') },
 		]);
 	});
 
 	test('очередь склеивает повторы', async () => {
-		const { deps, plane, refresh, queue } = setup();
-		await reconcile(deps);
-		plane.calls = [];
-		for (let i = 0; i < 3; i++) refresh(touched('project:ABC', idOf('ABC-1')));
-		await queue.idle();
-		expect(plane.calls.filter((c) => c === 'getWorkItem')).toHaveLength(1);
+		const w = tenantWorld();
+		await w.ready();
+		w.plane.calls = [];
+		for (let i = 0; i < 3; i++) w.sync.accept(touched('project:ABC', idOf('ABC-1')));
+		await w.sync.idle();
+		expect(w.plane.calls.filter((c) => c === 'getWorkItem')).toHaveLength(1);
 	});
 
 	test('всплеск: 100 задач и 10 повторов первой — по одному чтению на задачу', async () => {
 		const tasks = Array.from({ length: 100 }, (_, i) => ({ key: `ABC-${i + 1}` }));
-		const { deps, plane, refresh, queue } = setup({ tasks, edges: [] });
-		await reconcile(deps);
-		plane.calls = [];
-		const read: string[] = [];
-		const getWorkItem = plane.getWorkItem.bind(plane);
-		plane.getWorkItem = (projectId, id) => (read.push(id), getWorkItem(projectId, id));
+		const w = tenantWorld({ tasks, edges: [] });
+		await w.ready();
+		w.plane.calls = [];
+		const read = reads(w);
 		// one tick: Plane sends a status change twice (fields `state_id` and `state`)
-		for (const t of tasks) refresh(touched('project:ABC', idOf(t.key)));
-		for (let i = 0; i < 10; i++) refresh(touched('project:ABC', idOf('ABC-1')));
-		await queue.idle();
-		expect(plane.calls.filter((c) => c === 'getWorkItem')).toHaveLength(100);
-		expect(plane.calls.filter((c) => c === 'getRelations')).toHaveLength(100);
+		for (const t of tasks) w.sync.accept(touched('project:ABC', idOf(t.key)));
+		for (let i = 0; i < 10; i++) w.sync.accept(touched('project:ABC', idOf('ABC-1')));
+		await w.sync.idle();
+		expect(w.plane.calls.filter((c) => c === 'getWorkItem')).toHaveLength(100);
+		expect(w.plane.calls.filter((c) => c === 'getRelations')).toHaveLength(100);
 		expect(read.filter((id) => id === idOf('ABC-1'))).toHaveLength(1);
 		expect(new Set(read).size).toBe(100);
 	});
 
 	test('событие после начала чтения ставит ещё одно чтение', async () => {
-		const { deps, plane, refresh, queue } = setup();
-		await reconcile(deps);
-		plane.calls = [];
-		refresh(touched('project:ABC', idOf('ABC-1')));
+		const w = tenantWorld();
+		await w.ready();
+		w.plane.calls = [];
+		w.sync.accept(touched('project:ABC', idOf('ABC-1')));
 		// the first job has yielded and left `pending`: its read is under way
 		await Promise.resolve();
 		await Promise.resolve();
-		refresh(touched('project:ABC', idOf('ABC-1')));
-		await queue.idle();
-		expect(plane.calls.filter((c) => c === 'getWorkItem')).toHaveLength(2);
+		w.sync.accept(touched('project:ABC', idOf('ABC-1')));
+		await w.sync.idle();
+		expect(w.plane.calls.filter((c) => c === 'getWorkItem')).toHaveLength(2);
 	});
 
 	test('снятие связи без проекта: задача в копии', async () => {
-		const { deps, store, plane, refresh, queue } = setup();
-		await reconcile(deps);
-		plane.relations.set(idOf('ABC-1'), []);
-		plane.relations.set(idOf('ABC-2'), [
+		const w = tenantWorld();
+		await w.ready();
+		w.plane.relations.set(idOf('ABC-1'), []);
+		w.plane.relations.set(idOf('ABC-2'), [
 			{ from: idOf('ABC-2'), to: idOf('DEF-1'), type: 'relates' },
 		]);
-		plane.calls = [];
-		refresh(touched(null, idOf('ABC-1')));
-		await queue.idle();
-		expect(plane.calls).toEqual(['getWorkItem', 'getRelations']);
-		expect(store.copy(TENANT).edges.map(edgeKey)).toEqual([
+		w.plane.calls = [];
+		await refresh(w, null, 'ABC-1');
+		expect(w.plane.calls).toEqual(['getWorkItem', 'getRelations']);
+		expect(w.store.copy(TENANT).edges.map(edgeKey)).toEqual([
 			`relates|${idOf('ABC-2')}|${idOf('DEF-1')}`,
 		]);
 	});
 
 	test('снятие связи без проекта: задачи нет в копии', async () => {
-		const { deps, plane, refresh, queue, logs } = setup();
-		await reconcile(deps);
-		plane.calls = [];
-		refresh(touched(null, 'item:nowhere'));
-		await queue.idle();
-		expect(plane.calls).toEqual([]);
-		expect(logs.filter((l) => l.event === 'plane.unknown_item')).toEqual([
+		const w = tenantWorld();
+		await w.ready();
+		w.plane.calls = [];
+		w.sync.accept(touched(null, 'item:nowhere'));
+		await w.sync.idle();
+		expect(w.plane.calls).toEqual([]);
+		expect(w.logs.filter((l) => l.event === 'plane.unknown_item')).toEqual([
 			{ event: 'plane.unknown_item', tenant: TENANT, workItemId: 'item:nowhere' },
 		]);
 	});
 
 	test('задача с неизвестным состоянием кладётся в копию и просит сверку', async () => {
-		const { deps, store, plane, logs, reconciles } = setup();
-		await reconcile(deps);
-		const item = plane.items.get(idOf('ABC-1'))!;
-		item.stateId = 'state:new';
-		await refreshItem(deps, 'project:ABC', idOf('ABC-1'));
-		expect(store.copy(TENANT).items.find((i) => i.id === idOf('ABC-1'))?.stateId).toBe('state:new');
-		expect(logs.filter((l) => l.event === 'sync.stale_copy')).toEqual([
+		const w = tenantWorld();
+		await w.ready();
+		w.plane.items.get(idOf('ABC-1'))!.stateId = 'state:new';
+		await refresh(w, 'project:ABC', 'ABC-1');
+		expect(w.store.copy(TENANT).items.find((i) => i.id === idOf('ABC-1'))?.stateId).toBe(
+			'state:new',
+		);
+		expect(w.logs.filter((l) => l.event === 'sync.stale_copy')).toEqual([
 			{
 				event: 'sync.stale_copy',
 				level: 'warn',
@@ -226,140 +232,88 @@ describe('refreshItem и очередь событий', () => {
 				stateId: 'state:new',
 			},
 		]);
-		expect(reconciles).toHaveLength(1);
+		expect(delays(w)).toEqual(RETRY);
 	});
 
 	test('задача с неизвестным проектом просит сверку', async () => {
-		const { deps, plane, reconciles } = setup();
-		await reconcile(deps);
-		plane.items.get(idOf('ABC-1'))!.projectId = 'project:new';
-		await refreshItem(deps, 'project:new', idOf('ABC-1'));
-		expect(reconciles).toHaveLength(1);
+		const w = tenantWorld();
+		await w.ready();
+		w.plane.items.get(idOf('ABC-1'))!.projectId = 'project:new';
+		await refresh(w, 'project:new', 'ABC-1');
+		expect(delays(w)).toEqual(RETRY);
 	});
 
 	test('известные состояние и проект не просят сверку', async () => {
-		const { deps, reconciles, logs } = setup();
-		await reconcile(deps);
-		await refreshItem(deps, 'project:ABC', idOf('ABC-1'));
-		expect(reconciles).toHaveLength(0);
-		expect(logs.filter((l) => l.event === 'sync.stale_copy')).toEqual([]);
+		const w = tenantWorld();
+		await w.ready();
+		await refresh(w, 'project:ABC', 'ABC-1');
+		expect(delays(w)).toEqual(DAILY);
+		expect(w.logs.filter((l) => l.event === 'sync.stale_copy')).toEqual([]);
 	});
 
 	test('позднее событие с проектом дополняет ожидающее без проекта', async () => {
-		const { deps, store, plane, refresh, queue } = setup();
-		await reconcile(deps);
-		store.deleteItem(TENANT, idOf('ABC-1'));
-		plane.calls = [];
-		let release!: () => void;
-		queue.push('blocker', () => new Promise<void>((resolve) => (release = resolve)));
-		refresh(touched(null, idOf('ABC-1')));
-		refresh(touched('project:ABC', idOf('ABC-1')));
+		const w = tenantWorld();
+		await w.ready();
+		w.store.deleteItem(TENANT, idOf('ABC-1'));
+		const read = reads(w);
+		const release = gate(w, 'getWorkItem');
+		// holds the queue while the two events of ABC-1 wait
+		w.sync.accept(touched('project:DEF', idOf('DEF-1')));
+		w.sync.accept(touched(null, idOf('ABC-1')));
+		w.sync.accept(touched('project:ABC', idOf('ABC-1')));
 		release();
-		await queue.idle();
-		expect(store.copy(TENANT).items.map((i) => i.id)).toContain(idOf('ABC-1'));
-		expect(plane.calls.filter((c) => c === 'getWorkItem')).toHaveLength(1);
+		await w.sync.idle();
+		expect(w.store.copy(TENANT).items.map((i) => i.id)).toContain(idOf('ABC-1'));
+		expect(read.filter((id) => id === idOf('ABC-1'))).toHaveLength(1);
 	});
 
 	test('позднее событие с другим проектом заменяет ожидающее', async () => {
-		const { deps, store, plane, refresh, queue } = setup();
-		await reconcile(deps);
-		store.deleteItem(TENANT, idOf('ABC-1'));
-		plane.calls = [];
-		let release!: () => void;
-		queue.push('blocker', () => new Promise<void>((resolve) => (release = resolve)));
-		refresh(touched('project:OLD', idOf('ABC-1')));
-		refresh(touched('project:ABC', idOf('ABC-1')));
+		const w = tenantWorld();
+		await w.ready();
+		w.store.deleteItem(TENANT, idOf('ABC-1'));
+		const read = reads(w);
+		const release = gate(w, 'getWorkItem');
+		w.sync.accept(touched('project:DEF', idOf('DEF-1')));
+		w.sync.accept(touched('project:OLD', idOf('ABC-1')));
+		w.sync.accept(touched('project:ABC', idOf('ABC-1')));
 		release();
-		await queue.idle();
+		await w.sync.idle();
 		// a read with the old project would get null and delete the item
-		expect(store.copy(TENANT).items.map((i) => i.id)).toContain(idOf('ABC-1'));
-		expect(plane.calls.filter((c) => c === 'getWorkItem')).toHaveLength(1);
-	});
-
-	test('сбой push не оставляет задачу в ожидающих', async () => {
-		const { deps, plane, queue } = setup();
-		await reconcile(deps);
-		let first = true;
-		const flaky = {
-			push: (label: string, job: () => Promise<void>) => {
-				if (first) {
-					first = false;
-					throw new Error('boom');
-				}
-				queue.push(label, job);
-			},
-		} as unknown as SerialQueue;
-		const refresh = createRefresher(deps, flaky);
-		plane.calls = [];
-		refresh(touched('project:ABC', idOf('ABC-1')));
-		refresh(touched('project:ABC', idOf('ABC-1')));
-		await queue.idle();
-		expect(plane.calls.filter((c) => c === 'getWorkItem')).toHaveLength(1);
-	});
-
-	test('сбой push одной задачи не отменяет остальные в событии', async () => {
-		const { deps, plane, queue, logs } = setup();
-		await reconcile(deps);
-		let first = true;
-		const flaky = {
-			push: (label: string, job: () => Promise<void>) => {
-				if (first) {
-					first = false;
-					throw new Error('boom');
-				}
-				queue.push(label, job);
-			},
-		} as unknown as SerialQueue;
-		const refresh = createRefresher(deps, flaky);
-		plane.calls = [];
-		refresh(touched('project:ABC', idOf('ABC-1'), idOf('ABC-2')));
-		await queue.idle();
-		expect(plane.calls.filter((c) => c === 'getWorkItem')).toHaveLength(1);
-		expect(logs.filter((l) => l.event === 'sync.enqueue_failed')).toHaveLength(1);
-	});
-
-	test('сбой постановки в очередь логируется и не выбрасывается', () => {
-		const { deps, logs } = setup();
-		const broken = {
-			push: () => {
-				throw new Error('boom');
-			},
-		} as unknown as SerialQueue;
-		const refresh = createRefresher(deps, broken);
-		expect(() => refresh(touched('project:ABC', idOf('ABC-1')))).not.toThrow();
-		expect(logs).toEqual([
-			{ event: 'sync.enqueue_failed', level: 'error', tenant: TENANT, error: 'boom' },
-		]);
+		expect(w.store.copy(TENANT).items.map((i) => i.id)).toContain(idOf('ABC-1'));
+		expect(read.filter((id) => id === idOf('ABC-1'))).toHaveLength(1);
 	});
 
 	test('ошибка Plane в событии не выбрасывается из обработчика', async () => {
-		const { deps, plane, refresh, queue } = setup();
-		await reconcile(deps);
-		plane.failNext('getWorkItem', new PlaneApiError(404, 'GET', '/x'));
-		expect(() => refresh(touched('project:ABC', idOf('ABC-1')))).not.toThrow();
-		await queue.idle();
+		const w = tenantWorld();
+		await w.ready();
+		w.plane.failNext('getWorkItem', new PlaneApiError(404, 'GET', '/x'));
+		expect(() => w.sync.accept(touched('project:ABC', idOf('ABC-1')))).not.toThrow();
+		await w.sync.idle();
+		// the dropped read leaves nothing behind: the next event of the task reads it again
+		const read = reads(w);
+		await refresh(w, 'project:ABC', 'ABC-1');
+		expect(read).toEqual([idOf('ABC-1')]);
 	});
 });
 
 describe('метки агента', () => {
 	test('метка агента: не видна → видна → пропала', async () => {
-		const { deps, store, plane, queue, refresh } = setup();
-		await reconcile(deps);
+		const w = tenantWorld();
+		const { plane, store, sync } = w;
+		await w.ready();
 		const a = idOf('ABC-2');
 		const b = idOf('DEF-1');
 		const labelId = 'label:ABC:код:x';
 		plane.labels.push({ id: labelId, projectId: 'project:ABC', name: 'код:x' });
-		await reconcile(deps);
-		const accepted = await acceptRun(
-			deps,
+		await fireReconcile(w);
+		const accepted = await sync.acceptRun(
 			run({
 				relationsAdded: [{ fromId: a, toId: b }],
 				labelsAdded: [{ itemId: a, label: 'код:x' }],
 			}),
-			refresh,
 		);
 		expect(accepted).toBe(true);
-		await queue.idle();
+		await sync.idle();
 		// Plane has neither the link nor the label yet
 		expect(store.marks(TENANT).map((m) => [m.confirmedAt, m.rejectedAt])).toEqual([
 			[null, null],
@@ -370,7 +324,7 @@ describe('метки агента', () => {
 		plane.relations.set(a, [{ from: a, to: b, type: 'blocks' }]);
 		plane.relations.set(b, [{ from: a, to: b, type: 'blocks' }]);
 		plane.items.get(a)!.labelIds = [labelId];
-		await refreshItem(deps, 'project:ABC', a);
+		await refresh(w, 'project:ABC', 'ABC-2');
 		expect(store.marks(TENANT).map((m) => [m.confirmedAt, m.rejectedAt])).toEqual([
 			[NOW.toISOString(), null],
 			[NOW.toISOString(), null],
@@ -380,7 +334,7 @@ describe('метки агента', () => {
 		plane.relations.set(a, []);
 		plane.relations.set(b, []);
 		plane.items.get(a)!.labelIds = [];
-		await refreshItem(deps, 'project:ABC', a);
+		await refresh(w, 'project:ABC', 'ABC-2');
 		expect(store.marks(TENANT).map((m) => [m.confirmedAt, m.rejectedAt])).toEqual([
 			[NOW.toISOString(), NOW.toISOString()],
 			[NOW.toISOString(), NOW.toISOString()],
@@ -392,13 +346,14 @@ describe('метки агента', () => {
 	});
 
 	test('метка, созданная агентом после сверки, подтягивается при обновлении задачи', async () => {
-		const { deps, store, plane, queue, refresh } = setup();
-		await reconcile(deps);
+		const w = tenantWorld();
+		const { plane, store, sync } = w;
+		await w.ready();
 		const b = idOf('ABC-2');
 		plane.labels.push({ id: 'label:ABC:код:web', projectId: 'project:ABC', name: 'код:web' });
 		plane.items.get(b)!.labelIds.push('label:ABC:код:web');
-		await acceptRun(deps, run({ labelsAdded: [{ itemId: b, label: 'код:web' }] }), refresh);
-		await queue.idle();
+		await sync.acceptRun(run({ labelsAdded: [{ itemId: b, label: 'код:web' }] }));
+		await sync.idle();
 		const view = store.copy(TENANT);
 		const areas = buildGraph(view, {
 			webUrl: 'https://plane.example',
@@ -413,25 +368,20 @@ describe('метки агента', () => {
 
 		// the owner takes the label away before the next reconcile
 		plane.items.get(b)!.labelIds = [];
-		await refreshItem(deps, 'project:ABC', b);
+		await refresh(w, 'project:ABC', 'ABC-2');
 		expect(store.rejected(TENANT).labels).toEqual([{ itemId: b, label: 'код:web' }]);
 	});
 
 	test('метка, переименованная в Plane, не отвергает пометку агента', async () => {
-		const { deps, store, plane, queue, refresh, logs } = setup({
-			tasks: [{ key: 'ABC-2', labels: ['код:web'] }],
-		});
-		await reconcile(deps);
-		await acceptRun(
-			deps,
-			run({ labelsAdded: [{ itemId: idOf('ABC-2'), label: 'код:web' }] }),
-			refresh,
-		);
-		await queue.idle();
+		const w = tenantWorld({ tasks: [{ key: 'ABC-2', labels: ['код:web'] }] });
+		const { plane, store, sync, logs } = w;
+		await w.ready();
+		await sync.acceptRun(run({ labelsAdded: [{ itemId: idOf('ABC-2'), label: 'код:web' }] }));
+		await sync.idle();
 		expect(store.marks(TENANT).map((m) => m.confirmedAt)).toEqual([NOW.toISOString()]);
 
 		plane.labels.find((l) => l.id === 'label:ABC:код:web')!.name = 'код:app';
-		await reconcile(deps);
+		await fireReconcile(w);
 		expect(store.rejected(TENANT).labels).toEqual([]);
 		expect(store.marks(TENANT).map((m) => m.kind === 'label' && [m.label, m.confirmedAt])).toEqual([
 			['код:app', NOW.toISOString()],
@@ -448,100 +398,101 @@ describe('метки агента', () => {
 	});
 
 	test('известная метка не добавляет запрос меток', async () => {
-		const { deps, plane } = setup();
-		await reconcile(deps);
-		plane.calls = [];
-		await refreshItem(deps, 'project:ABC', idOf('ABC-1'));
-		expect(plane.calls).not.toContain('listLabels');
+		const w = tenantWorld();
+		await w.ready();
+		w.plane.calls = [];
+		await refresh(w, 'project:ABC', 'ABC-1');
+		expect(w.plane.calls).not.toContain('listLabels');
 	});
 
 	test('отвергнутая метка логируется без названий', async () => {
-		const { deps, store, plane, logs } = setup();
-		await reconcile(deps);
+		const w = tenantWorld();
+		const { plane, sync, logs } = w;
+		await w.ready();
 		const a = idOf('ABC-1');
 		const b = idOf('ABC-2');
-		store.putRun(TENANT, run({ relationsAdded: [{ fromId: a, toId: b }] }), 'x');
-		checkMarks(deps);
+		await sync.acceptRun(run({ relationsAdded: [{ fromId: a, toId: b }] }));
+		await sync.idle();
 		plane.relations.set(a, []);
 		plane.relations.set(b, []);
-		await refreshItem(deps, 'project:ABC', a);
+		await refresh(w, 'project:ABC', 'ABC-1');
 		expect(logs.filter((l) => l.event === 'mark.rejected')).toEqual([
 			{ event: 'mark.rejected', tenant: TENANT, kind: 'relation', runId: 'r1', fromId: a, toId: b },
 		]);
 	});
 
 	test('повторная проверка не сбрасывает подтверждение и отказ', async () => {
-		const { deps, store } = setup();
-		await reconcile(deps);
+		const w = tenantWorld();
+		const { store, sync } = w;
+		await w.ready();
 		const a = idOf('ABC-1');
 		const b = idOf('ABC-2');
-		store.putRun(TENANT, run({ relationsAdded: [{ fromId: a, toId: b }] }), 'x');
-		checkMarks(deps);
+		await sync.acceptRun(run({ relationsAdded: [{ fromId: a, toId: b }] }));
+		await sync.idle();
 		const first = store.marks(TENANT)[0]!.confirmedAt;
-		checkMarks(deps, [a]);
+		await refresh(w, 'project:ABC', 'ABC-1');
 		expect(store.marks(TENANT)[0]).toMatchObject({ confirmedAt: first, rejectedAt: null });
 	});
 
 	test('подтверждение ставится один раз и не сдвигается', async () => {
-		const { deps, store } = setup();
-		await reconcile(deps);
-		store.putRun(
-			TENANT,
-			run({ relationsAdded: [{ fromId: idOf('ABC-1'), toId: idOf('ABC-2') }] }),
-			'x',
-		);
-		checkMarks(deps);
-		const later = { ...deps, now: () => new Date('2026-11-02T10:00:00.000Z') };
-		checkMarks(later);
+		const w = tenantWorld();
+		const { store, sync } = w;
+		await w.ready();
+		await sync.acceptRun(run({ relationsAdded: [{ fromId: idOf('ABC-1'), toId: idOf('ABC-2') }] }));
+		await sync.idle();
+		w.clock.ms += 24 * 60 * MIN;
+		await refresh(w, 'project:ABC', 'ABC-1');
 		expect(store.marks(TENANT)[0]?.confirmedAt).toBe(NOW.toISOString());
 	});
 
 	test('сверка проверяет метки: связь исчезла из Plane', async () => {
-		const { deps, store, plane } = setup();
-		await reconcile(deps);
+		const w = tenantWorld();
+		const { plane, store } = w;
+		await w.ready();
 		store.putRun(
 			TENANT,
 			run({ relationsAdded: [{ fromId: idOf('ABC-1'), toId: idOf('ABC-2') }] }),
 			'x',
 		);
-		await reconcile(deps);
+		await fireReconcile(w);
 		expect(store.marks(TENANT)[0]).toMatchObject({
 			confirmedAt: NOW.toISOString(),
 			rejectedAt: null,
 		});
 		plane.relations.set(idOf('ABC-1'), []);
 		plane.relations.set(idOf('ABC-2'), []);
-		await reconcile(deps);
+		await fireReconcile(w);
 		expect(store.marks(TENANT)[0]?.rejectedAt).toBe(NOW.toISOString());
 	});
 
 	test('задача исчезла при чтении: подтверждённая метка отвергается', async () => {
-		const { deps, store, plane } = setup();
-		await reconcile(deps);
-		store.putRun(
-			TENANT,
-			run({ relationsAdded: [{ fromId: idOf('ABC-1'), toId: idOf('ABC-2') }] }),
-			'x',
-		);
-		checkMarks(deps);
+		const w = tenantWorld();
+		const { plane, store, sync } = w;
+		await w.ready();
+		await sync.acceptRun(run({ relationsAdded: [{ fromId: idOf('ABC-1'), toId: idOf('ABC-2') }] }));
+		await sync.idle();
 		plane.items.delete(idOf('ABC-2'));
-		await refreshItem(deps, 'project:ABC', idOf('ABC-2'));
+		await refresh(w, 'project:ABC', 'ABC-2');
 		expect(store.rejected(TENANT).relations).toEqual([
 			{ fromId: idOf('ABC-1'), toId: idOf('ABC-2') },
 		]);
 	});
 
 	test('метка на задачу вне копии не подтверждается', async () => {
-		const { deps, store } = setup();
-		await reconcile(deps);
-		store.putRun(TENANT, run({ labelsAdded: [{ itemId: 'item:nowhere', label: 'код:x' }] }), 'x');
-		checkMarks(deps);
+		const w = tenantWorld();
+		const { store, sync } = w;
+		await w.ready();
+		await sync.acceptRun(run({ labelsAdded: [{ itemId: 'item:nowhere', label: 'код:x' }] }));
+		await sync.idle();
+		// no read ends in a check of an unknown task: the reconcile checks every mark
+		await fireReconcile(w);
 		expect(store.marks(TENANT)[0]).toMatchObject({ confirmedAt: null, rejectedAt: null });
 	});
 
 	test('отказ ставится один раз', async () => {
-		const { deps, store, logs } = setup();
-		await reconcile(deps);
+		const w = tenantWorld();
+		const { store, logs } = w;
+		await w.ready();
 		const a = idOf('ABC-1');
 		store.putRun(TENANT, run({ relationsAdded: [{ fromId: a, toId: idOf('DEF-1') }] }), 'x');
 		store.setMark(
@@ -549,59 +500,70 @@ describe('метки агента', () => {
 			{ kind: 'relation', fromId: a, toId: idOf('DEF-1') },
 			{ confirmedAt: 'c', rejectedAt: 'r' },
 		);
-		checkMarks(deps);
+		await refresh(w, 'project:ABC', 'ABC-1');
 		expect(store.marks(TENANT)[0]?.rejectedAt).toBe('r');
 		expect(logs.filter((l) => l.event === 'mark.rejected')).toEqual([]);
 	});
 
 	test('проход с одними метками просит чтение их задач', async () => {
-		const { deps } = setup();
-		const events: PlaneEvent[] = [];
-		await acceptRun(deps, run({ labelsAdded: [{ itemId: 'solo', label: 'код:x' }] }), (ev) =>
-			events.push(ev),
-		);
-		expect(events.map((e) => (e.kind === 'item.touched' ? e.workItemIds : []))).toEqual([['solo']]);
+		const w = tenantWorld();
+		await w.ready();
+		await w.sync.acceptRun(run({ labelsAdded: [{ itemId: 'solo', label: 'код:x' }] }));
+		await w.sync.idle();
+		expect(w.logs.filter((l) => l.event === 'plane.unknown_item')).toEqual([
+			{ event: 'plane.unknown_item', tenant: TENANT, workItemId: 'solo' },
+		]);
 	});
 
 	test('пустой проход не просит чтения', async () => {
-		const { deps } = setup();
-		const events: PlaneEvent[] = [];
-		expect(await acceptRun(deps, run(), (ev) => events.push(ev))).toBe(true);
-		expect(events).toEqual([]);
+		const w = tenantWorld();
+		await w.ready();
+		const calls = [...w.plane.calls];
+		expect(await w.sync.acceptRun(run())).toBe(true);
+		await w.sync.idle();
+		expect(w.plane.calls).toEqual(calls);
 	});
 
 	test('повтор прохода не перечитывает задачи', async () => {
-		const { deps, plane, queue, refresh } = setup();
-		await reconcile(deps);
+		const w = tenantWorld();
+		await w.ready();
 		const r = run({ relationsAdded: [{ fromId: idOf('ABC-1'), toId: idOf('ABC-2') }] });
-		expect(await acceptRun(deps, r, refresh)).toBe(true);
-		await queue.idle();
-		const calls = [...plane.calls];
-		expect(await acceptRun(deps, r, refresh)).toBe(false);
-		await queue.idle();
-		expect(plane.calls).toEqual(calls);
+		expect(await w.sync.acceptRun(r)).toBe(true);
+		await w.sync.idle();
+		const calls = [...w.plane.calls];
+		expect(await w.sync.acceptRun(r)).toBe(false);
+		await w.sync.idle();
+		expect(w.plane.calls).toEqual(calls);
 	});
 
 	test('новый проход просит чтение каждой задачи один раз', async () => {
-		const { deps } = setup();
-		const events: PlaneEvent[] = [];
-		const r = run({
-			runId: 'r9',
-			relationsAdded: [
-				{ fromId: 'a', toId: 'b' },
-				{ fromId: 'b', toId: 'c' },
-			],
-			labelsAdded: [{ itemId: 'a', label: 'код:x' }],
-		});
-		await acceptRun(deps, r, (ev) => events.push(ev));
-		expect(events).toEqual([
-			{
-				kind: 'item.touched',
-				tenant: TENANT,
-				eventKey: 'agent-run:r9',
-				projectId: null,
-				workItemIds: ['a', 'b', 'c'],
-			},
-		]);
+		const w = tenantWorld();
+		await w.ready();
+		const read = reads(w);
+		await w.sync.acceptRun(
+			run({
+				runId: 'r9',
+				relationsAdded: [
+					{ fromId: idOf('ABC-1'), toId: idOf('ABC-2') },
+					{ fromId: idOf('ABC-2'), toId: idOf('DEF-1') },
+				],
+				labelsAdded: [{ itemId: idOf('ABC-1'), label: 'код:x' }],
+			}),
+		);
+		await w.sync.idle();
+		expect(read).toEqual([idOf('ABC-1'), idOf('ABC-2'), idOf('DEF-1')]);
+		// the run names no project: each task is read in its own, or it would be deleted
+		expect(w.store.copy(TENANT).items).toHaveLength(3);
+	});
+
+	test('база недоступна: проход агента отклоняется, а не бросает', async () => {
+		const { store, sync, ready } = tenantWorld();
+		await ready();
+		store.close();
+		let answer: Promise<boolean> | undefined;
+		expect(() => {
+			answer = sync.acceptRun(run());
+		}).not.toThrow();
+		await expect(answer).rejects.toThrow();
 	});
 });

@@ -3,13 +3,11 @@ import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describe, expect, spyOn, test } from 'bun:test';
 
 import { idOf } from './copy-builder.ts';
-import { TENANT, tenantWorld, touched } from './sync-world.ts';
+import { fireReconcile, gate, TENANT, tenantWorld, touched, type World } from './sync-world.ts';
 import { flush } from './timers.ts';
 
 describe('расписание сверки', () => {
 	const MIN = 60_000;
-	type World = ReturnType<typeof tenantWorld>;
-
 	const reconciles = (w: World) => w.plane.calls.filter((c) => c === 'listProjects').length;
 	const lines = (w: World, event: string) => w.logs.filter((l) => l.event === event);
 	const delays = (w: World) => w.armed().map((t) => t.ms);
@@ -17,32 +15,14 @@ describe('расписание сверки', () => {
 	const until = (w: World, iso: string) => [Date.parse(iso) - w.clock.ms];
 	/** The armed reconcile timer comes due. */
 	async function due(w: World) {
-		const [timer] = w.armed();
-		w.clock.ms += timer!.ms;
-		timer!.fire();
-		await w.sync.idle();
+		w.clock.ms += w.armed()[0]!.ms;
+		await fireReconcile(w);
 	}
 	/** ABC-1 in a state the copy does not know: its refresh asks for an early reconcile. */
 	const unknownState = (w: World) => {
 		w.plane.items.get(idOf('ABC-1'))!.stateId = 'state:ABC:unknown';
 	};
 	const touch = (w: World) => w.sync.accept(touched('project:ABC', idOf('ABC-1')));
-
-	/** The next call of `method` waits until `release`. */
-	function gate(w: World, method: 'getWorkItem' | 'listProjects', order: string[] = []) {
-		let release = () => {};
-		const open = new Promise<void>((resolve) => {
-			release = resolve;
-		});
-		const real = w.plane[method].bind(w.plane) as (...args: string[]) => Promise<never>;
-		w.plane[method] = (async (...args: string[]) => {
-			order.push('start');
-			await open;
-			order.push('end');
-			return real(...args);
-		}) as never;
-		return () => release();
-	}
 
 	test.each([
 		['2026-11-01T05:00:00.000Z', '2026-11-02T03:00:00.000Z'],

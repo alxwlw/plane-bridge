@@ -69,3 +69,28 @@ export function tenantWorld(spec: CopySpec = SPEC) {
 	};
 	return { plane, store, logs, clock, timers, armed, sync, ready };
 }
+
+export type World = ReturnType<typeof tenantWorld>;
+
+/** Fires the armed reconcile timer and waits for the queue; the clock stays where it is. */
+export async function fireReconcile(w: World): Promise<void> {
+	const [timer] = w.armed();
+	timer!.fire();
+	await w.sync.idle();
+}
+
+/** The calls of `method` wait until `release`; `order` gets `start` and `end` of each. */
+export function gate(w: World, method: 'getWorkItem' | 'listProjects', order: string[] = []) {
+	let release = () => {};
+	const open = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const real = w.plane[method].bind(w.plane) as (...args: string[]) => Promise<never>;
+	w.plane[method] = (async (...args: string[]) => {
+		order.push('start');
+		await open;
+		order.push('end');
+		return real(...args);
+	}) as never;
+	return () => release();
+}
