@@ -793,6 +793,16 @@ describe('расписание сверки', () => {
 		expect(delays(w)).toEqual(until(w, '2026-11-02T03:00:00.000Z'));
 	});
 
+	test('просьба до первой сверки взводит её сразу', async () => {
+		const w = tenantWorld();
+		w.sync.accept(touched('project:ABC', idOf('ABC-1')));
+		await w.sync.idle();
+		expect(delays(w)).toEqual([0]);
+		await due(w);
+		expect(w.store.copy(TENANT).items).toHaveLength(3);
+		expect(reconciles(w)).toBe(1);
+	});
+
 	test.each([
 		[3, 7],
 		[30, 0],
