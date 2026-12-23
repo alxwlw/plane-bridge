@@ -174,6 +174,23 @@ describe('env', () => {
 		}
 	});
 
+	test('a refused text is an empty string, a refused optional is null', () => {
+		const stubs: unknown[] = [];
+		const digits = { re: /^\d+$/, hint: 'digits only' };
+		const own = (env: EnvReader) => ({
+			stubs: stubs.push(
+				env.text('TOKEN', digits),
+				env.optional('TOKEN', digits),
+				env.text('UNSET'),
+				env.url('UNSET'),
+			),
+		});
+		expect(errorOf({ env: { PLANE_DEMO_TOKEN: 'x' }, own })).toBe(
+			'plane-demo: missing env PLANE_DEMO_UNSET; PLANE_DEMO_TOKEN must be digits only',
+		);
+		expect(stubs).toEqual(['', null, '', '']);
+	});
+
 	test("optional with blank: 'refused': unset is null, blank is a problem", () => {
 		const own = (env: EnvReader) => ({
 			token: env.optional('TOKEN', undefined, { blank: 'refused' }),
@@ -628,6 +645,20 @@ describe('rules', () => {
 			'plane-demo: tenants[0].x[0].box must be an object; tenants[0].x[1].box must be an object',
 		);
 		expect([...seen]).toEqual(['main']);
+	});
+
+	test('unique does not compare what came from a missing variable', () => {
+		const keys = () => {
+			const seen = new Set<unknown>();
+			return (t: TenantReader) => ({ key: t.key('id').unique(seen, () => t.env.text('KEY')) });
+		};
+		expect(errorOf({ tenants: [ACME, BETA], tenant: keys() })).toBe(
+			'plane-demo: missing env PLANE_DEMO_ACME_KEY, PLANE_DEMO_BETA_KEY',
+		);
+		const env = { PLANE_DEMO_ACME_KEY: 'same', PLANE_DEMO_BETA_KEY: 'same' };
+		expect(errorOf({ env, tenants: [ACME, BETA], tenant: keys() })).toBe(
+			'plane-demo: tenants[1].id is a duplicate',
+		);
 	});
 
 	test('entries: pairs in the order of the file, any key but the unsafe ones', () => {
