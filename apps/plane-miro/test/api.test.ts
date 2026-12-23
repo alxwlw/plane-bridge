@@ -561,9 +561,12 @@ describe('POST /miro/api/convert', () => {
 	test('чужая ошибка (баг) не маскируется под plane_failed', async () => {
 		const w = world();
 		w.plane.failNext('listProjects', new RangeError('bug'));
-		await expect(w.call('POST', '/miro/api/convert', { body: convertBody() })).rejects.toThrow(
-			'bug',
-		);
+		const res = await w.call('POST', '/miro/api/convert', { body: convertBody() });
+		// not the API's 502: the router's own 500, with no error text
+		expect([res.status, await res.text()]).toEqual([500, 'internal error']);
+		expect(w.logs).toEqual([
+			{ event: 'http.failed', level: 'error', route: 'api', reason: 'internal' },
+		]);
 	});
 });
 

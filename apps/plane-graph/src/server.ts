@@ -25,8 +25,6 @@ export type ServerDeps = {
 	acceptRun: (tenant: string, run: AgentRunIn) => Promise<boolean>;
 };
 
-const ok = () => new Response('ok', { status: 200 });
-
 const json = (body: unknown, status: number, headers: Record<string, string> = {}): Response =>
 	new Response(JSON.stringify(body), {
 		status,
@@ -50,15 +48,7 @@ const text = (body: string, status: number): Response =>
 
 /** The routes of the service. */
 export function createHandler(deps: ServerDeps): (req: Request) => Promise<Response> {
-	const { config, store, now } = deps;
-	// Logging is best-effort: a throwing sink (EPIPE on stdout) must not turn a request into a failure.
-	const log: Log = (entry) => {
-		try {
-			deps.log(entry);
-		} catch {
-			// nothing else to do with a broken log
-		}
-	};
+	const { config, store, log, now } = deps;
 	/** GET /plane/setup?tenant=<id> → 302 to the Plane consent screen; unknown tenant → 404. */
 	function setup(url: URL): Response {
 		const tenant = config.tenants.get(url.searchParams.get('tenant') ?? '');
@@ -171,7 +161,6 @@ export function createHandler(deps: ServerDeps): (req: Request) => Promise<Respo
 	return async (req) => {
 		const url = new URL(req.url);
 		const path = url.pathname;
-		if (path === '/healthz') return ok();
 		const asset = web(url);
 		if (asset !== null) {
 			if (req.method !== 'GET') return text('method not allowed', 405);

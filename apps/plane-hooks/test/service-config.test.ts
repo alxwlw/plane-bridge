@@ -75,6 +75,7 @@ describe('loadServiceConfig', () => {
 			port: 8080,
 			planeUrl: 'https://plane.example.com',
 			publicUrl: 'https://hooks.example.com',
+			dbPath: '/data/plane-hooks.sqlite',
 			tenants: [tenantOf({ locale: 'en' })],
 		});
 	});
@@ -500,6 +501,15 @@ describe('loadServiceConfig', () => {
 			return EXAMPLE;
 		});
 		expect(asked).toBe('/etc/t.json');
+	});
+
+	test('PLANE_HOOKS_DB: значение среды без пробелов по краям, пустое — умолчание', () => {
+		const dbPath = (value: string | undefined) =>
+			load(() => {}, { ...ENV, PLANE_HOOKS_DB: value }).dbPath;
+		expect(dbPath(undefined)).toBe('/data/plane-hooks.sqlite');
+		expect(dbPath('/srv/hooks.sqlite')).toBe('/srv/hooks.sqlite');
+		expect(dbPath(' \t/srv/other.sqlite\n ')).toBe('/srv/other.sqlite');
+		expect(dbPath('   ')).toBe('/data/plane-hooks.sqlite');
 	});
 
 	test('PORT и URL', () => {

@@ -44,6 +44,7 @@ function setup(
 		deps: { workspaces, webUrl: 'https://web.example.com' },
 		allowedHosts: ['plane-mcp'],
 		log: (entry) => lines.push(entry),
+		calls: new Set(),
 	});
 	return { handler, lines, acmeCalls: a.calls, betaCalls: b.calls };
 }
@@ -347,23 +348,10 @@ describe('HTTP surface', () => {
 		expect(res.status).toBe(405);
 	});
 
-	test('/healthz is ok', async () => {
-		const { handler, lines } = setup();
-		// No Host check: the container health check calls it by its own address.
-		const res = await handler(
-			new Request('http://127.0.0.1:8080/healthz', { headers: { Host: '127.0.0.1:8080' } }),
-		);
-		expect(res.status).toBe(200);
-		expect(res.headers.get('content-type')).toBe('text/plain; charset=utf-8');
-		expect(await res.text()).toBe('ok');
-		expect(lines).toEqual([]);
-	});
-
 	test('/x is 404', async () => {
 		const { handler } = setup();
 		for (const req of [
 			new Request('http://plane-mcp/x', { headers: { Host: 'plane-mcp' } }),
-			new Request('http://plane-mcp/healthz', { method: 'POST', headers: { Host: 'plane-mcp' } }),
 			new Request('http://plane-mcp/mcp/', {
 				method: 'POST',
 				headers: { ...MCP_HEADERS, Host: 'plane-mcp' },

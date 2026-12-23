@@ -87,15 +87,12 @@ describe('прочие маршруты', () => {
 		expect(logs).toEqual([]);
 	});
 
-	test('GET /plane/webhook → 405; GET /healthz → ok; /nope → 404', async () => {
+	test('GET /plane/webhook → 405; /nope → 404', async () => {
 		const { handler, logs } = setup();
 		const get = (path: string, method = 'GET') =>
 			handler(new Request(`http://localhost${path}`, { method }));
 		expect((await get('/plane/webhook')).status).toBe(405);
 		expect((await get('/plane/webhook', 'PUT')).status).toBe(405);
-		const health = await get('/healthz');
-		expect(health.status).toBe(200);
-		expect(await health.text()).toBe('ok');
 		const nope = await get('/nope');
 		expect(nope.status).toBe(404);
 		expect(nope.headers.get('content-type')).toBe('text/plain; charset=utf-8');
@@ -146,28 +143,6 @@ describe('маршруты установки приложения', () => {
 });
 
 describe('лог', () => {
-	test('log бросает → сбой маршрута всё равно 500, callback установки — 200', async () => {
-		let calls = 0;
-		const store = new Store(':memory:');
-		store.copy = () => {
-			throw new Error('boom');
-		};
-		const { handler } = setup({
-			store,
-			log: () => {
-				calls++;
-				throw new Error('EPIPE');
-			},
-		});
-		const failed = await handler(new Request('http://x/t/initech/graph.json?k=read-key'));
-		expect(failed.status).toBe(500);
-		const callback = await handler(
-			new Request('http://x/plane/oauth/callback?app_installation_id=inst-1'),
-		);
-		expect(callback.status).toBe(200);
-		expect(calls).toBe(2);
-	});
-
 	test('ни одна строка лога не содержит текст, имена, почту автора и секреты из доставки', async () => {
 		const logs: LogEntry[] = [];
 		const { handler } = setup({

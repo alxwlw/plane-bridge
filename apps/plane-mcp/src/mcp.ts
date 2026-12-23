@@ -20,14 +20,20 @@ type ToolName = (typeof TOOL_NAMES)[number];
 const READ = { readOnlyHint: true, openWorldHint: true };
 const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: true };
 
-/** One server per request (the SDK serves each one with a fresh instance); the tools are the five, nothing else. */
-export function buildMcpServer(deps: ToolDeps, log: Log): McpServer {
+/**
+ * One server per request (the SDK serves each one with a fresh instance); the tools are the five, nothing else.
+ * `calls` outlives the server: it holds each tool call until it ends, for the stop to wait on.
+ */
+export function buildMcpServer(deps: ToolDeps, log: Log, calls: Set<Promise<unknown>>): McpServer {
 	const server = new McpServer({ name: 'plane-mcp', version: pkg.version });
 	const workspace = z.enum(deps.workspaces.map((ws) => ws.id)).optional();
 	const key = z.string().max(40);
 
 	// Logs the tool name, the outcome and the time, never the arguments or the answer.
-	const run = async (tool: ToolName, call: () => Promise<ToolResult>): Promise<CallToolResult> => {
+	const answer = async (
+		tool: ToolName,
+		call: () => Promise<ToolResult>,
+	): Promise<CallToolResult> => {
 		const started = performance.now();
 		let result: ToolResult;
 		try {
@@ -40,6 +46,14 @@ export function buildMcpServer(deps: ToolDeps, log: Log): McpServer {
 		return result.ok
 			? { content: [{ type: 'text', text: JSON.stringify(result.data) }] }
 			: { content: [{ type: 'text', text: result.error }], isError: true };
+	};
+	// The SDK returns a streamed response before the call ends, so the request alone does not show that it runs.
+	const run = (tool: ToolName, call: () => Promise<ToolResult>): Promise<CallToolResult> => {
+		const answered = answer(tool, call);
+		calls.add(answered);
+		const done = () => void calls.delete(answered);
+		answered.then(done, done);
+		return answered;
 	};
 
 	server.registerTool(

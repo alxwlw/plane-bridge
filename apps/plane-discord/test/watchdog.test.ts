@@ -107,10 +107,16 @@ describe('checkSilence', () => {
 		await check(80 * HOUR);
 		// both were tried: a failure of the first does not skip the second
 		expect(discord.callsOf('sendMessage')).toHaveLength(2);
-		expect(logs).toEqual([
-			{ event: 'watchdog.failed', level: 'error', tenant: 'a', error: 'DiscordApiError' },
-			{ event: 'watchdog.failed', level: 'error', tenant: 'b', error: 'DiscordApiError' },
-		]);
+		expect(logs).toEqual(
+			['a', 'b'].map((tenant) => ({
+				event: 'watchdog.failed',
+				level: 'error',
+				tenant,
+				error: 'DiscordApiError',
+				// the place in the code, as `failure` gives it
+				at: expect.stringMatching(/^test\/watchdog\.test\.ts:\d+$/),
+			})),
+		);
 		discord.failures.clear();
 		await check(81 * HOUR);
 		// the fake records failed attempts too: two failed, then two delivered

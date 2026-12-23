@@ -485,27 +485,6 @@ describe('createInteractionHandler: отправка формы «создать
 		expect((await submitCreate(w, fresh.customId, { title: 'X' })).body.type).toBe(5);
 	});
 
-	test('без defer в зависимостях работа всё равно выполняется (прод: fire and log)', async () => {
-		const w = await setup({ withDefer: false });
-		const { customId } = await open(w);
-		const res = await submitCreate(w, customId, { title: 'Починить вход' });
-		expect(res.body.type).toBe(5);
-		await new Promise((resolve) => setTimeout(resolve, 0));
-		expect(w.plane.createdItems).toHaveLength(1);
-	});
-
-	test('без defer работа стартует после того, как ответ type 5 отдан, не раньше', async () => {
-		const w = await setup({ withDefer: false });
-		const { customId } = await open(w);
-		const calls = w.planeCalls.length;
-		const res = await submitCreate(w, customId, { title: 'Починить вход' });
-		expect(res.body.type).toBe(5);
-		expect(w.planeCalls.length).toBe(calls);
-		expect(w.discord.callsOf('editOriginal')).toEqual([]);
-		await new Promise((resolve) => setTimeout(resolve, 0));
-		expect(w.planeCalls.length).toBeGreaterThan(calls);
-	});
-
 	test('задача из store в скрытом проекте: ключ, ссылка и название не раскрываются, второй задачи нет', async () => {
 		const w = await setup();
 		const made = await w.plane.createWorkItem(P_HIDDEN, {

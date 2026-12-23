@@ -1,13 +1,13 @@
-// The service as index.ts wires it — createRuntimes + createHandler on one Store — with FakePlane and
-// FakeGitHub behind it, and requests signed the way each real sender signs them.
+// The service of index.ts — createApp on one Store — with FakePlane and FakeGitHub behind it, and requests
+// signed the way each real sender signs them.
 import { createHmac } from 'node:crypto';
 
 import type { LogEntry } from '@alxwlw/plane-kit/log';
 
 import type { GitHubAppConfig, Tenant } from '../src/config.ts';
 import type { GitHubApp } from '../src/github/app.ts';
-import { createRuntimes, type Runtimes, type TenantRuntime } from '../src/runtime.ts';
-import { createHandler } from '../src/server.ts';
+import { createApp } from '../src/index.ts';
+import type { TenantRuntime } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
 import { serviceConfigOf, tenantOf } from './config-fixture.ts';
 import { FakeGitHub } from './fake-github.ts';
@@ -71,17 +71,19 @@ export function world(
 		fetches.push(input);
 		return new Response('{}', { status: 500 });
 	};
-	const runtimes: Runtimes = createRuntimes(config, {
+	const app = createApp(config, {
 		store,
 		log,
 		now,
+		fetch,
 		plane: (tenant) => options.planes?.[tenant.id] ?? plane,
 		githubApp: (app) => fakeApp(app, gh),
 		sleep: async (ms) => {
 			sleeps.push(ms);
 		},
 	});
-	const handler = createHandler({ config, runtimes, log, now, fetch });
+	const { runtimes } = app;
+	const handler = async (req: Request) => app.fetch(req);
 	const runtime = (id = 'acme') => runtimes.tenants.get(id) as TenantRuntime;
 	return {
 		plane,

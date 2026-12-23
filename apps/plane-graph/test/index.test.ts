@@ -1,156 +1,35 @@
 // Adapted from apps/plane-miro/test/index.test.ts.
-import { createHmac } from 'node:crypto';
-import { EventEmitter } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
-import type { LogEntry } from '@alxwlw/plane-kit/log';
+import { SerialQueue } from '@alxwlw/plane-kit/queue';
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 
 import { PLANE_SCOPES } from '../src/config.ts';
-import type { CopyView } from '../src/contract.ts';
-import {
-	installProcessHandlers,
-	logUnhandled,
-	type Service,
-	type ServiceOptions,
-	startService,
-} from '../src/index.ts';
+import { startService } from '../src/index.ts';
 import { Store } from '../src/store.ts';
-import { copyOf, idOf } from './copy-builder.ts';
+import { idOf } from './copy-builder.ts';
 import { FakePlane } from './fake-plane.ts';
 import { fixture } from './fixtures.ts';
+import {
+	addBeta,
+	AGENT_KEY,
+	cleanup,
+	count,
+	DAY,
+	delivery,
+	flush,
+	MIN,
+	PLANE_SECRET,
+	READ_KEY,
+	running,
+	sign,
+	start,
+	T0,
+	TENANTS,
+	WEBHOOK_SECRET,
+	WORKSPACE,
+	world,
+} from './index-world.ts';
 
-const WORKSPACE = '00000000-0000-4000-8000-000000000002';
-const WEBHOOK_SECRET = 'acme-webhook-secret';
-const READ_KEY = 'acme-read-key';
-const AGENT_KEY = 'acme-agent-key';
-const PLANE_SECRET = 'acme-plane-secret';
-const TENANTS = JSON.stringify({
-	tenants: [
-		{
-			id: 'acme',
-			workspaceSlug: 'example-ws',
-			workspaceId: WORKSPACE,
-			clientId: 'example-client-id',
-			installationId: 'inst-1',
-			locale: 'ru',
-			areaPrefix: 'код:',
-		},
-	],
-});
-const T0 = Date.parse('2026-11-01T10:00:00.000Z');
-const MIN = 60_000;
-
-const dirs: string[] = [];
-const running: Service[] = [];
-afterEach(async () => {
-	for (const service of running.splice(0)) await service.stop();
-	for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
-
-/** Plane in memory with the content of a copy; relations are reported from both ends, like Plane does. */
-function seed(plane: FakePlane, view: CopyView): void {
-	plane.projects = structuredClone(view.projects);
-	plane.states = structuredClone(view.states);
-	plane.labels = structuredClone(view.labels);
-	plane.modules = structuredClone(view.modules);
-	plane.items = new Map(view.items.map((i) => [i.id, structuredClone(i)]));
-	for (const e of view.edges) {
-		for (const id of [e.from, e.to])
-			plane.relations.set(id, [...(plane.relations.get(id) ?? []), e]);
-	}
-}
-
-type Timer = { fire: () => void; ms: number; cancelled: boolean; fired: boolean };
-
-/** One tenant on FakePlane; the clock, the reconcile timers and the periodic ticks are driven by hand. */
-function world(withRelation = false) {
-	const plane = new FakePlane();
-	seed(
-		plane,
-		copyOf({
-			tasks: [{ key: 'ABC-1' }, { key: 'ABC-2' }, { key: 'ABC-3' }],
-			edges: withRelation ? [['ABC-1', 'blocks', 'ABC-2']] : [['ABC-1', 'relates', 'ABC-3']],
-		}),
-	);
-	const dir = mkdtempSync(join(tmpdir(), 'plane-graph-index-'));
-	dirs.push(dir);
-	const dbPath = join(dir, 'graph.sqlite');
-	const clock = { ms: T0 };
-	const lines: string[] = [];
-	const timers: Timer[] = [];
-	const ticks: Array<{ tick: () => void; ms: number }> = [];
-	const options: ServiceOptions = {
-		listenPort: 0,
-		readFile: () => TENANTS,
-		write: (line) => lines.push(line),
-		now: () => clock.ms,
-		plane: () => plane,
-		after: (fire, ms) => {
-			const timer: Timer = { fire: () => {}, ms, cancelled: false, fired: false };
-			timer.fire = () => {
-				timer.fired = true;
-				fire();
-			};
-			timers.push(timer);
-			return () => {
-				timer.cancelled = true;
-			};
-		},
-		every: (tick, ms) => {
-			ticks.push({ tick, ms });
-			return () => {};
-		},
-	};
-	const env: Record<string, string> = {
-		PLANE_GRAPH_PLANE_URL: 'https://plane.example.com',
-		PLANE_GRAPH_PUBLIC_URL: 'https://plane-graph.example.com',
-		PLANE_GRAPH_DB: dbPath,
-		PLANE_GRAPH_ACME_PLANE_SECRET: PLANE_SECRET,
-		PLANE_GRAPH_ACME_WEBHOOK_SECRET: WEBHOOK_SECRET,
-		PLANE_GRAPH_ACME_READ_KEY: READ_KEY,
-		PLANE_GRAPH_ACME_AGENT_KEY: AGENT_KEY,
-	};
-	const entries = (): LogEntry[] => lines.map((l) => JSON.parse(l) as LogEntry);
-	/** The reconcile timer that is armed now (not cancelled, not fired). */
-	const armed = (): Timer[] => timers.filter((t) => !t.cancelled && !t.fired);
-	const tickOf = (ms: number) => ticks.find((t) => t.ms === ms)?.tick as () => void;
-	return { plane, dbPath, clock, lines, entries, timers, armed, tickOf, options, env };
-}
-
-async function start(w = world()) {
-	const service = await startService(w.env, w.options);
-	running.push(service);
-	await service.idle();
-	const url = (path: string) => `http://127.0.0.1:${service.port}${path}`;
-	const graph = async () =>
-		(await (await fetch(url(`/t/acme/graph.json?k=${READ_KEY}`))).json()) as {
-			items: Array<{ key: string; closed: boolean }>;
-		};
-	return { w, service, url, graph };
-}
-
-const sign = (raw: string) => createHmac('sha256', WEBHOOK_SECRET).update(raw).digest('hex');
-/** The state-change delivery of the probe, re-signed with the tenant's secret and aimed at `key`. */
-function delivery(key: string, activityAt: string): RequestInit {
-	const body = structuredClone(fixture('plane-issue-state').body) as any;
-	body.data.id = idOf(key);
-	body.data.project = 'project:ABC';
-	body.data.last_activity_at = activityAt;
-	const raw = JSON.stringify(body);
-	return {
-		method: 'POST',
-		body: raw,
-		headers: { 'x-plane-event': 'issue', 'x-plane-signature': sign(raw) },
-	};
-}
-/** Lets pending microtasks and I/O callbacks run; no wall-clock wait. */
-const flush = async () => {
-	for (let i = 0; i < 5; i++) await new Promise<void>((resolve) => setImmediate(resolve));
-};
-const count = (plane: FakePlane, method: string) => plane.calls.filter((c) => c === method).length;
+afterEach(cleanup);
 
 describe('startService', () => {
 	test('старт: /healthz → ok, строка listening с id тенантов, без секретов', async () => {
@@ -365,20 +244,7 @@ describe('клиент Plane', () => {
 
 	test('у каждого тенанта своё окно запросов', async () => {
 		const w = world();
-		const acme = JSON.parse(TENANTS).tenants[0];
-		const beta = {
-			...acme,
-			id: 'beta',
-			workspaceSlug: 'second-ws',
-			workspaceId: '00000000-0000-4000-8000-000000000003',
-		};
-		w.options.readFile = () => JSON.stringify({ tenants: [acme, beta] });
-		Object.assign(w.env, {
-			PLANE_GRAPH_BETA_PLANE_SECRET: 'beta-plane-secret',
-			PLANE_GRAPH_BETA_WEBHOOK_SECRET: 'beta-webhook-secret',
-			PLANE_GRAPH_BETA_READ_KEY: 'beta-read-key',
-			PLANE_GRAPH_BETA_AGENT_KEY: 'beta-agent-key',
-		});
+		addBeta(w);
 		const reads: Record<string, number> = {};
 		let n = 0;
 		w.options.plane = undefined;
@@ -433,6 +299,42 @@ describe('сверка по таймеру', () => {
 		await service.idle();
 		expect((await graph()).items.map((i) => i.key).sort()).toEqual(['ABC-1', 'ABC-3']);
 		expect(count(w.plane, 'listProjects')).toBe(2);
+	});
+
+	const failed = (w: ReturnType<typeof world>) =>
+		w.entries().filter((e) => e.event === 'reconcile.failed');
+	const boom = () => {
+		throw new TypeError('secret-from-a-request');
+	};
+	const line = () => ({
+		ts: expect.any(String),
+		event: 'reconcile.failed',
+		level: 'error' as const,
+		tenant: 'acme',
+		error: 'TypeError',
+		at: expect.stringMatching(/^test\/index\.test\.ts:\d+$/),
+	});
+
+	test('сверка бросила: reconcile.failed без текста ошибки, следующая через 10 минут', async () => {
+		const marks = spyOn(Store.prototype, 'marks').mockImplementation(boom);
+		try {
+			const { w } = await start();
+			expect(failed(w)).toEqual([line()]);
+			expect(w.armed().map((t) => t.ms)).toEqual([10 * MIN]);
+		} finally {
+			marks.mockRestore();
+		}
+	});
+
+	test('сверка не встала в очередь: reconcile.failed без текста ошибки, повтор через 10 минут', async () => {
+		const push = spyOn(SerialQueue.prototype, 'push').mockImplementation(boom);
+		try {
+			const { w } = await start();
+			expect(failed(w)).toEqual([line()]);
+			expect(w.armed().map((t) => t.ms)).toEqual([10 * MIN]);
+		} finally {
+			push.mockRestore();
+		}
 	});
 
 	test('сверка идёт задачей очереди тенанта: не рядом с обновлением задачи', async () => {
@@ -591,47 +493,47 @@ describe('периодические проверки', () => {
 		expect(of(next, 'plane.silent')).toEqual([]);
 	});
 
-	test('чистка: тик раз в час удаляет ключи старше 30 суток', async () => {
+	test('периоды: сторож 15 мин, чистка раз в сутки', async () => {
 		const { w } = await start();
+		expect(w.ticks.map((t) => t.ms)).toEqual([15 * MIN, DAY]);
+	});
+
+	test('чистка: при старте и раз в сутки удаляет ключи старше 30 суток', async () => {
+		const w = world();
 		const keys = new Store(w.dbPath);
-		const old = T0 - 31 * 24 * 3_600_000;
-		expect(keys.deliveries.claim('plane:acme:old', old)).toBe(true);
-		w.tickOf(60 * MIN)();
+		expect(keys.deliveries.claim('plane:acme:old', T0 - 31 * DAY)).toBe(true);
+		await start(w);
+		// gone right after the start, before any tick
 		expect(keys.deliveries.claim('plane:acme:old', T0)).toBe(true);
+		w.clock.ms += 31 * DAY;
+		w.tickOf(DAY)();
+		expect(keys.deliveries.claim('plane:acme:old', w.clock.ms)).toBe(true);
 		keys.close();
 	});
-});
 
-describe('installProcessHandlers', () => {
-	test('rejection логируется, процесс жив; SIGTERM и SIGINT вызывают shutdown', () => {
-		const proc = new EventEmitter();
-		const lines: unknown[] = [];
-		let shutdowns = 0;
-		installProcessHandlers(
-			proc,
-			(entry) => lines.push(entry),
-			() => void shutdowns++,
+	test('тики, упавшие целиком, — строки watchdog.failed и prune.failed без текста ошибки', async () => {
+		let broken = false;
+		const w = world();
+		w.options.now = () => {
+			if (broken) throw new TypeError('secret-from-a-request');
+			return T0;
+		};
+		await start(w);
+		w.lines.length = 0;
+		broken = true;
+		for (const { tick } of w.ticks) {
+			tick();
+			await flush();
+		}
+		broken = false;
+		expect(w.entries()).toEqual(
+			['watchdog.failed', 'prune.failed'].map((event) => ({
+				ts: expect.any(String),
+				event,
+				level: 'error',
+				error: 'TypeError',
+				at: expect.stringMatching(/^test\/index\.test\.ts:\d+$/),
+			})),
 		);
-		proc.emit('unhandledRejection', new RangeError('x'));
-		expect(lines).toEqual([{ event: 'unhandled.rejection', level: 'error', error: 'RangeError' }]);
-		expect(shutdowns).toBe(0);
-		proc.emit('SIGTERM');
-		expect(shutdowns).toBe(1);
-		proc.emit('SIGINT');
-		expect(shutdowns).toBe(2);
-	});
-});
-
-describe('logUnhandled', () => {
-	test('пишет класс ошибки, не текст; сбой журнала не пробрасывается', () => {
-		const lines: unknown[] = [];
-		logUnhandled((entry) => lines.push(entry))(new RangeError('секрет в тексте'));
-		expect(lines).toEqual([{ event: 'unhandled.rejection', level: 'error', error: 'RangeError' }]);
-		logUnhandled((entry) => lines.push(entry))('не ошибка');
-		expect(lines[1]).toEqual({ event: 'unhandled.rejection', level: 'error', error: 'unknown' });
-		const broken = logUnhandled(() => {
-			throw new Error('EPIPE');
-		});
-		expect(() => broken(new Error('x'))).not.toThrow();
 	});
 });

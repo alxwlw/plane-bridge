@@ -1,7 +1,9 @@
 // The composition root: every module wired as in production, with Plane and Discord replaced at fetch level.
 import { createHmac } from 'node:crypto';
 
-import { type Service, type ServiceOptions, startService } from '../src/index.ts';
+import type { Service } from '@alxwlw/plane-kit/service';
+
+import { type ServiceOptions, startService } from '../src/index.ts';
 import { makeSigner } from './discord-harness.ts';
 import { fixture } from './fixtures.ts';
 

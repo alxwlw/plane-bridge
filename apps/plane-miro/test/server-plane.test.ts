@@ -2,7 +2,7 @@
 import { createHmac } from 'node:crypto';
 
 import { planeWebhook } from '@alxwlw/plane-app/webhook';
-import { jsonLog, type LogEntry } from '@alxwlw/plane-kit/log';
+import type { LogEntry } from '@alxwlw/plane-kit/log';
 import { describe, expect, test } from 'bun:test';
 
 import { miroOauthHandler } from '../src/miro/oauth.ts';
@@ -20,18 +20,31 @@ const tenants = [
 	{ id: 'other', workspaceId: 'other-ws', webhookSecret: 'other-secret' },
 ];
 
+/** Every hook createHandler takes; the Miro ones answer 'unused' unless a test replaces them. */
+const deps = (over: Partial<ServerDeps> = {}): ServerDeps => ({
+	webhook: async () => new Response('ok'),
+	config: configOf(),
+	miroOauth: async () => new Response('unused'),
+	api: async () => new Response('unused'),
+	web: () => new Response('unused'),
+	log: () => {},
+	...over,
+});
+
 /** The server over a stand-in intake that records what reaches it. */
 function setup() {
 	const seen: Request[] = [];
 	const answer = new Response('from the intake', { status: 202 });
 	const logs: LogEntry[] = [];
-	const handler = createHandler({
-		webhook: async (req) => {
-			seen.push(req);
-			return answer;
-		},
-		log: (e) => logs.push(e),
-	});
+	const handler = createHandler(
+		deps({
+			webhook: async (req) => {
+				seen.push(req);
+				return answer;
+			},
+			log: (e) => logs.push(e),
+		}),
+	);
 	return { handler, seen, answer, logs };
 }
 
@@ -63,16 +76,13 @@ describe('прочие маршруты', () => {
 		expect(logs).toEqual([]);
 	});
 
-	test('GET /plane/webhook → 405; GET /healthz → ok; /nope → 404', async () => {
+	test('GET /plane/webhook → 405; /nope → 404', async () => {
 		const { handler, logs } = setup();
 		const get = (path: string, method = 'GET') =>
 			handler(new Request(`http://localhost${path}`, { method }));
 		const notAllowed = await get('/plane/webhook');
 		expect(notAllowed.status).toBe(405);
 		expect((await get('/plane/webhook', 'PUT')).status).toBe(405);
-		const health = await get('/healthz');
-		expect(health.status).toBe(200);
-		expect(await health.text()).toBe('ok');
 		expect((await get('/nope')).status).toBe(404);
 		expect((await get('/plane/webhook/')).status).toBe(404);
 		expect(logs).toEqual([]);
@@ -80,22 +90,23 @@ describe('прочие маршруты', () => {
 });
 
 describe('маршруты установки приложения', () => {
-	const build = (withConfig: boolean) => {
+	const build = () => {
 		const logs: LogEntry[] = [];
 		const seen: string[] = [];
-		const handler = createHandler({
-			webhook: async (req) => {
-				seen.push(new URL(req.url).pathname);
-				return new Response('ok');
-			},
-			config: withConfig ? configOf() : undefined,
-			log: (e) => logs.push(e),
-		});
+		const handler = createHandler(
+			deps({
+				webhook: async (req) => {
+					seen.push(new URL(req.url).pathname);
+					return new Response('ok');
+				},
+				log: (e) => logs.push(e),
+			}),
+		);
 		return { handler, logs, seen };
 	};
 
 	test('GET /plane/setup и /plane/oauth/callback доходят до своих обработчиков', async () => {
-		const { handler, logs } = build(true);
+		const { handler, logs } = build();
 		const setup = await handler(new Request('http://x/plane/setup?tenant=acme'));
 		expect(setup.status).toBe(302);
 		expect(setup.headers.get('location')).toContain('/auth/o/authorize-app/?client_id=');
@@ -110,7 +121,7 @@ describe('маршруты установки приложения', () => {
 	});
 
 	test('с config прочие пути не перехватываются: POST /nope — 404, POST /plane/webhook доходит до вебхука', async () => {
-		const { handler, logs, seen } = build(true);
+		const { handler, logs, seen } = build();
 		expect((await handler(new Request('http://x/nope', { method: 'POST' }))).status).toBe(404);
 		const res = await handler(new Request('http://x/plane/webhook', { method: 'POST' }));
 		expect(res.status).toBe(200);
@@ -118,51 +129,28 @@ describe('маршруты установки приложения', () => {
 		expect(logs).toEqual([]);
 	});
 
-	test('не GET → 405; без config маршруты не существуют → 404', async () => {
-		const { handler } = build(true);
+	test('не GET → 405', async () => {
+		const { handler } = build();
 		for (const path of ['/plane/setup?tenant=acme', '/plane/oauth/callback?app_installation_id=i'])
 			expect((await handler(new Request(`http://x${path}`, { method: 'POST' }))).status).toBe(405);
-		const bare = build(false).handler;
-		for (const path of ['/plane/setup?tenant=acme', '/plane/oauth/callback?app_installation_id=i'])
-			expect((await bare(new Request(`http://x${path}`))).status).toBe(404);
 	});
 });
 
 describe('лог', () => {
-	test('log бросает → сбой хука всё равно 500, callback установки — 200', async () => {
-		let calls = 0;
-		const handler = createHandler({
-			webhook: async () => new Response('ok'),
-			api: async () => {
-				throw new Error('boom');
-			},
-			config: configOf(),
-			log: () => {
-				calls++;
-				throw new Error('EPIPE');
-			},
-		});
-		const failed = await handler(new Request('http://x/miro/api/projects'));
-		expect(failed.status).toBe(500);
-		const callback = await handler(
-			new Request('http://x/plane/oauth/callback?app_installation_id=inst-1'),
-		);
-		expect(callback.status).toBe(200);
-		expect(calls).toBe(2);
-	});
-
 	test('ни одна строка лога не содержит текст из тела доставки', async () => {
 		const logs: LogEntry[] = [];
-		const handler = createHandler({
-			webhook: planeWebhook({
-				tenants,
-				deliveries: new Store(':memory:').deliveries,
-				parse: parsePlaneDelivery,
-				accept: () => {},
+		const handler = createHandler(
+			deps({
+				webhook: planeWebhook({
+					tenants,
+					deliveries: new Store(':memory:').deliveries,
+					parse: parsePlaneDelivery,
+					accept: () => {},
+					log: (e) => logs.push(e),
+				}),
 				log: (e) => logs.push(e),
 			}),
-			log: (e) => logs.push(e),
-		});
+		);
 		const TEXT = 'ТОП-СЕКРЕТНЫЙ-ТЕКСТ-9137';
 		const make = (name: string, edit: (b: any) => void) => edited(name, edit);
 		const bodies = [
@@ -214,61 +202,17 @@ describe('лог', () => {
 	});
 });
 
-describe('jsonLog', () => {
-	test('одна JSON-строка на запись: ts первым, поля записи следом, level сохраняется', () => {
-		const lines: string[] = [];
-		const log = jsonLog(
-			(line) => lines.push(line),
-			() => new Date('2026-10-22T12:00:00.000Z'),
-		);
-		log({ event: 'plane.rejected', level: 'error', reason: 'bad_signature', tenant: 'initech' });
-		log({ event: 'plane.accepted', ms: 3, note: undefined });
-		expect(lines).toEqual([
-			'{"ts":"2026-10-22T12:00:00.000Z","event":"plane.rejected","level":"error","reason":"bad_signature","tenant":"initech"}',
-			'{"ts":"2026-10-22T12:00:00.000Z","event":"plane.accepted","ms":3}',
-		]);
-	});
-	test('по умолчанию пишет строку в stdout', () => {
-		const written: string[] = [];
-		const original = process.stdout.write;
-		process.stdout.write = ((chunk: string) => {
-			written.push(chunk);
-			return true;
-		}) as typeof process.stdout.write;
-		try {
-			jsonLog()({ event: 'x' });
-		} finally {
-			process.stdout.write = original;
-		}
-		expect(written).toHaveLength(1);
-		expect(written[0]!.endsWith('\n')).toBe(true);
-		expect(JSON.parse(written[0]!)).toMatchObject({ event: 'x' });
-		expect(Date.now() - Date.parse(JSON.parse(written[0]!).ts)).toBeLessThan(60_000);
-	});
-});
-
 describe('маршруты Miro', () => {
 	type Hooks = Partial<Pick<ServerDeps, 'miroOauth' | 'api' | 'web'>>;
 	const build = (hooks: Hooks) => {
 		const logs: LogEntry[] = [];
-		const handler = createHandler({
-			webhook: async () => new Response('ok'),
-			log: (e) => logs.push(e),
-			...hooks,
-		});
+		const handler = createHandler(deps({ log: (e) => logs.push(e), ...hooks }));
 		return { handler, logs };
 	};
 	const get = (handler: (req: Request) => Promise<Response>, path: string, method = 'GET') =>
 		handler(new Request(`http://x${path}`, { method }));
 	const OAUTH = ['/miro/setup?tenant=acme', '/miro/oauth/callback?code=c'];
 	const WEB = ['/miro/app', '/miro/panel', '/miro/card', '/miro/assets/panel.js'];
-
-	test('без хуков все пути Miro — 404', async () => {
-		const { handler, logs } = build({});
-		for (const path of [...OAUTH, ...WEB, '/miro/api/projects', '/miro/api/search?q=x'])
-			expect((await get(handler, path)).status, path).toBe(404);
-		expect(logs).toEqual([]);
-	});
 
 	test('miroOauth получает запрос и URL setup и callback; ответ хука возвращается как есть', async () => {
 		const seen: string[] = [];
@@ -345,9 +289,9 @@ describe('маршруты Miro', () => {
 		expect(seen).toHaveLength(3);
 	});
 
-	test('createHandler с createApi: JWT в заголовке → JSON, без него → 401 и ни одного вызова Plane', async () => {
+	test('createApp: JWT в заголовке → JSON, без него → 401 и ни одного вызова Plane', async () => {
 		const w = world();
-		const { handler } = build({ api: w.api });
+		const handler = w.fetch;
 		const ok = await handler(
 			new Request('http://x/miro/api/projects', { headers: { authorization: `Bearer ${jwt()}` } }),
 		);
@@ -417,12 +361,11 @@ describe('маршруты Miro', () => {
 		}
 	});
 
-	test('вебхук и healthz не зависят от хуков Miro', async () => {
+	test('вебхук не зависит от хуков Miro', async () => {
 		const { handler } = build({
 			api: async () => new Response('api'),
 			web: () => new Response('web'),
 		});
-		expect(await (await get(handler, '/healthz')).text()).toBe('ok');
 		expect((await get(handler, '/plane/webhook')).status).toBe(405);
 	});
 });

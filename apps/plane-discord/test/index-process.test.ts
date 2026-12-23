@@ -35,7 +35,8 @@ function spawn(overrides: Record<string, string | undefined> = {}) {
 	const dir = mkdtempSync(join(tmpdir(), 'plane-discord-'));
 	writeFileSync(join(dir, 'tenants.json'), TENANTS);
 	const port = freePort();
-	const proc = Bun.spawn(['bun', ENTRY], {
+	// `--no-orphans`: a runner that is killed takes the process with it.
+	const proc = Bun.spawn(['bun', '--no-orphans', ENTRY], {
 		env: {
 			PATH: process.env.PATH,
 			PORT: String(port),

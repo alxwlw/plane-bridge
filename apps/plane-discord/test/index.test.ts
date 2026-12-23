@@ -1,18 +1,12 @@
-import { afterEach, describe, expect, jest, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connect } from 'node:net';
-import { EventEmitter } from 'node:events';
 import { createHmac } from 'node:crypto';
 
-import {
-	installProcessHandlers,
-	intervalEvery,
-	logUnhandled,
-	type Service,
-	startService,
-} from '../src/index.ts';
+import { Gateway } from '../src/discord/gateway.ts';
+import { startService } from '../src/index.ts';
 import { DEFAULT_LOCALE } from '@alxwlw/plane-kit/locale';
 import { messages as catalog } from '../src/i18n.ts';
 import { commandPayload, submitPayload } from './discord-harness.ts';
@@ -336,7 +330,40 @@ describe('startService', () => {
 			error: 'PlaneApiError',
 			status: 0,
 			reason: 'ECONNREFUSED',
+			// the place in the code, as `failure` gives it
+			at: expect.stringMatching(/\.ts:\d+$/),
 		});
+	});
+
+	test('прогрев идёт у каждого тенанта: сбой первого пишет warm.failed, второй — warm.ok', async () => {
+		const file = JSON.parse(TENANTS);
+		const acme = file.tenants[0];
+		file.tenants.unshift({
+			...acme,
+			id: 'globex',
+			guildId: '111111111111111112',
+			workspace: 'broken-ws',
+			workspaceId: '00000000-0000-4000-8000-0000000000b2',
+		});
+		const w = world();
+		w.options.readFile = () => JSON.stringify(file);
+		const reached = w.options.fetch;
+		w.options.fetch = async (url, init) => {
+			if (new URL(url).pathname.startsWith('/api/v1/workspaces/broken-ws/'))
+				throw new TypeError('network down');
+			return reached(url, init);
+		};
+		start(w, {
+			...ENV,
+			PLANE_DISCORD_GLOBEX_PLANE_SECRET: 'globex-client-secret',
+			PLANE_DISCORD_GLOBEX_WEBHOOK_SECRET: 'globex-webhook-secret',
+		});
+		const warmed = () => w.entries().filter((e) => String(e.event).startsWith('warm.'));
+		await w.until(() => warmed().length === 2);
+		expect(warmed().filter((e) => e.event === 'warm.failed')).toMatchObject([
+			{ level: 'warn', tenant: 'globex' },
+		]);
+		expect(warmed().filter((e) => e.event === 'warm.ok')).toMatchObject([{ tenant: 'acme' }]);
 	});
 
 	test('логгер, который бросает, не роняет ни запуск, ни ответ', async () => {
@@ -354,11 +381,14 @@ describe('startService', () => {
 });
 
 describe('startService: учётные данные и журнал', () => {
-	test('Discord: бот-токен в заголовке, id приложения в пути webhook; warm.ok с тенантом; config возвращается', async () => {
+	test('Discord: бот-токен в заголовке, id приложения в пути webhook; warm.ok с тенантом; строка listening называет тенантов', async () => {
 		const { w, service, url } = start();
 		await w.until(() => w.entries().some((e) => e.event === 'warm.ok'));
 		expect(w.entries().find((e) => e.event === 'warm.ok')).toMatchObject({ tenant: 'acme' });
-		expect(service.config.tenants.map((t) => t.id)).toEqual(['acme']);
+		expect(w.entries().find((e) => e.event === 'listening')).toMatchObject({
+			port: service.port,
+			tenants: [{ id: 'acme' }],
+		});
 		const opened = await ask(url(''), command(CHANNEL, '800000000000000010'));
 		await ask(
 			url(''),
@@ -625,99 +655,131 @@ describe('startService: остановка', () => {
 		gate.resolve();
 		await stopping;
 		expect(messages(w)).toHaveLength(1);
-	});
-});
-
-describe('startService: срок остановки', () => {
-	test('задача висит: stop() с drainMs отпускает, порт закрыт, store закрыт', async () => {
-		const w = world();
-		const gate = Promise.withResolvers<void>();
-		w.behaviour.gate = gate.promise;
-		Object.assign(w.options, { drainMs: 20 });
-		const { service, url } = start(w);
-		running.pop();
-		await post(url(''), delivery('00000000-0000-4000-8000-0000000000a1'));
-		await w.reachedGate;
-		await service.stop();
-		await new Promise<void>((resolve, reject) => {
-			const socket = connect(service.port, '127.0.0.1');
-			socket.on('connect', () => {
-				socket.destroy();
-				reject(new Error('the port still accepts connections'));
-			});
-			socket.on('error', () => resolve());
-		});
-		// A closed store throws on use: the prune tick, called after stop, logs prune.failed.
+		expect(w.entries().find((e) => e.event === 'stopped')).toMatchObject({ drained: true });
+		// A closed store throws on use: the prune tick, called after the stop, logs prune.failed.
 		w.ticks[2]!.tick();
-		expect(w.entries().find((e) => e.event === 'prune.failed')).toMatchObject({ level: 'error' });
-		gate.resolve();
-		await service.idle();
+		await w.until(() => w.entries().some((e) => e.event === 'prune.failed'));
 	});
-});
 
-describe('startService: чистая остановка', () => {
-	test('очередь пуста: таймер срока снят, ничего не висит', async () => {
-		jest.useFakeTimers();
-		try {
-			const { service } = start();
-			running.pop();
-			await service.stop();
-			expect(jest.getTimerCount()).toBe(0);
-		} finally {
-			jest.useRealTimers();
-		}
-	});
-});
-
-describe('intervalEvery', () => {
-	test('тикает каждые ms, отмена останавливает', () => {
-		jest.useFakeTimers();
-		try {
-			let ticks = 0;
-			const cancel = intervalEvery(() => void ticks++, 5);
-			jest.advanceTimersByTime(4);
-			expect(ticks).toBe(0);
-			jest.advanceTimersByTime(6);
-			expect(ticks).toBe(2);
-			cancel();
-			jest.advanceTimersByTime(50);
-			expect(ticks).toBe(2);
-		} finally {
-			jest.useRealTimers();
-		}
-	});
-});
-
-describe('installProcessHandlers', () => {
-	test('rejection логируется, процесс жив; SIGTERM и SIGINT вызывают shutdown', () => {
-		const proc = new EventEmitter();
-		const lines: unknown[] = [];
-		let shutdowns = 0;
-		installProcessHandlers(
-			proc,
-			(entry) => lines.push(entry),
-			() => void shutdowns++,
+	test('остановка ждёт работу после ответа: задача из формы создана', async () => {
+		const w = world();
+		const planeAndDiscord = w.options.fetch;
+		// A slow Plane: the form is answered long before the work item is made.
+		w.options.fetch = async (url, init) => {
+			if (init.method === 'POST' && new URL(url).pathname.endsWith('/work-items/'))
+				await Bun.sleep(50);
+			return planeAndDiscord(url, init);
+		};
+		const { service, url } = start(w);
+		const opened = await ask(url(''), command(CHANNEL, '800000000000000024'));
+		const sent = await ask(
+			url(''),
+			submitPayload({
+				id: '800000000000000025',
+				guildId: GUILD,
+				customId: opened.body.data.custom_id as string,
+				texts: { title: 'Fix login', description: 'text' },
+			}),
 		);
-		proc.emit('unhandledRejection', new RangeError('x'));
-		expect(lines).toEqual([{ event: 'unhandled.rejection', level: 'error', error: 'RangeError' }]);
-		expect(shutdowns).toBe(0);
-		proc.emit('SIGTERM');
-		expect(shutdowns).toBe(1);
-		proc.emit('SIGINT');
-		expect(shutdowns).toBe(2);
+		const over = () => w.entries().some((e) => e.event === 'ix.done' || e.event === 'ix.failed');
+		try {
+			expect(sent.body.type).toBe(5);
+			await service.stop();
+			expect(
+				w.planeRequests.filter((r) => r.method === 'POST' && r.path.endsWith('/work-items/')),
+			).toHaveLength(1);
+			expect(w.entries().filter((e) => e.event === 'ix.done')).toHaveLength(1);
+			expect(
+				w.entries().filter((e) => /^ix\.(failed|reply_failed)$/.test(String(e.event))),
+			).toEqual([]);
+		} finally {
+			// If the stop ever returns early, the work ends here, not under the next test.
+			await w.until(over);
+		}
 	});
 });
 
-describe('logUnhandled', () => {
-	test('пишет класс ошибки, не текст; сбой журнала не пробрасывается', () => {
-		const lines: unknown[] = [];
-		logUnhandled((entry) => lines.push(entry))(new RangeError('секрет в тексте'));
-		expect(lines).toEqual([{ event: 'unhandled.rejection', level: 'error', error: 'RangeError' }]);
-		logUnhandled((entry) => lines.push(entry))('не ошибка');
-		expect(lines[1]).toEqual({ event: 'unhandled.rejection', level: 'error', error: 'unknown' });
-		const broken = logUnhandled(() => {
-			throw new Error('EPIPE');
-		});
-		expect(() => broken(new Error('x'))).not.toThrow();
+describe('startService: тики', () => {
+	test('чистка идёт уже на старте', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'plane-discord-'));
+		try {
+			const db = join(dir, 'state.sqlite');
+			const w = world();
+			const seed = new Store(db);
+			expect(seed.deliveries.claim('stale', w.options.now() - 31 * 24 * 3_600_000)).toBe(true);
+			seed.close();
+			start(w, { ...ENV, PLANE_DISCORD_DB: db });
+			const after = new Store(db);
+			// free again: the start has pruned it
+			expect(after.deliveries.claim('stale', w.options.now())).toBe(true);
+			after.close();
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test('тики, упавшие целиком, — строки watchdog.failed и prune.failed без текста ошибки', async () => {
+		let broken = false;
+		const w = world();
+		const clock = w.options.now;
+		w.options.now = () => {
+			if (broken) throw new TypeError('secret-from-a-request');
+			return clock();
+		};
+		start(w);
+		await w.until(() => w.entries().some((e) => e.event === 'warm.ok'));
+		w.lines.length = 0;
+		broken = true;
+		for (const { tick } of [w.ticks[1]!, w.ticks[2]!]) {
+			tick();
+			await new Promise((resolve) => setImmediate(resolve));
+		}
+		broken = false;
+		expect(w.entries()).toEqual(
+			['watchdog.failed', 'prune.failed'].map((event) => ({
+				ts: expect.any(String),
+				event,
+				level: 'error',
+				error: 'TypeError',
+				at: expect.stringMatching(/^test\/index\.test\.ts:\d+$/),
+			})),
+		);
+	});
+});
+
+describe('startService: значения по умолчанию', () => {
+	test('без подмен: конфиг из файла PLANE_DISCORD_CONFIG, часы и Gateway настоящие, порт из PORT', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'plane-discord-'));
+		const gatewayStart = spyOn(Gateway.prototype, 'start').mockImplementation(() => {});
+		const served = spyOn(Bun, 'serve').mockImplementation(
+			(options) =>
+				({
+					port: (options as { port: number }).port,
+					stop: async () => {},
+				}) as unknown as ReturnType<typeof Bun.serve>,
+		);
+		try {
+			const file = join(dir, 'tenants.json');
+			writeFileSync(file, TENANTS);
+			const w = world();
+			const service = startService(
+				{ ...ENV, PORT: '9123', PLANE_DISCORD_CONFIG: file },
+				{
+					...w.options,
+					readFile: undefined,
+					now: undefined,
+					gateway: undefined,
+					listenPort: undefined,
+				},
+			);
+			expect(service.port).toBe(9123);
+			expect(served.mock.calls[0]?.[0]).toMatchObject({ port: 9123, idleTimeout: 10 });
+			expect(gatewayStart).toHaveBeenCalledTimes(1);
+			await service.stop();
+		} finally {
+			served.mockRestore();
+			gatewayStart.mockRestore();
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 });

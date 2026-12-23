@@ -10,6 +10,7 @@
 		"./rate": "./src/rate.ts",
 		"./ttl": "./src/ttl.ts",
 		"./log": "./src/log.ts",
+		"./service": "./src/service.ts",
 		"./capture": "./src/capture.ts",
 		"./locale": "./src/locale.ts",
 		"./links": "./src/links.ts",

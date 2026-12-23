@@ -1,4 +1,4 @@
-import type { Log } from '@alxwlw/plane-kit/log';
+import { failure, type Log } from '@alxwlw/plane-kit/log';
 
 import type { Tenant } from './config.ts';
 import type { DiscordApi } from './discord/rest.ts';
@@ -41,7 +41,7 @@ export async function checkSilence(deps: {
 				event: 'watchdog.failed',
 				level: 'error',
 				tenant: tenant.id,
-				error: error instanceof Error ? error.name : 'unknown',
+				...failure(error),
 			});
 		}
 	}

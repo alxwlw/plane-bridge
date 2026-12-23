@@ -55,8 +55,8 @@ export type InteractionDeps = {
 	log: Log;
 	now?: () => number;
 	nonce?: () => string;
-	/** Runs work after the deferred reply; prod: fire and log, tests: await. */
-	defer?: (work: () => Promise<void>) => void;
+	/** Runs work after the deferred reply; prod: `deferredWork`, so that a stop waits for it. */
+	defer: (work: () => Promise<void>) => void;
 };
 
 const TYPE = { PING: 1, COMMAND: 2, MODAL_SUBMIT: 5 } as const;
@@ -157,25 +157,7 @@ export function createInteractionHandler(
 ): (req: Request) => Promise<Response> {
 	const now = deps.now ?? Date.now;
 	const nonce = deps.nonce ?? (() => crypto.randomUUID());
-	const defer =
-		deps.defer ??
-		((work) => {
-			// A timer, not a microtask: microtasks queued while the handler runs still go ahead of the
-			// caller's continuation that writes the type 5 response, and an edit that overtakes the
-			// initial callback can be answered 404. A timer fires after those continuations.
-			setTimeout(() => {
-				// The work reports its own failures; a rejection here would be an unhandled one.
-				work().catch(() => {});
-			}, 0);
-		});
-	// Logging is best-effort: a throwing sink must not turn an interaction into a 5xx.
-	const log: Log = (entry) => {
-		try {
-			deps.log(entry);
-		} catch {
-			// nothing else to do with a broken log
-		}
-	};
+	const { defer, log } = deps;
 	const forms = new Map<string, FormContext>();
 
 	function remember(id: string, context: FormContext): void {

@@ -126,7 +126,13 @@ describe('checkHealth: давность сверки', () => {
 		};
 		await check(T0 + 30 * HOUR, T0);
 		expect(logs).toEqual([
-			{ event: 'watchdog.failed', level: 'error', tenant: 'a', error: 'TypeError' },
+			{
+				event: 'watchdog.failed',
+				level: 'error',
+				tenant: 'a',
+				error: 'TypeError',
+				at: expect.stringMatching(/^test\/watchdog\.test\.ts:\d+$/),
+			},
 			{ event: 'watchdog.stale_sync', level: 'error', tenant: 'b', hours: 30 },
 		]);
 	});
@@ -141,7 +147,13 @@ describe('checkHealth: давность сверки', () => {
 		};
 		await check(T0 + 30 * HOUR, T0);
 		expect(logs).toEqual([
-			{ event: 'watchdog.failed', level: 'error', tenant: 'a', error: 'TypeError' },
+			{
+				event: 'watchdog.failed',
+				level: 'error',
+				tenant: 'a',
+				error: 'TypeError',
+				at: expect.stringMatching(/^test\/watchdog\.test\.ts:\d+$/),
+			},
 			{ event: 'watchdog.stale_sync', level: 'error', tenant: 'b', hours: 30 },
 		]);
 	});

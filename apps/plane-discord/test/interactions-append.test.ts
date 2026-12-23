@@ -7,6 +7,7 @@ import { createInteractionHandler } from '../src/discord/interactions.ts';
 import { CYRILLIC } from '@alxwlw/plane-kit/testing';
 import { DiscordApiError } from '../src/discord/rest.ts';
 import { createHandler } from '../src/server.ts';
+import { configOf } from './config-fixture.ts';
 import {
 	field,
 	GUILD,
@@ -364,11 +365,12 @@ describe('createInteractionHandler: append replies in English', () => {
 });
 
 describe('createHandler: маршрут /discord/interactions', () => {
-	async function serverWith(interactions?: (req: Request) => Promise<Response>) {
+	async function serverWith(interactions: (req: Request) => Promise<Response>) {
 		const logs: LogEntry[] = [];
 		const handler = createHandler({
 			webhook: async () => new Response('ok'),
 			interactions,
+			config: configOf(),
 			log: (e) => logs.push(e),
 		});
 		return { handler, logs };
@@ -376,7 +378,7 @@ describe('createHandler: маршрут /discord/interactions', () => {
 	const post = (path = '/discord/interactions') =>
 		new Request(`http://x.test${path}`, { method: 'POST', body: '{}' });
 
-	test('POST уходит в обработчик interactions; GET → 405; без обработчика → 404', async () => {
+	test('POST уходит в обработчик interactions; GET → 405; чужой путь → 404', async () => {
 		const seen: string[] = [];
 		const { handler } = await serverWith(async (req) => {
 			seen.push(new URL(req.url).pathname);
@@ -387,7 +389,6 @@ describe('createHandler: маршрут /discord/interactions', () => {
 		expect(seen).toEqual(['/discord/interactions']);
 		expect((await handler(new Request('http://x.test/discord/interactions'))).status).toBe(405);
 		expect((await handler(post('/discord/other'))).status).toBe(404);
-		expect((await (await serverWith()).handler(post())).status).toBe(404);
 	});
 
 	test('обработчик бросил → 500 без текста ошибки, строка в логе', async () => {

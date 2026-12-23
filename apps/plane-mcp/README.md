@@ -184,7 +184,15 @@ Below, `acme` is the tenant id and `example-ws` the Plane workspace slug.
 
    `docker logs plane-mcp` shows the `listening` line with `"id":"acme"`.
 
-6. **Check** from a container on the same network (the service answers `/healthz` with `ok`):
+   A stop (`SIGTERM` or `SIGINT`: a new image, a restart) refuses new connections, waits up to 8 s for the calls in
+   flight and logs `stopped` with `"drained":true`; if a call did not finish in that time, the line is a `warn` with
+   `"drained":false` and the call gets no answer (a write may or may not have reached Plane: check before retrying).
+   A step of the stop that fails logs `stop.failed`, the other steps still run and the exit code is 1. Do not set
+   `stop_grace_period` (or `docker stop -t`) below 10 s, the Docker default: the container could be killed before the
+   stop has finished.
+
+6. **Check** from a container on the same network (the service answers `GET` and `HEAD /healthz` with `ok`, any
+   other method with 405):
 
    ```bash
    H='Content-Type: application/json'; A='Accept: application/json, text/event-stream'

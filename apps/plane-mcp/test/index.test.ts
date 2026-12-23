@@ -1,17 +1,12 @@
-import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
 
 import type { Fetch } from '@alxwlw/plane-app';
 import type { LogEntry } from '@alxwlw/plane-kit/log';
+import type { Service } from '@alxwlw/plane-kit/service';
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 
-import {
-	IDLE_TIMEOUT_S,
-	installProcessHandlers,
-	type Service,
-	startService,
-} from '../src/index.ts';
-import { callTool } from './rpc.ts';
+import { IDLE_TIMEOUT_S, startService } from '../src/index.ts';
+import { callTool, MCP_HEADERS } from './rpc.ts';
 
 const APP = join(import.meta.dir, '..');
 const ENTRY = join(APP, 'src', 'main.ts');
@@ -120,6 +115,80 @@ async function start(
 	return { service, reads };
 }
 
+/**
+ * `plane_create_item` whose client hangs up while Plane still holds the project list; `post` answers the create.
+ * Returns once the server has seen the client go. `seen` holds the log events and Plane's POST, in order.
+ */
+async function abandonedCreate(post: () => Response) {
+	const plane = fakePlane();
+	const listed = Promise.withResolvers<void>();
+	const reached = Promise.withResolvers<void>();
+	const gone = Promise.withResolvers<void>();
+	const seen: Record<string, unknown>[] = [];
+	const fetch: Fetch = async (url, init) => {
+		if (url.includes('/projects/?')) {
+			reached.resolve();
+			await listed.promise;
+		}
+		if (init.method === 'POST' && url.includes('/work-items/')) {
+			seen.push({ event: 'POST' });
+			return post();
+		}
+		return plane.fetch(url, init);
+	};
+	const serve = Bun.serve.bind(Bun);
+	const spy = spyOn(Bun, 'serve').mockImplementation(((options: Parameters<typeof serve>[0]) => {
+		const handle = options.fetch as (req: Request, srv: unknown) => unknown;
+		return serve({
+			...options,
+			fetch: (req: Request, srv: unknown) => {
+				req.signal.addEventListener('abort', () => gone.resolve());
+				return handle(req, srv);
+			},
+		} as never);
+	}) as never);
+	let started: Awaited<ReturnType<typeof start>>;
+	try {
+		started = await start(tenantsFile(ACME), fetch, (line) => seen.push(JSON.parse(line)));
+	} finally {
+		spy.mockRestore();
+	}
+	const { service } = started;
+	const client = new AbortController();
+	const call = globalThis
+		.fetch(`http://127.0.0.1:${service.port}/mcp`, {
+			method: 'POST',
+			signal: client.signal,
+			headers: { ...MCP_HEADERS, Host: 'plane-mcp' },
+			body: JSON.stringify({
+				jsonrpc: '2.0',
+				id: 1,
+				method: 'tools/call',
+				params: { name: 'plane_create_item', arguments: { project: 'WEB', title: 'x' } },
+			}),
+		})
+		.then((res) => res.text())
+		.catch(() => {});
+	await reached.promise;
+	client.abort();
+	await Promise.all([call, gone.promise]);
+	return { service, seen, listed };
+}
+
+/** Stops while the call still waits for Plane, lets Plane answer, and returns what happened after that. */
+async function stopDuring({ service, seen, listed }: Awaited<ReturnType<typeof abandonedCreate>>) {
+	const before = seen.length;
+	const stopped = service.stop();
+	// A stop that does not wait for the call is over long before this.
+	const early = await Promise.race([
+		stopped.then(() => 'stopped'),
+		Bun.sleep(100).then(() => 'waiting'),
+	]);
+	listed.resolve();
+	await stopped;
+	return { early, after: seen.slice(before).map(({ ts: _ts, ms: _ms, ...rest }) => rest) };
+}
+
 describe('startService', () => {
 	test('the service wires auth, scopes and the Plane API', async () => {
 		const plane = fakePlane();
@@ -177,7 +246,17 @@ describe('startService', () => {
 
 	test('each tenant gets its own token and workspace', async () => {
 		const plane = fakePlane();
-		const { service } = await start(tenantsFile(ACME, BETA), plane.fetch);
+		const lines: string[] = [];
+		const { service } = await start(tenantsFile(ACME, BETA), plane.fetch, (line) =>
+			lines.push(line),
+		);
+		expect(JSON.parse(lines[0] ?? '{}')).toMatchObject({
+			event: 'listening',
+			tenants: [
+				{ id: 'acme', workspace: 'example-ws' },
+				{ id: 'beta', workspace: 'beta-ws' },
+			],
+		});
 		const answer = await callTool({ port: service.port }, 'plane_projects');
 		expect(JSON.parse(answer.text)).toEqual({
 			projects: [
@@ -281,6 +360,69 @@ describe('startService', () => {
 		expect(after).toBe('refused');
 	});
 
+	test('a call that outlives the limit does not hold the stop', async () => {
+		const plane = fakePlane();
+		const answered = Promise.withResolvers<void>();
+		const reached = Promise.withResolvers<void>();
+		// Plane does not answer until the stop is over.
+		const hanging: Fetch = async (url, init) => {
+			reached.resolve();
+			await answered.promise;
+			return plane.fetch(url, init);
+		};
+		const lines: string[] = [];
+		const service = await startService(ENV, {
+			readFile: () => tenantsFile(ACME),
+			fetch: hanging,
+			write: (line) => lines.push(line),
+			listenPort: 0,
+			drainMs: 20,
+		});
+		const call = callTool({ port: service.port }, 'plane_projects');
+		await reached.promise;
+		const outcome = await Promise.race([
+			service.stop().then(() => 'stopped'),
+			Bun.sleep(1_000).then(() => 'held'),
+		]);
+		const last: unknown = JSON.parse(lines.at(-1) ?? '{}');
+		// Lets the call end before the assertions, so that nothing outlives the test.
+		answered.resolve();
+		await call;
+		expect(outcome).toBe('stopped');
+		expect(last).toEqual({
+			ts: expect.any(String),
+			event: 'stopped',
+			level: 'warn',
+			drained: false,
+		});
+	});
+
+	test('a stop waits for a tool call whose client has gone', async () => {
+		const call = await abandonedCreate(() =>
+			Response.json({ id: ITEM, sequence_id: 32 }, { status: 201 }),
+		);
+		expect(await stopDuring(call)).toEqual({
+			early: 'waiting',
+			after: [
+				{ event: 'POST' },
+				{ event: 'tool', tool: 'plane_create_item', ok: true },
+				{ event: 'stopped', drained: true },
+			],
+		});
+	});
+
+	test('a call that fails after its client has gone does not make the stop reject', async () => {
+		const call = await abandonedCreate(() => new Response('broken', { status: 500 }));
+		expect(await stopDuring(call)).toEqual({
+			early: 'waiting',
+			after: [
+				{ event: 'POST' },
+				{ event: 'tool', tool: 'plane_create_item', ok: false },
+				{ event: 'stopped', drained: true },
+			],
+		});
+	});
+
 	test('a bad config is a rejection, not a throw', async () => {
 		let started: Promise<Service> | undefined;
 		expect(() => {
@@ -298,14 +440,21 @@ describe('startService', () => {
 
 	test('without listenPort the service listens on PORT of the env it was given', async () => {
 		const port = freePort();
+		const lines: string[] = [];
 		// Not the runner's own environment: Bun.serve would read PORT there by itself.
 		const service = await startService(
 			{ ...ENV, PORT: String(port) },
-			{ readFile: () => tenantsFile(ACME), fetch: fakePlane().fetch, write: () => {} },
+			{
+				readFile: () => tenantsFile(ACME),
+				fetch: fakePlane().fetch,
+				write: (line) => lines.push(line),
+			},
 		);
 		running.push(service);
 		expect(service.port).toBe(port);
+		// 127.0.0.1 is not an allowed host: the container health check calls the service by its own address.
 		expect(await (await fetch(`http://127.0.0.1:${port}/healthz`)).text()).toBe('ok');
+		expect(lines.map((line) => (JSON.parse(line) as LogEntry).event)).toEqual(['listening']);
 	});
 
 	test('a broken log does not break the service or a tool call', async () => {
@@ -321,30 +470,6 @@ describe('startService', () => {
 	});
 });
 
-describe('installProcessHandlers', () => {
-	test('a stray rejection is one line with its class name; SIGTERM and SIGINT shut down', () => {
-		const proc = new EventEmitter();
-		const lines: LogEntry[] = [];
-		let shutdowns = 0;
-		installProcessHandlers(
-			proc,
-			(entry) => lines.push(entry),
-			() => void shutdowns++,
-		);
-		proc.emit('unhandledRejection', new RangeError('the text of a title'));
-		proc.emit('unhandledRejection', 'not an error');
-		expect(lines).toEqual([
-			{ event: 'unhandled.rejection', level: 'error', error: 'RangeError' },
-			{ event: 'unhandled.rejection', level: 'error', error: 'unknown' },
-		]);
-		expect(shutdowns).toBe(0);
-		proc.emit('SIGTERM');
-		expect(shutdowns).toBe(1);
-		proc.emit('SIGINT');
-		expect(shutdowns).toBe(2);
-	});
-});
-
 // The real entry point in a child process.
 function freePort(): number {
 	const probe = Bun.serve({ port: 0, fetch: () => new Response('') });
@@ -355,7 +480,7 @@ function freePort(): number {
 
 function spawn(env: Record<string, string>) {
 	// process.execPath is the bun running this test: no PATH lookup, no shim that needs its own HOME.
-	return Bun.spawn([process.execPath, ENTRY], {
+	return Bun.spawn([process.execPath, '--no-orphans', ENTRY], {
 		cwd: APP,
 		env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', ...env },
 		stdout: 'pipe',
