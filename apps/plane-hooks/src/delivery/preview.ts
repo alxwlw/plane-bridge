@@ -2,14 +2,14 @@ import { esc, link, p } from '@alxwlw/plane-kit/html';
 
 import type { GitHubApi } from '../github/client.ts';
 import { type Messages, messages } from '../i18n.ts';
-import type { VercelHookEvent, VercelPreview } from '../vercel.ts';
+import { madeByVercel } from '../rollout.ts';
+import type { VercelPreview, VercelSwitch } from '../vercel.ts';
 import type { DeployFact } from './deploy.ts';
 import { ownedKeys } from './keys.ts';
 import { tolerateGone } from './pr.ts';
 import { SOURCE, type SyncDeps } from './sync.ts';
 
 const DEPLOYMENTS_CHECKED = 20;
-const VERCEL_BOT = 'vercel[bot]';
 
 export type PreviewResult = { key: string; action: 'created' | 'updated' | 'noop' };
 
@@ -82,33 +82,34 @@ export async function handlePreview(
 
 /**
  * The GitHub deploy a Vercel promote / rollback stands for. `at` is the time of the promote/rollback event itself
- * (`event.at`): handleDeploy orders deploys by it and drops a fact older than its cursor as stale, so neither the
+ * (`switched.at`): handleDeploy orders deploys by it and drops a fact older than its cursor as stale, so neither the
  * processing time nor the deployment's creation time may stand in. `deploymentId` is null — GitHub has no record
  * of the switch. The environment is the one where `vercel[bot]` has a Deployment record of `sha`. Observed on the
  * GitHub API rows: `Production` for a repository with one Vercel project (older records `Production – <project>`), and
  * `Production – <project>` for the projects of a repository with several; a preview is `Preview`. The
  * promote and rollback bodies are not captured live — per the Vercel docs a rollback carries only
- * `fromDeploymentId` / `toDeploymentId`, no sha, and the server answers it before this function with a
+ * `fromDeploymentId` / `toDeploymentId`, no sha, so it never gets here: the server answers it with a
  * `vercel.rollback.unresolved` warn line (resolving the id would need a Vercel API key). No repo, sha or such a
  * record → null. A deployment whose creator is gone (null) is not `vercel[bot]`.
  */
 export async function vercelDeployFact(
 	github: GitHubApi,
-	event: Extract<VercelHookEvent, { kind: 'promoted' | 'rolled_back' }>,
+	switched: VercelSwitch,
 ): Promise<DeployFact | null> {
-	if (event.repo === null || event.sha === null) return null;
-	for (const environment of ['Production', `Production – ${event.project}`]) {
-		const found = (await github.listDeployments(event.repo, environment, DEPLOYMENTS_CHECKED)).some(
-			(deployment) => deployment.sha === event.sha && deployment.creator === VERCEL_BOT,
+	const { repo, sha } = switched;
+	if (repo === null || sha === null) return null;
+	for (const environment of ['Production', `Production – ${switched.project}`]) {
+		const found = (await github.listDeployments(repo, environment, DEPLOYMENTS_CHECKED)).some(
+			(deployment) => deployment.sha === sha && madeByVercel(deployment.creator),
 		);
 		if (found)
 			return {
-				repo: event.repo,
+				repo,
 				environment,
-				sha: event.sha,
+				sha,
 				deploymentId: null,
-				logUrl: event.url,
-				at: event.at,
+				logUrl: switched.url,
+				at: switched.at,
 			};
 	}
 	return null;

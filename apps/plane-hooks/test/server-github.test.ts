@@ -202,7 +202,7 @@ describe('GitHub: деплой', () => {
 		return { w, id, status };
 	}
 
-	test('GitHub: deployment_status success — Выкачено, переход и строка annotation deploy с title, env, sha', async () => {
+	test('GitHub: deployment_status success — Выкачено, переход, строка deploy и метка deploy.marked', async () => {
 		const { w, id, status } = deployWorld();
 		expect((await w.send(githubRequest('deployment_status', status()))).status).toBe(202);
 		expect(stateOf(w, id)).toBe('eng-on-staging');
@@ -219,9 +219,10 @@ describe('GitHub: деплой', () => {
 				action: 'delivered',
 				env: 'staging',
 				sha: 'a1',
-				annotation: 'deploy',
-				title: 'acme/api → staging · a1',
 			},
+		]);
+		expect(w.lines('deploy.marked').map((l) => [l.source, l.title, l.env, l.sha])).toEqual([
+			['github', 'acme/api → staging · a1', 'staging', 'a1'],
 		]);
 		expect(w.lines('delivery.noted')).toEqual([
 			{ event: 'delivery.noted', tenant: 'acme', key: 'ENG-1', kind: 'deployed', created: true },
@@ -275,65 +276,37 @@ describe('GitHub: деплой', () => {
 		expect(
 			w.plane.commentsOf(id).filter((c) => c.external_id.startsWith('deployed:')),
 		).toHaveLength(1);
-		expect(w.lines('deploy').map((l) => [l.action, l.annotation])).toEqual([
-			['delivered', 'deploy'],
-		]);
-		// The resolve failed once inside the deploy job, then its own job retried until it went through.
+		expect([w.lines('deploy').length, w.lines('deploy.marked').length]).toEqual([1, 1]);
+		// The resolve is its own job, retried alone until it went through.
 		expect(reports).toBe(3);
-		expect(w.lines('deployment.success').map((l) => [l.level, l.action, l.error])).toEqual([
-			['error', 'error', 'PlaneApiError: Plane GET /work-items/ → 503'],
-		]);
 		expect(w.lines('job.retry').map((l) => [l.label, l.error])).toEqual([
-			['incident.resolve#2', 'Plane GET /work-items/ → 503'],
+			['incident#2', 'Plane GET /work-items/ → 503'],
+			['incident#2', 'Plane GET /work-items/ → 503'],
 		]);
-		expect(w.lines('incident.resolve')).toEqual([
-			{
-				event: 'incident.resolve',
-				tenant: 'acme',
-				source: 'github',
-				key: 'deploy:acme/api:staging',
-				level: 'error',
-				action: 'error',
-				workItemId: null,
-				ms: expect.any(Number),
-				error: 'PlaneApiError: Plane GET /work-items/ → 503',
-			},
-			{
-				event: 'incident.resolve',
-				tenant: 'acme',
-				source: 'github',
-				key: 'deploy:acme/api:staging',
-				action: 'commented',
-				workItemId: 'inc-1',
-				ms: expect.any(Number),
-			},
+		const line = {
+			event: 'deployment.success',
+			tenant: 'acme',
+			source: 'github',
+			key: 'deploy:acme/api:staging',
+			ms: expect.any(Number),
+		};
+		const failed = {
+			...line,
+			level: 'error' as const,
+			action: 'error',
+			workItemId: null,
+			error: 'PlaneApiError: Plane GET /work-items/ → 503',
+		};
+		expect(w.lines('deployment.success')).toEqual([
+			failed,
+			failed,
+			{ ...line, action: 'commented', workItemId: 'inc-1' },
 		]);
 		expect([w.store.inboxPending(), w.store.inboxFailedList(), w.lines('job.dropped')]).toEqual([
 			[],
 			[],
 			[],
 		]);
-	});
-
-	test('отложенный Погас в inbox доигрывается после рестарта', async () => {
-		const path = dbFile();
-		const old = new Store(path);
-		const signal = {
-			status: 'resolved',
-			source: 'github',
-			key: 'deploy:acme/api:staging',
-			at: '2026-10-28T10:00:00.000Z',
-			noteHtml: '<p>Погас</p>',
-		};
-		old.inboxAdd('acme', 'incident.resolve', null, JSON.stringify(signal), '2026-10-28T10:00:00Z');
-		old.close();
-		const w = world({ store: new Store(path) });
-		await w.idle();
-		expect(w.lines('incident.resolve').map((l) => [l.key, l.action])).toEqual([
-			['deploy:acme/api:staging', 'noop'],
-		]);
-		expect([w.store.inboxPending(), w.store.inboxFailedList()]).toEqual([[], []]);
-		w.store.close();
 	});
 
 	test('Погас при успешном деплое — 403: без повтора, деплой сделан, warn один на причину', async () => {
@@ -392,10 +365,11 @@ describe('GitHub: деплой', () => {
 		);
 		await w.send(githubRequest('deployment_status', older));
 		expect(w.store.deployCursor('acme', 'acme/api', 'staging')?.sha).toBe('a1');
-		expect(w.lines('deploy').map((l) => [l.sha, l.action, l.annotation])).toEqual([
-			['a1', 'delivered', 'deploy'],
-			['a0', 'ignored', undefined],
+		expect(w.lines('deploy').map((l) => [l.sha, l.action])).toEqual([
+			['a1', 'delivered'],
+			['a0', 'ignored'],
 		]);
+		expect(w.lines('deploy.marked').map((l) => l.sha)).toEqual(['a1']);
 		expect(w.plane.commentsOf(id).some((c) => c.external_id.startsWith('rolledback:'))).toBe(false);
 	});
 
@@ -428,6 +402,9 @@ describe('GitHub: деплой', () => {
 			},
 		]);
 		expect(w.lines('deploy')).toEqual([]);
+		expect(w.lines('deploy.marked').map((l) => [l.title, l.env])).toEqual([
+			['Деплой упал: acme/api → production · fffffff', 'production'],
+		]);
 	});
 
 	test('прод-деплой: сбой релиза (402 на Free) — строка release warn, деплой сделан', async () => {
@@ -455,9 +432,8 @@ describe('GitHub: деплой', () => {
 				error: 'PlaneApiError: Plane GET /releases/ → 402',
 			},
 		]);
-		expect(w.lines('deploy').map((l) => [l.action, l.annotation])).toEqual([
-			['delivered', 'deploy'],
-		]);
+		expect(w.lines('deploy').map((l) => l.action)).toEqual(['delivered']);
+		expect(w.lines('deploy.marked').map((l) => l.sha)).toEqual(['p1']);
 		expect(w.store.inboxFailedList()).toEqual([]);
 
 		// The same deploy without the 402: the release line carries its id.

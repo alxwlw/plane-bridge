@@ -5,7 +5,7 @@ import { describe, expect, test } from 'bun:test';
 import { handleDeploy } from '../src/delivery/deploy.ts';
 import type { GitHubAppConfig, Tenant } from '../src/config.ts';
 import type { GitHubApp } from '../src/github/app.ts';
-import { eventDeps, githubDeployFact } from '../src/jobs.ts';
+import { eventDeps } from '../src/jobs.ts';
 import { CACHE_TTL_MS, createRuntimes, type RuntimeDeps } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
 import { serviceConfigOf, tenantOf, TEST_KEY_PEM } from './config-fixture.ts';
@@ -297,35 +297,5 @@ describe('runtime: настоящие клиенты', () => {
 		clock += 36_000_000;
 		await plane?.listProjects();
 		expect(tokens).toBe(2);
-	});
-});
-
-describe('githubDeployFact', () => {
-	test('at — created_at статуса (event.at), не создание деплоя и не время обработки', () => {
-		const fact = githubDeployFact({
-			kind: 'deployment_status',
-			appId: 1,
-			deliveryId: 'd',
-			installationId: 2,
-			deployment: {
-				id: 501,
-				repo: 'acme/api',
-				sha: 'abc',
-				environment: 'staging',
-				creator: 'github-actions[bot]',
-				description: null,
-			},
-			state: 'success',
-			logUrl: 'https://example.com/run/1',
-			at: '2026-10-28T10:06:00.000Z',
-		});
-		expect(fact).toEqual({
-			repo: 'acme/api',
-			environment: 'staging',
-			sha: 'abc',
-			deploymentId: 501,
-			logUrl: 'https://example.com/run/1',
-			at: '2026-10-28T10:06:00.000Z',
-		});
 	});
 });

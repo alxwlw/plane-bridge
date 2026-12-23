@@ -7,7 +7,8 @@ import { describe, expect, test } from 'bun:test';
 import { messages } from '../src/i18n.ts';
 import type { IncidentSignal } from '../src/incident.ts';
 import { BadPayload } from '../src/payload.ts';
-import { parseVercelEvent, type VercelHookEvent, verifyVercelSignature } from '../src/vercel.ts';
+import type { Rollout, Work } from '../src/rollout.ts';
+import { parseVercelEvent, type VercelDelivery, verifyVercelSignature } from '../src/vercel.ts';
 import { fixture, fixtureBytes } from './fixtures.ts';
 
 const SHA = '0123456789abcdef0123456789abcdef01234567';
@@ -17,7 +18,7 @@ const PREVIEW_KEY = `deploy:prj_terminal:preview:${BRANCH}`;
 async function event(
 	name: string,
 	mutate: (body: any) => void = () => undefined,
-): Promise<VercelHookEvent> {
+): Promise<VercelDelivery> {
 	const body = await fixture(name);
 	mutate(body);
 	return parseVercelEvent(body, messages('ru'));
@@ -70,38 +71,66 @@ const rollback = (mutate: (body: any) => void = () => undefined) => {
 	return parseVercelEvent(body, messages('ru'));
 };
 
+function rolloutOf(ev: VercelDelivery): Rollout {
+	if (ev.kind !== 'rollout') throw new Error(`expected rollout, got ${ev.kind}`);
+	return ev.rollout;
+}
+
+function workOf<K extends Work['kind']>(ev: VercelDelivery, kind: K): Extract<Work, { kind: K }> {
+	const { work } = rolloutOf(ev);
+	if (work?.kind !== kind) throw new Error(`expected work ${kind}, got ${work?.kind}`);
+	return work as Extract<Work, { kind: K }>;
+}
+
 describe('parseVercelEvent: деплой', () => {
-	test('превью — preview с repo, веткой, ссылкой и sha; плюс Погас для инцидента превью', async () => {
+	test('превью — live без окружения, работа preview с repo, веткой, ссылкой и sha; плюс Погас', async () => {
 		const ev = await event('vercel-deployment-succeeded.json', (b) => {
 			b.payload.target = null;
 			// по документации Vercel: метаданные деплоя githubCommitOrg/githubCommitRepo (в доках названы только githubCommitSha/Ref)
 			b.payload.deployment.meta.githubCommitOrg = 'acme';
 			b.payload.deployment.meta.githubCommitRepo = 'api';
 		});
-		if (ev.kind !== 'preview') throw new Error(`expected preview, got ${ev.kind}`);
-		expect(ev.preview).toEqual({
-			project: 'terminal',
-			repo: 'acme/api',
-			branch: BRANCH,
-			url: 'https://terminal-def456-example.vercel.app',
-			sha: SHA,
-		});
-		expect(ev.resolve).toMatchObject({
-			status: 'resolved',
-			source: 'vercel',
-			key: PREVIEW_KEY,
-			at: '2026-10-06T10:10:00.000Z',
-			noteHtml: '<p>Деплой снова проходит: <code>0123456</code></p>',
+		expect(ev).toEqual({
+			kind: 'rollout',
+			id: 'evt_ok_1',
+			rollout: {
+				source: 'vercel',
+				state: 'live',
+				environment: null,
+				sha: SHA,
+				title: 'terminal → preview · 0123456',
+				creator: null,
+				incident: {
+					event: 'deployment.succeeded',
+					signal: {
+						status: 'resolved',
+						source: 'vercel',
+						key: PREVIEW_KEY,
+						at: '2026-10-06T10:10:00.000Z',
+						noteHtml: '<p>Деплой снова проходит: <code>0123456</code></p>',
+					},
+				},
+				work: {
+					kind: 'preview',
+					preview: {
+						project: 'terminal',
+						repo: 'acme/api',
+						branch: BRANCH,
+						url: 'https://terminal-def456-example.vercel.app',
+						sha: SHA,
+					},
+				},
+			},
 		});
 	});
 
-	test('превью без git-метаданных — repo, ветка и sha null', async () => {
+	test('превью без git-метаданных — repo, ветка и sha null, в тексте id деплоя', async () => {
 		const ev = await event('vercel-deployment-succeeded.json', (b) => {
 			b.payload.target = null;
 			delete b.payload.deployment.meta;
 		});
-		if (ev.kind !== 'preview') throw new Error(`expected preview, got ${ev.kind}`);
-		expect(ev.preview).toEqual({
+		expect(rolloutOf(ev)).toMatchObject({ sha: null, title: 'terminal → preview · dpl_ok1' });
+		expect(workOf(ev, 'preview').preview).toEqual({
 			project: 'terminal',
 			repo: null,
 			branch: null,
@@ -110,80 +139,144 @@ describe('parseVercelEvent: деплой', () => {
 		});
 	});
 
-	test('прод успешен — только Погас, без заметки о выкатке', async () => {
+	test('прод успешен — built: отметку поставит promote; только Погас, без работы', async () => {
 		const ev = await event('vercel-deployment-succeeded.json');
-		if (ev.kind !== 'succeeded') throw new Error(`expected succeeded, got ${ev.kind}`);
-		expect(ev.resolve).toMatchObject({
-			status: 'resolved',
-			key: `deploy:prj_terminal:production:${BRANCH}`,
+		expect(ev).toEqual({
+			kind: 'rollout',
+			id: 'evt_ok_1',
+			rollout: {
+				source: 'vercel',
+				state: 'built',
+				environment: 'production',
+				sha: SHA,
+				title: 'terminal → production · 0123456',
+				creator: null,
+				incident: {
+					event: 'deployment.succeeded',
+					signal: expect.objectContaining({
+						status: 'resolved',
+						key: `deploy:prj_terminal:production:${BRANCH}`,
+					}),
+				},
+				work: null,
+			},
 		});
-		expect(ev.summary).toEqual({
-			title: 'terminal → production · 0123456',
-			env: 'production',
-			sha: SHA,
-		});
-		expect('note' in ev).toBe(false);
 	});
 
-	test('staging успешен — тоже только Погас', async () => {
+	test('staging успешен — live в staging', async () => {
 		const ev = await event(
 			'vercel-deployment-succeeded.json',
 			(b) => (b.payload.target = 'staging'),
 		);
-		expect(ev.kind).toBe('succeeded');
+		expect(rolloutOf(ev)).toMatchObject({
+			state: 'live',
+			environment: 'staging',
+			title: 'terminal → staging · 0123456',
+			sha: SHA,
+			incident: { event: 'deployment.succeeded' },
+			work: null,
+		});
 	});
 
-	test('ошибка — инцидент, как сейчас', async () => {
+	test('ошибка — failed с инцидентом, без работы', async () => {
 		const ev = await event('vercel-deployment-error.json');
-		if (ev.kind !== 'failed' || ev.signal.status !== 'firing')
-			throw new Error(`expected failed, got ${ev.kind}`);
-		expect(ev.signal).toMatchObject({
-			source: 'vercel',
-			key: `deploy:prj_terminal:production:${BRANCH}`,
-			occurrence: 'dpl_err1',
-			at: '2026-10-06T10:00:00.000Z',
-			title: `Деплой упал: terminal (production) · ${BRANCH}`,
-			priority: 'high',
-			label: 'deploy-failed',
+		expect(ev).toEqual({
+			kind: 'rollout',
+			id: 'evt_error_1',
+			rollout: {
+				source: 'vercel',
+				state: 'failed',
+				environment: 'production',
+				sha: SHA,
+				title: '✗ terminal → production упал · 0123456',
+				creator: null,
+				incident: {
+					event: 'deployment.error',
+					signal: expect.objectContaining({
+						status: 'firing',
+						source: 'vercel',
+						key: `deploy:prj_terminal:production:${BRANCH}`,
+						occurrence: 'dpl_err1',
+						at: '2026-10-06T10:00:00.000Z',
+						title: `Деплой упал: terminal (production) · ${BRANCH}`,
+						priority: 'high',
+						label: 'deploy-failed',
+					}),
+				},
+				work: null,
+			},
 		});
-		expect(ev.summary).toEqual({
-			title: '✗ terminal → production упал · 0123456',
-			env: 'production',
-			sha: SHA,
+	});
+
+	test('ошибка: staging — окружение staging, превью и чужой target — без окружения', async () => {
+		const environmentOf = async (target: string | null) =>
+			rolloutOf(await event('vercel-deployment-error.json', (b) => (b.payload.target = target)));
+		expect(await environmentOf('staging')).toMatchObject({
+			state: 'failed',
+			environment: 'staging',
 		});
+		for (const target of [null, 'canary']) {
+			expect(await environmentOf(target)).toMatchObject({
+				state: 'failed',
+				environment: null,
+				title: '✗ terminal → preview упал · 0123456',
+				work: null,
+			});
+		}
+	});
+
+	test('id события: не строка или пусто — null', async () => {
+		for (const id of [undefined, '', 7, null]) {
+			const ev = await event('vercel-deployment-error.json', (b) => (b.id = id));
+			expect(ev).toMatchObject({ kind: 'rollout', id: null });
+			expect(promoted((b) => (b.id = id))).toMatchObject({ kind: 'rollout', id: null });
+		}
 	});
 });
 
 describe('parseVercelEvent: promote и rollback', () => {
-	test('promote — свой kind с repo, sha, временем события и ссылкой', () => {
+	test('promote — live в production, работа switch с repo, sha, временем события и ссылкой', () => {
 		expect(promoted()).toEqual({
-			kind: 'promoted',
-			project: 'terminal',
-			repo: 'acme/api',
-			sha: SHA,
-			at: '2026-10-06T10:20:00.000Z',
-			url: 'https://terminal-prom-example.vercel.app',
+			kind: 'rollout',
+			id: 'evt_promoted_1',
+			rollout: {
+				source: 'vercel',
+				state: 'live',
+				environment: 'production',
+				sha: SHA,
+				title: 'terminal → production · 0123456',
+				creator: null,
+				incident: null,
+				work: {
+					kind: 'switch',
+					switched: {
+						kind: 'promoted',
+						project: 'terminal',
+						repo: 'acme/api',
+						sha: SHA,
+						at: '2026-10-06T10:20:00.000Z',
+						url: 'https://terminal-prom-example.vercel.app',
+					},
+				},
+			},
 		});
 	});
 
-	test('promote без githubCommitOrg/Repo и sha — repo и sha null', () => {
+	test('promote без githubCommitOrg/Repo и sha — repo и sha null, в тексте id деплоя', () => {
 		const ev = promoted((b) => (b.payload.deployment.meta = {}));
-		expect(ev).toMatchObject({ kind: 'promoted', repo: null, sha: null });
+		expect(rolloutOf(ev)).toMatchObject({ sha: null, title: 'terminal → production · dpl_prom1' });
+		expect(workOf(ev, 'switch').switched).toMatchObject({ repo: null, sha: null });
 		// Half a repository name is no repository.
 		const orgOnly = promoted((b) => delete b.payload.deployment.meta.githubCommitRepo);
-		expect(orgOnly).toMatchObject({ repo: null, sha: SHA });
+		expect(workOf(orgOnly, 'switch').switched).toMatchObject({ repo: null, sha: SHA });
 		const repoOnly = promoted((b) => delete b.payload.deployment.meta.githubCommitOrg);
-		expect(repoOnly).toMatchObject({ repo: null });
+		expect(workOf(repoOnly, 'switch').switched).toMatchObject({ repo: null });
 	});
 
-	test('rollback — свой kind; тела deployment в документации нет, sha и url null', () => {
+	test('rollback без sha — unresolved; тела deployment в документации нет', () => {
 		expect(rollback()).toEqual({
-			kind: 'rolled_back',
+			kind: 'unresolved',
 			project: 'prj_terminal',
-			repo: null,
-			sha: null,
-			at: '2026-10-06T10:36:40.000Z',
-			url: null,
 			toDeploymentId: 'dpl_old',
 		});
 	});
@@ -193,10 +286,10 @@ describe('parseVercelEvent: promote и rollback', () => {
 			delete b.payload.project;
 			b.payload.deployment = { name: 'terminal' };
 		});
-		expect(ev).toMatchObject({ kind: 'rolled_back', project: 'terminal' });
+		expect(ev).toMatchObject({ kind: 'unresolved', project: 'terminal' });
 	});
 
-	test('rollback с телом deployment — sha и repo оттуда', () => {
+	test('rollback с телом deployment — sha и repo оттуда, выкат в production', () => {
 		const ev = rollback((b) => {
 			b.payload.deployment = {
 				id: 'dpl_old',
@@ -206,20 +299,34 @@ describe('parseVercelEvent: promote и rollback', () => {
 			};
 		});
 		expect(ev).toEqual({
-			kind: 'rolled_back',
-			project: 'terminal',
-			repo: 'acme/api',
-			sha: SHA,
-			at: '2026-10-06T10:36:40.000Z',
-			url: 'https://terminal-old-example.vercel.app',
-			toDeploymentId: 'dpl_old',
+			kind: 'rollout',
+			id: 'evt_rollback_1',
+			rollout: {
+				source: 'vercel',
+				state: 'live',
+				environment: 'production',
+				sha: SHA,
+				title: 'terminal → production · 0123456',
+				creator: null,
+				incident: null,
+				work: {
+					kind: 'switch',
+					switched: {
+						kind: 'rolled_back',
+						project: 'terminal',
+						repo: 'acme/api',
+						sha: SHA,
+						at: '2026-10-06T10:36:40.000Z',
+						url: 'https://terminal-old-example.vercel.app',
+					},
+				},
+			},
 		});
 	});
 
 	test('время promote — из createdAt самого события, ISO-строка тоже; без createdAt — BadPayload', () => {
-		expect(promoted((b) => (b.createdAt = '2026-10-06T10:00:00+03:00'))).toMatchObject({
-			at: '2026-10-06T07:00:00.000Z',
-		});
+		const iso = promoted((b) => (b.createdAt = '2026-10-06T10:00:00+03:00'));
+		expect(workOf(iso, 'switch').switched.at).toBe('2026-10-06T07:00:00.000Z');
 		expect(() => promoted((b) => delete b.createdAt)).toThrow(BadPayload);
 		expect(() => rollback((b) => (b.createdAt = 'вчера'))).toThrow(BadPayload);
 	});
@@ -292,15 +399,16 @@ const KEY = `deploy:prj_terminal:production:${BRANCH}`;
 const sign = (raw: Uint8Array, secret = SECRET) =>
 	createHmac('sha1', secret).update(raw).digest('hex');
 
-function failed(ev: VercelHookEvent): Extract<IncidentSignal, { status: 'firing' }> {
-	if (ev.kind !== 'failed' || ev.signal.status !== 'firing')
-		throw new Error(`expected failed, got ${ev.kind}`);
-	return ev.signal;
+function failed(ev: VercelDelivery): Extract<IncidentSignal, { status: 'firing' }> {
+	const signal = rolloutOf(ev).incident?.signal;
+	if (signal?.status !== 'firing') throw new Error(`expected firing, got ${signal?.status}`);
+	return signal;
 }
 
-function succeeded(ev: VercelHookEvent): Extract<VercelHookEvent, { kind: 'succeeded' }> {
-	if (ev.kind !== 'succeeded') throw new Error(`expected succeeded, got ${ev.kind}`);
-	return ev;
+function succeeded(ev: VercelDelivery): Extract<IncidentSignal, { status: 'resolved' }> {
+	const signal = rolloutOf(ev).incident?.signal;
+	if (signal?.status !== 'resolved') throw new Error(`expected resolved, got ${signal?.status}`);
+	return signal;
 }
 
 describe('verifyVercelSignature', () => {
@@ -497,37 +605,24 @@ describe('deployment.error: границы и экранирование', () =>
 
 describe('deployment.succeeded: Погас и сводка', () => {
 	test('восстановление без срабатывания: ключ, время события, sha7; без occurrence', async () => {
-		const ev = succeeded(await event('vercel-deployment-succeeded.json'));
-		expect(ev.resolve).toEqual({
+		const signal = succeeded(await event('vercel-deployment-succeeded.json'));
+		expect(signal).toEqual({
 			status: 'resolved',
 			source: 'vercel',
 			key: KEY,
 			at: '2026-10-06T10:10:00.000Z',
 			noteHtml: '<p>Деплой снова проходит: <code>0123456</code></p>',
 		});
-		expect('occurrence' in ev.resolve).toBe(false);
+		expect('occurrence' in signal).toBe(false);
 	});
 
-	test('без git-метаданных: в восстановлении и в сводке id деплоя, sha нет', async () => {
-		const ev = succeeded(
-			await event('vercel-deployment-succeeded.json', (b) => delete b.payload.deployment.meta),
+	test('без git-метаданных: в восстановлении и в тексте отметки id деплоя, sha нет', async () => {
+		const ev = await event(
+			'vercel-deployment-succeeded.json',
+			(b) => delete b.payload.deployment.meta,
 		);
-		expect((ev.resolve as { noteHtml: string }).noteHtml).toBe(
-			'<p>Деплой снова проходит: <code>dpl_ok1</code></p>',
-		);
-		expect(ev.summary.title).toBe('terminal → production · dpl_ok1');
-		expect(ev.summary.sha).toBeUndefined();
-	});
-
-	test('target staging попадает в env сводки', async () => {
-		const ev = succeeded(
-			await event('vercel-deployment-succeeded.json', (b) => (b.payload.target = 'staging')),
-		);
-		expect(ev.summary).toEqual({
-			title: 'terminal → staging · 0123456',
-			env: 'staging',
-			sha: SHA,
-		});
+		expect(succeeded(ev).noteHtml).toBe('<p>Деплой снова проходит: <code>dpl_ok1</code></p>');
+		expect(rolloutOf(ev)).toMatchObject({ title: 'terminal → production · dpl_ok1', sha: null });
 	});
 
 	test('url превью уже со схемой не дублирует https://', async () => {
@@ -536,8 +631,7 @@ describe('deployment.succeeded: Погас и сводка', () => {
 				b.payload.target = null;
 				b.payload.deployment.url = url;
 			});
-			if (ev.kind !== 'preview') throw new Error(`expected preview, got ${ev.kind}`);
-			return ev.preview.url;
+			return workOf(ev, 'preview').preview.url;
 		};
 		expect(await urlOf('https://x.vercel.app')).toBe('https://x.vercel.app');
 		expect(await urlOf('http://x.vercel.app')).toBe('http://x.vercel.app');
@@ -552,48 +646,33 @@ describe('parseVercelEvent: incidents by locale', () => {
 
 	test('Vercel failure in English', async () => {
 		const ev = await parse('vercel-deployment-error.json', 'en');
-		if (ev.kind !== 'failed' || ev.signal.status !== 'firing')
-			throw new Error(`expected failed, got ${ev.kind}`);
-		expect(ev.signal.title).toBe(`Deploy failed: terminal (production) · ${BRANCH}`);
-		expect(ev.signal.bodyHtml).toContain(
+		const signal = failed(ev);
+		expect(signal.title).toBe(`Deploy failed: terminal (production) · ${BRANCH}`);
+		expect(signal.bodyHtml).toContain(
 			`<p>Project: <code>terminal</code>, environment: <code>production</code>, branch: <code>${BRANCH}</code></p>`,
 		);
-		expect(ev.signal.bodyHtml).toContain(`<p>Commit: <code>${SHA}</code></p>`);
-		expect(ev.signal.bodyHtml).toContain('>Vercel inspector</a>');
-		expect(ev.signal.noteHtml).toStartWith('<p>Deploy failed: ');
-		expect(ev.summary.title).toBe('✗ terminal → production failed · 0123456');
+		expect(signal.bodyHtml).toContain(`<p>Commit: <code>${SHA}</code></p>`);
+		expect(signal.bodyHtml).toContain('>Vercel inspector</a>');
+		expect(signal.noteHtml).toStartWith('<p>Deploy failed: ');
+		expect(rolloutOf(ev).title).toBe('✗ terminal → production failed · 0123456');
 		expect(JSON.stringify(ev)).not.toMatch(CYRILLIC);
 	});
 
 	test('Vercel success note in English', async () => {
 		const ev = await parse('vercel-deployment-succeeded.json', 'en');
-		if (ev.kind !== 'succeeded') throw new Error(`expected succeeded, got ${ev.kind}`);
-		expect(ev.resolve.noteHtml).toBe('<p>Deploy passes again: <code>0123456</code></p>');
+		expect(succeeded(ev).noteHtml).toBe('<p>Deploy passes again: <code>0123456</code></p>');
 		expect(JSON.stringify(ev)).not.toMatch(CYRILLIC);
 	});
 
 	test('Vercel signal identity does not depend on the locale', async () => {
 		for (const name of ['vercel-deployment-error.json', 'vercel-deployment-succeeded.json']) {
 			const [en, ru] = await Promise.all(LOCALES.map((l) => parse(name, l)));
-			const pick = (ev: VercelHookEvent) => {
-				const s = ev.kind === 'failed' ? ev.signal : ev.kind === 'succeeded' ? ev.resolve : null;
-				return (
-					s && {
-						status: s.status,
-						source: s.source,
-						key: s.key,
-						at: s.at,
-						env:
-							ev.kind === 'failed'
-								? ev.summary.env
-								: ev.kind === 'succeeded'
-									? ev.summary.env
-									: null,
-					}
-				);
+			const pick = (ev: VercelDelivery) => {
+				const { environment, incident } = rolloutOf(ev);
+				const s = incident!.signal;
+				return { status: s.status, source: s.source, key: s.key, at: s.at, environment };
 			};
-			expect(pick(en as VercelHookEvent)).toEqual(pick(ru as VercelHookEvent));
-			expect(pick(en as VercelHookEvent)).not.toBeNull();
+			expect(pick(en as VercelDelivery)).toEqual(pick(ru as VercelDelivery));
 		}
 	});
 });

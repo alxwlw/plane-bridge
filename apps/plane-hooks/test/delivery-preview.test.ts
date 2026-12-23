@@ -2,7 +2,7 @@ import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
 import { handlePreview, vercelDeployFact } from '../src/delivery/preview.ts';
-import type { VercelHookEvent, VercelPreview } from '../src/vercel.ts';
+import type { VercelPreview, VercelSwitch } from '../src/vercel.ts';
 import { tenantOf } from './config-fixture.ts';
 import { deliveryWorld } from './delivery-world.ts';
 
@@ -178,8 +178,7 @@ describe('handlePreview', () => {
 	});
 });
 
-type Switch = Extract<VercelHookEvent, { kind: 'promoted' | 'rolled_back' }>;
-const EVENT: Switch = {
+const EVENT: VercelSwitch = {
 	kind: 'promoted',
 	project: 'web',
 	repo: 'acme/api',
@@ -213,7 +212,7 @@ describe('vercelDeployFact', () => {
 	test('at — время самого события promote/rollback, не создания деплоя и не обработки', async () => {
 		const w = deliveryWorld();
 		w.gh.deploy('acme/api', 'Production', SHA, 'success', 'vercel[bot]');
-		const rolled: Switch = { ...EVENT, kind: 'rolled_back', at: '2026-01-02T03:04:05.000Z' };
+		const rolled: VercelSwitch = { ...EVENT, kind: 'rolled_back', at: '2026-01-02T03:04:05.000Z' };
 		expect((await vercelDeployFact(w.gh, rolled))?.at).toBe('2026-01-02T03:04:05.000Z');
 	});
 

@@ -12,12 +12,24 @@ const COMPARE_MAX_COMMITS = 250;
 
 type StoredDeployment = Deployment & { states: DeploymentState[] };
 
+/** One status written with `createDeploymentStatus`: what GitHub would send back as `deployment_status`. */
+export type SentStatus = {
+	repo: string;
+	deploymentId: number;
+	sha: string;
+	environment: string;
+	state: 'success' | 'failure';
+	logUrl: string | null;
+};
+
 /**
  * In-memory GitHub: a commit graph (shared by all repos), pulls and deployments.
  * `calls` logs every API call as `<method> <repo> <args>`.
  */
 export class FakeGitHub implements GitHubApi {
 	readonly calls: string[] = [];
+	/** Called at the end of `createDeploymentStatus`, and awaited. */
+	onStatus: ((status: SentStatus) => Promise<void>) | null = null;
 	readonly #commits = new Map<string, { parents: string[]; message: string }>();
 	readonly #pulls = new Map<string, Pull>();
 	/** Branch commits of merged PRs: GitHub reports the PR for them too, not only for the merge commit. */
@@ -198,7 +210,10 @@ export class FakeGitHub implements GitHubApi {
 		logUrl: string | null,
 	): Promise<void> {
 		this.calls.push(`createDeploymentStatus ${repo} ${deploymentId} ${state} ${logUrl ?? '-'}`);
-		this.#find(repo, deploymentId).states.push(state);
+		const deployment = this.#find(repo, deploymentId);
+		deployment.states.push(state);
+		const { sha, environment } = deployment;
+		await this.onStatus?.({ repo, deploymentId, sha, environment, state, logUrl });
 	}
 
 	#find(repo: string, id: number): StoredDeployment {

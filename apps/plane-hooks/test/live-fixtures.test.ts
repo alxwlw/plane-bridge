@@ -7,7 +7,7 @@ import { parseGitHubDelivery } from '../src/github/webhook.ts';
 import { messages } from '../src/i18n.ts';
 import { parseVercelEvent } from '../src/vercel.ts';
 import { fixture } from './fixtures.ts';
-import { dokployRequest, githubRequest, vercelRequest, world } from './server-harness.ts';
+import { dokployRequest, githubRequest, tenantOf, vercelRequest, world } from './server-harness.ts';
 
 const APP_ID = 1_000_001;
 
@@ -46,15 +46,22 @@ describe('Vercel: живые доставки (API-передеплой прев
 		const { body } = await fixture('vercel-preview-succeeded.json');
 		const event = parseVercelEvent(body, messages('ru'));
 		expect(event).toMatchObject({
-			kind: 'preview',
-			preview: {
-				project: 'app1',
-				repo: 'acme/api',
-				branch: 'feat/branch-1',
-				url: 'https://deployment-2.vercel.app',
-				sha: body.payload.deployment.meta.githubCommitSha,
+			kind: 'rollout',
+			id: 'evt_example1',
+			rollout: {
+				environment: null,
+				incident: { signal: { key: 'deploy:prj_example1:preview:feat/branch-1' } },
+				work: {
+					kind: 'preview',
+					preview: {
+						project: 'app1',
+						repo: 'acme/api',
+						branch: 'feat/branch-1',
+						url: 'https://deployment-2.vercel.app',
+						sha: body.payload.deployment.meta.githubCommitSha,
+					},
+				},
 			},
-			resolve: { key: 'deploy:prj_example1:preview:feat/branch-1' },
 		});
 		expect(body.payload.deployment.meta.githubPrId).toBeString();
 		expect(body.payload.target).toBeNull();
@@ -74,12 +81,13 @@ describe('Vercel: живые доставки (API-передеплой прев
 		const w = world();
 		const id = w.plane.addWorkItem('ENG-7', 'In Progress');
 		const res = await w.send(vercelRequest('acme', body));
-		expect([res.status, await res.text()]).toEqual([200, 'ok']);
+		expect([res.status, await res.text()]).toEqual([202, 'accepted']);
 		expect(w.plane.commentsOf(id).map((c) => c.external_id)).toEqual([`preview:${id}:app1`]);
 
 		const created = await fixture('vercel-created.json');
 		const ignored = await w.send(vercelRequest('acme', created.body));
 		expect([ignored.status, await ignored.text()]).toEqual([200, 'ignored']);
+		expect(w.store.inboxPending()).toEqual([]);
 	});
 });
 
@@ -115,13 +123,23 @@ describe('deployment_status от vercel[bot] (Preview)', () => {
 });
 
 describe('Dokploy: App Deploy compose-приложения', () => {
-	test('разбор: deployed с именем приложения, временем и ссылкой на деплой', async () => {
+	test('разбор: built с именем приложения, временем и ссылкой на деплой', async () => {
 		const { body } = await fixture('dokploy-deploy.json');
-		expect(parseDokployWebhook(body, messages('ru'))).toMatchObject({
-			kind: 'deployed',
-			app: 'example-app-1',
-			at: '2026-10-29T02:58:22.912Z',
-			url: 'https://host1.example.com/dashboard/project/id1/environment/id2/services/compose/id3?tab=deployments',
+		expect(parseDokployWebhook(body, tenantOf())).toMatchObject({
+			kind: 'rollout',
+			rollout: {
+				state: 'built',
+				environment: null,
+				title: 'example-app-1',
+				work: {
+					kind: 'record',
+					build: {
+						app: 'example-app-1',
+						at: '2026-10-29T02:58:22.912Z',
+						url: 'https://host1.example.com/dashboard/project/id1/environment/id2/services/compose/id3?tab=deployments',
+					},
+				},
+			},
 		});
 	});
 
@@ -132,7 +150,7 @@ describe('Dokploy: App Deploy compose-приложения', () => {
 		const sha = fakeSha('head');
 		w.gh.branch('acme/api', 'main', sha);
 		const res = await w.send(dokployRequest('acme', body));
-		expect([res.status, await res.text()]).toEqual([200, 'ok']);
+		expect([res.status, await res.text()]).toEqual([202, 'accepted']);
 		expect(w.gh.calls.filter((c) => c.startsWith('create'))[0]).toBe(
 			`createDeployment acme/api production ${sha}`,
 		);
@@ -185,7 +203,8 @@ describe('Vercel: instant rollback (по документации Vercel: тол
 				githubCommitSha: fakeSha('old'),
 			},
 		};
-		await w.send(vercelRequest('acme', withSha));
+		const rolled = await w.send(vercelRequest('acme', withSha));
+		expect([rolled.status, await rolled.text()]).toEqual([202, 'accepted']);
 		const promoted = {
 			id: 'evt_promoted_doc',
 			type: 'deployment.promoted',
@@ -196,7 +215,7 @@ describe('Vercel: instant rollback (по документации Vercel: тол
 			},
 		};
 		const res = await w.send(vercelRequest('acme', promoted));
-		expect(res.status).toBe(200);
+		expect([res.status, await res.text()]).toEqual([202, 'accepted']);
 		expect(w.lines('vercel.rollback.unresolved')).toEqual([]);
 		expect(w.lines('vercel.switch').map((l) => [l.kind, l.action])).toEqual([
 			['rolled_back', 'no_deploy'],
@@ -209,6 +228,7 @@ describe('Vercel: instant rollback (по документации Vercel: тол
 			},
 			messages('ru'),
 		);
-		expect(parsed).not.toHaveProperty('toDeploymentId');
+		// A stray toDeploymentId on a promote reaches neither the delivery nor the queued switch.
+		expect(JSON.stringify(parsed)).not.toContain('dpl_stray');
 	});
 });

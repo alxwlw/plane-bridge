@@ -7,7 +7,7 @@ const SCHEMA_VERSION = 2;
 /** How long a write waits for another connection's lock before "database is locked". */
 const BUSY_TIMEOUT_MS = 5_000;
 const DAY_MS = 86_400_000;
-/** Done deliveries stay this long: a GitHub redelivery within the window is recognised as a duplicate. */
+/** Done deliveries stay this long: a repeat of a keyed one (GitHub delivery, check run, Vercel event) is a duplicate. */
 const KEEP_DONE_MS = 14 * DAY_MS;
 const KEEP_JOURNAL_MS = 180 * DAY_MS;
 
@@ -60,7 +60,8 @@ export class Store {
 			)`);
 		}
 		if (version < 2) {
-			// delivery_id is GitHub's x-github-delivery; NULL (Vercel, Dokploy) never collides with another row.
+			// delivery_id is the key of one event: a GitHub delivery, a check run, a Vercel event, the incident of a
+			// rollout; NULL (no key) never collides with another row.
 			this.#db.run(`CREATE TABLE IF NOT EXISTS inbox (
 				id INTEGER PRIMARY KEY AUTOINCREMENT,
 				tenant TEXT NOT NULL,
@@ -88,9 +89,10 @@ export class Store {
 	}
 
 	/**
-	 * Records an accepted delivery as pending and returns its id. A GitHub delivery id seen before answers null
-	 * when that delivery is done or still pending (a redelivery must not run it twice); a failed one is reset to
-	 * pending with the new payload and runs again under its old id.
+	 * Records an accepted event as pending and returns its id. `deliveryId` is its key (a GitHub delivery, a check
+	 * run, a Vercel event, the incident of a rollout; null — none, always recorded). A key seen before answers
+	 * null when that event is done or still pending (it must not run twice); a failed one is reset to pending with
+	 * the new payload and runs again under its old id.
 	 */
 	inboxAdd(
 		tenant: string,

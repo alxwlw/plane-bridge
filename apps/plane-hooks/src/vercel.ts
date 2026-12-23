@@ -5,13 +5,12 @@ import { esc, link, p, truncate } from '@alxwlw/plane-kit/html';
 import type { Messages } from './i18n.ts';
 import type { IncidentSignal } from './incident.ts';
 import { BadPayload, isRecord, optString } from './payload.ts';
+import type { Rollout } from './rollout.ts';
 
 const TITLE_MAX = 200;
 const BRANCH_MAX = 80;
 
 export type DeployTarget = 'production' | 'staging' | 'preview';
-/** What the Grafana annotation of one Vercel deploy shows. */
-export type DeploySummary = { title: string; env: string; sha?: string };
 
 /** 40 hex digits — the only shape an HMAC-SHA1 signature can take; anything else fails before the body is read. */
 export function isVercelSignatureShaped(header: string | null): header is string {
@@ -38,35 +37,35 @@ export type VercelPreview = {
 	url: string;
 	sha: string | null;
 };
+/** A promote or a rollback: which commit of which project now takes the traffic. */
+export type VercelSwitch = {
+	kind: 'promoted' | 'rolled_back';
+	project: string;
+	repo: string | null;
+	sha: string | null;
+	/** When the event itself happened (its own `createdAt`): the order of deploys on an environment. */
+	at: string;
+	url: string | null;
+};
 /** What a Vercel delivery means for plane-hooks: GitHub Deployments carry the deploys, Vercel adds the rest. */
-export type VercelHookEvent =
-	| { kind: 'failed'; signal: IncidentSignal; summary: DeploySummary }
-	| { kind: 'succeeded'; resolve: IncidentSignal; summary: DeploySummary }
-	| { kind: 'preview'; preview: VercelPreview; resolve: IncidentSignal }
-	| {
-			kind: 'promoted' | 'rolled_back';
-			project: string;
-			repo: string | null;
-			sha: string | null;
-			/** When the event itself happened (its own `createdAt`): the order of deploys on an environment. */
-			at: string;
-			url: string | null;
-			/** Rollback only: the deployment Vercel restores. The documented body carries no sha, only this id. */
-			toDeploymentId?: string;
-	  }
+export type VercelDelivery =
+	| { kind: 'rollout'; id: string | null; rollout: Rollout }
+	/** An instant rollback: the body names no commit. */
+	| { kind: 'unresolved'; project: string; toDeploymentId: string }
 	| { kind: 'ignored'; type: string };
 
 /**
- * Vercel account webhook → the part of it GitHub does not already tell. deployment.error opens or extends an
- * incident keyed by project + target + branch; deployment.succeeded resolves it (a preview additionally yields the
- * preview link); promote and rollback become `promoted` / `rolled_back` for the deploy path. Other types are
- * ignored. Throws BadPayload on a body Vercel would not send.
+ * Vercel account webhook → what it says about one rollout. deployment.error opens or extends an incident keyed by
+ * project + target + branch; deployment.succeeded resolves it (a preview additionally yields the preview link;
+ * production is only built, its promote says it is live); promote and rollback are the switch of production
+ * traffic. `id` is the event's own, null when the body has none. Other types are ignored. Throws BadPayload on a
+ * body Vercel would not send.
  *
  * Seen live (observed on a live preview redeploy): `payload.target` is null for a preview, `meta.githubCommitOrg` /
  * `githubCommitRepo` / `githubCommitRef` / `githubCommitSha` are present, `meta.githubPrId` is a string, and
  * `deployment.created` arrives before `deployment.succeeded` (it is ignored). promote and rollback were not captured.
  */
-export function parseVercelEvent(body: unknown, m: Messages): VercelHookEvent {
+export function parseVercelEvent(body: unknown, m: Messages): VercelDelivery {
 	if (!isRecord(body)) throw new BadPayload('vercel: body is not an object');
 	const type = optString(body.type);
 	if (type === null) throw new BadPayload('vercel: no event type');
@@ -89,7 +88,7 @@ export function parseVercelEvent(body: unknown, m: Messages): VercelHookEvent {
 	const meta = isRecord(deployment.meta) ? deployment.meta : {};
 	const ref = optString(meta.githubCommitRef);
 	const branch = ref ?? 'unknown';
-	const sha = optString(meta.githubCommitSha) ?? undefined;
+	const sha = optString(meta.githubCommitSha);
 	const sha7 = sha?.slice(0, 7);
 	const message = optString(meta.githubCommitMessage);
 	const target = deployTarget(payload.target);
@@ -98,85 +97,126 @@ export function parseVercelEvent(body: unknown, m: Messages): VercelHookEvent {
 	const key = `deploy:${projectId}:${target}:${branchKey(branch)}`;
 	const at = timestamp(body.createdAt);
 	const label = sha7 ?? deploymentId;
+	const said = {
+		source: 'vercel',
+		environment: target === 'preview' ? null : target,
+		sha,
+		creator: null,
+	} as const;
 
 	if (type === 'deployment.error') {
 		const links = [link(inspector, m.vercelInspector), link(url, url)].filter(
 			(html): html is string => html !== null,
 		);
+		const signal: IncidentSignal = {
+			status: 'firing',
+			source: 'vercel',
+			key,
+			occurrence: deploymentId,
+			at,
+			title: truncate(`${m.deployFailed}: ${name} (${target}) · ${branch}`, TITLE_MAX),
+			bodyHtml: [
+				p(m.vercelProjectHtml(name, target, branch)),
+				sha ? p(m.commitHtml(`<code>${esc(sha)}</code>`)) : '',
+				message ? p(esc(message)) : '',
+				links.length > 0 ? p(links.join(' · ')) : '',
+			].join(''),
+			noteHtml: p(
+				`${m.deployFailed}: ${link(inspector, deploymentId) ?? `<code>${esc(deploymentId)}</code>`}${sha7 ? ` · <code>${esc(sha7)}</code>` : ''}`,
+			),
+			priority: target === 'production' ? 'high' : 'medium',
+			label: 'deploy-failed',
+		};
 		return {
-			kind: 'failed',
-			signal: {
-				status: 'firing',
-				source: 'vercel',
-				key,
-				occurrence: deploymentId,
-				at,
-				title: truncate(`${m.deployFailed}: ${name} (${target}) · ${branch}`, TITLE_MAX),
-				bodyHtml: [
-					p(m.vercelProjectHtml(name, target, branch)),
-					sha ? p(m.commitHtml(`<code>${esc(sha)}</code>`)) : '',
-					message ? p(esc(message)) : '',
-					links.length > 0 ? p(links.join(' · ')) : '',
-				].join(''),
-				noteHtml: p(
-					`${m.deployFailed}: ${link(inspector, deploymentId) ?? `<code>${esc(deploymentId)}</code>`}${sha7 ? ` · <code>${esc(sha7)}</code>` : ''}`,
-				),
-				priority: target === 'production' ? 'high' : 'medium',
-				label: 'deploy-failed',
+			kind: 'rollout',
+			id: optString(body.id),
+			rollout: {
+				...said,
+				state: 'failed',
+				title: m.vercelFailedSummary(name, target, label),
+				incident: { event: 'deployment.error', signal },
+				work: null,
 			},
-			summary: { title: m.vercelFailedSummary(name, target, label), env: target, sha },
 		};
 	}
 
-	const resolve: IncidentSignal = {
+	const resolved: IncidentSignal = {
 		status: 'resolved',
 		source: 'vercel',
 		key,
 		at,
 		noteHtml: p(m.deployPassesAgainHtml(sha7 ?? deploymentId)),
 	};
-	if (target !== 'preview')
-		return {
-			kind: 'succeeded',
-			resolve,
-			summary: { title: `${name} → ${target} · ${label}`, env: target, sha },
-		};
 	return {
-		kind: 'preview',
-		preview: { project: name, repo: repoOf(meta), branch: ref, url, sha: sha ?? null },
-		resolve,
+		kind: 'rollout',
+		id: optString(body.id),
+		rollout: {
+			...said,
+			state: target === 'production' ? 'built' : 'live',
+			title: `${name} → ${target} · ${label}`,
+			incident: { event: 'deployment.succeeded', signal: resolved },
+			work:
+				target === 'preview'
+					? {
+							kind: 'preview',
+							preview: { project: name, repo: repoOf(meta), branch: ref, url, sha },
+						}
+					: null,
+		},
 	};
 }
 
 /**
  * promote / rollback: fields per the Vercel webhook docs (not captured live); a rollback event carries no
- * `payload.deployment` there, only `fromDeploymentId` / `toDeploymentId`, so without a Vercel API key its sha is unknown.
+ * `payload.deployment` there, only `fromDeploymentId` / `toDeploymentId`, so without a Vercel API key its sha is
+ * unknown and it is `unresolved`.
  */
 function parseSwitch(
 	body: Record<string, unknown>,
 	kind: 'promoted' | 'rolled_back',
-): Extract<VercelHookEvent, { kind: 'promoted' | 'rolled_back' }> {
+): VercelDelivery {
 	const payload = isRecord(body.payload) ? body.payload : {};
 	const deployment = isRecord(payload.deployment) ? payload.deployment : {};
 	const projectId = optString(isRecord(payload.project) ? payload.project.id : undefined);
+	const deploymentId = optString(deployment.id);
+	const toDeploymentId = optString(payload.toDeploymentId);
 	const name = optString(deployment.name);
 	const host = optString(deployment.url);
 	if (kind === 'promoted') {
-		if (optString(deployment.id) === null || name === null)
+		if (deploymentId === null || name === null)
 			throw new BadPayload('vercel: deployment.promoted without deployment id or name');
-	} else if (optString(payload.toDeploymentId) === null || (projectId === null && name === null)) {
+	} else if (toDeploymentId === null || (projectId === null && name === null)) {
 		throw new BadPayload('vercel: deployment.rollback without toDeploymentId or project');
 	}
 	const meta = metaOf(body);
-	const toDeploymentId = optString(payload.toDeploymentId);
+	const project = (name ?? projectId) as string;
+	const sha = optString(meta.githubCommitSha);
+	const at = eventTime(body.createdAt);
+	if (kind === 'rolled_back' && sha === null)
+		return { kind: 'unresolved', project, toDeploymentId: toDeploymentId as string };
 	return {
-		kind,
-		project: (name ?? projectId) as string,
-		repo: repoOf(meta),
-		sha: optString(meta.githubCommitSha),
-		at: eventTime(body.createdAt),
-		url: host === null ? null : /^https?:\/\//i.test(host) ? host : `https://${host}`,
-		...(kind === 'rolled_back' && toDeploymentId !== null ? { toDeploymentId } : {}),
+		kind: 'rollout',
+		id: optString(body.id),
+		rollout: {
+			source: 'vercel',
+			state: 'live',
+			environment: 'production',
+			sha,
+			title: `${project} → production · ${sha?.slice(0, 7) ?? deploymentId}`,
+			creator: null,
+			incident: null,
+			work: {
+				kind: 'switch',
+				switched: {
+					kind,
+					project,
+					repo: repoOf(meta),
+					sha,
+					at,
+					url: host === null ? null : /^https?:\/\//i.test(host) ? host : `https://${host}`,
+				},
+			},
+		},
 	};
 }
 

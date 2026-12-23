@@ -55,6 +55,8 @@ export function world(
 		gh?: FakeGitHub;
 		/** One Plane per tenant id (two tenants must not see each other's work items); the rest use `plane`. */
 		planes?: Record<string, FakePlane>;
+		/** Every deployment status the service writes to `gh` comes back to it as a signed webhook. */
+		loop?: boolean;
 	} = {},
 ) {
 	const plane = options.plane ?? FakePlane.delivery();
@@ -85,6 +87,24 @@ export function world(
 	const { runtimes } = app;
 	const handler = async (req: Request) => app.fetch(req);
 	const runtime = (id = 'acme') => runtimes.tenants.get(id) as TenantRuntime;
+	if (options.loop) {
+		gh.onStatus = async (sent) => {
+			if (sent.repo !== repository.full_name)
+				throw new Error(`the loop only speaks for ${repository.full_name}, not ${sent.repo}`);
+			const written = {
+				environment: sent.environment,
+				creator: { login: 'plane-hooks[bot]' },
+				created_at: new Date(clock).toISOString(),
+			};
+			const body = statusPayload(
+				sent.state,
+				{ ...written, id: sent.deploymentId, sha: sent.sha },
+				{ ...written, log_url: sent.logUrl },
+			);
+			// Not awaited past the answer: the job it queues runs after the one that wrote the status.
+			await handler(githubRequest('deployment_status', body));
+		};
+	}
 	return {
 		plane,
 		gh,
@@ -211,5 +231,21 @@ export function dokployRequest(
 		body: json(body),
 	});
 }
+
+/** Dokploy's build notification: flat, every value a string (Dokploy v0.30.10, utils/notifications). */
+export const dokployBuild = (status: 'success' | 'error', patch: Record<string, string> = {}) => ({
+	title: status === 'success' ? 'Build Success' : 'Build Error',
+	message: `Build ${status} for application: api`,
+	projectName: 'shop',
+	applicationName: 'api',
+	applicationType: 'application',
+	buildLink:
+		'https://dokploy.example.com/dashboard/project/p1/services/application/a1?tab=deployments',
+	timestamp: status === 'success' ? '2026-10-29T10:10:00.000Z' : '2026-10-29T10:05:00.000Z',
+	status,
+	type: 'build',
+	...(status === 'error' ? { errorMessage: 'npm ERR! missing script' } : {}),
+	...patch,
+});
 
 export const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));

@@ -2,9 +2,11 @@ import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
 import type { Tenant } from '../src/config.ts';
+import { FakePlane } from './fake-plane.ts';
 import { fixture } from './fixtures.ts';
 import {
 	DOKPLOY_SECRET,
+	dokployBuild,
 	dokployRequest,
 	T0,
 	tenantOf,
@@ -32,11 +34,23 @@ const preview = () =>
 	});
 
 describe('Vercel', () => {
-	test('Vercel: превью — комментарий превью; ошибка — инцидент', async () => {
+	/** The one mark of the fixture's failed production deploy. */
+	const failedMark = {
+		event: 'deploy.marked',
+		tenant: 'acme',
+		source: 'vercel',
+		annotation: 'deploy',
+		title: '✗ terminal → production упал · 0123456',
+		env: 'production',
+		sha: SHA,
+	};
+	const marks = (w: ReturnType<typeof world>) => w.logs.filter((l) => l.annotation !== undefined);
+
+	test('Vercel: превью — комментарий превью; ошибка — инцидент и отметка', async () => {
 		const w = world();
 		const id = w.plane.addWorkItem('OPS-12', 'In Progress');
 		const res = await w.send(vercelRequest('acme', await preview()));
-		expect([res.status, await res.text()]).toEqual([200, 'ok']);
+		expect([res.status, await res.text()]).toEqual([202, 'accepted']);
 		expect(w.plane.commentsOf(id).map((c) => [c.external_id, c.external_source])).toEqual([
 			[`preview:${id}:terminal`, 'plane-hooks'],
 		]);
@@ -51,15 +65,17 @@ describe('Vercel', () => {
 			},
 		]);
 		// The preview is no deploy: no deploy mark.
-		expect(w.logs.some((l) => l.annotation !== undefined)).toBe(false);
-		// The same link again changes nothing: the line says so.
-		await w.send(vercelRequest('acme', await preview()));
+		expect(marks(w)).toEqual([]);
+		// The same link from another event changes nothing: the line says so.
+		const again = await preview();
+		again.id = 'evt_ok_2';
+		await w.send(vercelRequest('acme', again));
 		expect(w.lines('delivery.noted').at(-1)).toMatchObject({ created: false, action: 'noop' });
 
 		const failed = await w.send(
 			vercelRequest('acme', await vercelBody('vercel-deployment-error.json')),
 		);
-		expect(failed.status).toBe(200);
+		expect([failed.status, await failed.text()]).toEqual([202, 'accepted']);
 		expect(incidents(w).map((i) => [i.external_id, i.external_source, i.priority])).toEqual([
 			[`deploy:prj_terminal:production:${BRANCH}`, 'vercel', 'high'],
 		]);
@@ -72,37 +88,80 @@ describe('Vercel', () => {
 				action: 'created',
 				workItemId: incidents(w)[0]?.id ?? '',
 				ms: expect.any(Number),
-				annotation: 'deploy',
-				title: '✗ terminal → production упал · 0123456',
-				env: 'production',
-				sha: SHA,
 			},
 		]);
+		expect(marks(w)).toEqual([failedMark]);
 		expect(w.runtime().lastDelivery.get('vercel')).toBe(T0);
 	});
 
-	test('Vercel: сбой Plane на ошибке — 502, отметка деплоя всё равно в строке', async () => {
+	test('упавшее превью: инцидент есть, отметки нет', async () => {
+		const w = world();
+		const body = await vercelBody('vercel-deployment-error.json', (b) => (b.payload.target = null));
+		expect((await w.send(vercelRequest('acme', body))).status).toBe(202);
+		expect(incidents(w).map((i) => i.external_id)).toEqual([
+			`deploy:prj_terminal:preview:${BRANCH}`,
+		]);
+		expect(marks(w)).toEqual([]);
+	});
+
+	test('Vercel: Plane один раз отвечает 503 на ошибке — 202, инцидент записан повтором, отметка одна', async () => {
 		const w = world();
 		w.plane.failNext('createWorkItem', new PlaneApiError(503, 'POST', '/work-items/'));
 		const res = await w.send(
 			vercelRequest('acme', await vercelBody('vercel-deployment-error.json')),
 		);
-		expect(res.status).toBe(502);
-		expect(w.lines('deployment.error')[0]).toMatchObject({
-			level: 'error',
-			action: 'error',
-			annotation: 'deploy',
-			error: 'PlaneApiError: Plane POST /work-items/ → 503',
-		});
+		expect([res.status, await res.text()]).toEqual([202, 'accepted']);
+		expect(incidents(w)).toHaveLength(1);
+		expect(w.lines('deployment.error').map((l) => [l.level, l.action, l.error])).toEqual([
+			['error', 'error', 'PlaneApiError: Plane POST /work-items/ → 503'],
+			[undefined, 'created', undefined],
+		]);
+		expect(marks(w)).toEqual([failedMark]);
+		expect([w.store.inboxPending(), w.store.inboxFailedList()]).toEqual([[], []]);
 	});
 
-	test('Vercel: прод успешен — только Погас и одна отметка деплоя; превью при сбое Погас — 200, комментарий превью всё равно', async () => {
+	test('the same Vercel event again is answered duplicate', async () => {
+		const w = world();
+		const request = async () =>
+			vercelRequest('acme', await vercelBody('vercel-deployment-error.json'));
+		expect((await w.send(await request())).status).toBe(202);
+		const before = w.logs.length;
+		const again = await w.send(await request());
+		expect([again.status, await again.text()]).toEqual([200, 'duplicate']);
+		expect(w.logs).toHaveLength(before);
+		expect(marks(w)).toEqual([failedMark]);
+	});
+
+	test('events without an id are all accepted', async () => {
+		const w = world();
+		const body = await vercelBody('vercel-deployment-error.json', (b) => delete b.id);
+		for (let attempt = 0; attempt < 2; attempt++) {
+			const res = await w.send(vercelRequest('acme', body));
+			expect([res.status, await res.text()]).toEqual([202, 'accepted']);
+		}
+		expect(w.lines('deployment.error')).toHaveLength(2);
+		expect(marks(w)).toEqual([failedMark, failedMark]);
+	});
+
+	test('one event id at two tenants is two events', async () => {
+		const planes = { acme: FakePlane.delivery(), beta: FakePlane.delivery() };
+		const w = world({ tenants: [tenantOf(), tenantOf({ id: 'beta', github: [] })], planes });
+		const body = await vercelBody('vercel-deployment-error.json');
+		for (const tenant of ['acme', 'beta']) {
+			const res = await w.send(vercelRequest(tenant, body));
+			expect([res.status, await res.text()]).toEqual([202, 'accepted']);
+		}
+		expect(marks(w).map((l) => l.tenant)).toEqual(['acme', 'beta']);
+		expect(planes.beta.workItems.filter((item) => item.project === 'p-inc')).toHaveLength(1);
+	});
+
+	test('Vercel: прод успешен — только Погас, отметки нет; staging — отметка staging', async () => {
 		const w = world();
 		const res = await w.send(
 			vercelRequest('acme', await vercelBody('vercel-deployment-succeeded.json')),
 		);
-		expect(res.status).toBe(200);
-		expect(w.logs.filter((l) => l.annotation !== undefined)).toEqual([
+		expect([res.status, await res.text()]).toEqual([202, 'accepted']);
+		expect(w.lines('deployment.succeeded')).toEqual([
 			{
 				event: 'deployment.succeeded',
 				tenant: 'acme',
@@ -111,38 +170,43 @@ describe('Vercel', () => {
 				action: 'noop',
 				workItemId: null,
 				ms: expect.any(Number),
-				annotation: 'deploy',
-				title: 'terminal → production · 0123456',
-				env: 'production',
-				sha: SHA,
 			},
 		]);
+		expect(marks(w)).toEqual([]);
 		expect(w.store.inboxPending()).toEqual([]);
 
-		// A transient Plane failure of «Погас» never holds the preview: 200, the preview is delivered, and the
-		// resolve goes through later as its own incident.resolve job.
-		const down = world();
-		const item = down.plane.addWorkItem('OPS-12', 'In Progress');
+		const staging = await vercelBody('vercel-deployment-succeeded.json', (b) => {
+			b.id = 'evt_staging';
+			b.payload.target = 'staging';
+		});
+		await w.send(vercelRequest('acme', staging));
+		expect(marks(w)).toEqual([
+			{ ...failedMark, title: 'terminal → staging · 0123456', env: 'staging' },
+		]);
+	});
+
+	test('Vercel: временный сбой Погас не держит комментарий превью, повторяется только инцидент', async () => {
+		const w = world();
+		const item = w.plane.addWorkItem('OPS-12', 'In Progress');
 		let reports = 0;
-		down.runtime().incidents = {
+		w.runtime().incidents = {
 			report: async () => {
 				reports += 1;
 				if (reports === 1) throw new PlaneApiError(500, 'GET', '/work-items/');
 				return { action: 'commented', workItemId: 'inc-1' };
 			},
 		};
-		expect((await down.send(vercelRequest('acme', await preview()))).status).toBe(200);
-		expect(down.lines('delivery.noted').map((l) => [l.key, l.kind, l.created])).toEqual([
+		expect((await w.send(vercelRequest('acme', await preview()))).status).toBe(202);
+		expect(w.lines('delivery.noted').map((l) => [l.key, l.kind, l.created])).toEqual([
 			['OPS-12', 'preview', true],
 		]);
-		expect(down.plane.commentsOf(item)).toHaveLength(1);
-		expect(down.lines('deployment.succeeded').map((l) => [l.level, l.action, l.error])).toEqual([
+		expect(w.plane.commentsOf(item)).toHaveLength(1);
+		expect(w.lines('deployment.succeeded').map((l) => [l.level, l.action, l.error])).toEqual([
 			['error', 'error', 'PlaneApiError: Plane GET /work-items/ → 500'],
+			[undefined, 'commented', undefined],
 		]);
-		expect(down.lines('incident.resolve').map((l) => [l.source, l.action])).toEqual([
-			['vercel', 'commented'],
-		]);
-		expect([down.store.inboxPending(), down.store.inboxFailedList()]).toEqual([[], []]);
+		expect(w.lines('job.retry').map((l) => String(l.label).split('#')[0])).toEqual(['incident']);
+		expect([w.store.inboxPending(), w.store.inboxFailedList()]).toEqual([[], []]);
 	});
 
 	test('Vercel: подпись не того вида — 401 до тела; верного вида, но чужая — 401 после; подписанный не-JSON — 400', async () => {
@@ -170,6 +234,7 @@ describe('Vercel', () => {
 		expect(w.lines('vercel.ignored')).toEqual([
 			{ event: 'vercel.ignored', tenant: 'acme', type: 'project.created' },
 		]);
+		expect(w.store.inboxPending()).toEqual([]);
 		expect(incidents(w)).toEqual([]);
 	});
 
@@ -206,8 +271,20 @@ describe('Vercel', () => {
 			},
 		});
 
-		test('promote — handleDeploy через очередь: Выкачено, переход, отметка с source vercel', async () => {
-			const w = world({ tenants: [productionTenant()] });
+		/** The mark of the promoted v1, whatever GitHub knows of it. */
+		const promotedMark = {
+			event: 'deploy.marked',
+			tenant: 'acme',
+			source: 'vercel',
+			annotation: 'deploy',
+			title: 'terminal → production · v1',
+			env: 'production',
+			sha: 'v1',
+		};
+
+		/** acme/api: Vercel had v0 on production and now promotes v1, which PR ENG-3 brought in. */
+		function shipped(tenant: Tenant = productionTenant()) {
+			const w = world({ tenants: [tenant] });
 			w.gh.commit('v0', [], 'init');
 			w.gh.commit('v1', ['v0'], 'ENG-3 ship (#3)');
 			w.gh
@@ -216,9 +293,15 @@ describe('Vercel', () => {
 			w.gh.deploy('acme/api', 'Production', 'v0', 'success', 'vercel[bot]');
 			w.gh.deploy('acme/api', 'Production', 'v1', 'success', 'vercel[bot]');
 			const id = w.plane.addWorkItem('ENG-3', 'In Review');
+			const state = () => w.plane.workItems.find((item) => item.id === id)?.state;
+			return { w, state };
+		}
+
+		test('promote — handleDeploy через очередь: Выкачено, переход, отметка с source vercel', async () => {
+			const { w, state } = shipped();
 			const res = await w.send(vercelRequest('acme', promoted()));
-			expect([res.status, await res.text()]).toEqual([200, 'ok']);
-			expect(w.plane.workItems.find((item) => item.id === id)?.state).toBe('eng-done');
+			expect([res.status, await res.text()]).toEqual([202, 'accepted']);
+			expect(state()).toBe('eng-done');
 			expect(w.lines('deploy')).toEqual([
 				{
 					event: 'deploy',
@@ -228,10 +311,9 @@ describe('Vercel', () => {
 					action: 'delivered',
 					env: 'Production',
 					sha: 'v1',
-					annotation: 'deploy',
-					title: 'acme/api → Production · v1',
 				},
 			]);
+			expect(w.lines('deploy.marked')).toEqual([promotedMark]);
 			// The deploy is ordered by the promote event's own time.
 			expect(w.store.deployCursor('acme', 'acme/api', 'Production')).toEqual({
 				sha: 'v1',
@@ -239,7 +321,7 @@ describe('Vercel', () => {
 			});
 		});
 
-		test('откат без sha — 200 без задачи и одна строка без тела; GitHub не отвечает — 502', async () => {
+		test('откат без sha — 200 ignored, одна строка без тела, в inbox и GitHub ничего', async () => {
 			const w = world({ tenants: [productionTenant()] });
 			const rollback = {
 				id: 'evt_rollback_1',
@@ -265,50 +347,52 @@ describe('Vercel', () => {
 				},
 			]);
 			expect(w.gh.calls).toEqual([]);
-
-			const broken = world({ tenants: [productionTenant()] });
-			broken.gh.listDeployments = () => Promise.reject(new TypeError('fetch failed'));
-			expect((await broken.send(vercelRequest('acme', promoted()))).status).toBe(502);
-			expect(broken.lines('vercel.switch')).toEqual([
-				{
-					event: 'vercel.switch',
-					level: 'error',
-					tenant: 'acme',
-					kind: 'promoted',
-					error: 'TypeError: fetch failed',
-				},
-			]);
-			expect(broken.store.inboxPending()).toEqual([]);
 		});
 
-		test('promote без записи vercel[bot] этого sha — 200 ignored, без задачи', async () => {
+		test('promote, GitHub один раз недоступен — 202, повтор очередью, выкат и отметка одни', async () => {
+			const { w, state } = shipped();
+			const list = w.gh.listDeployments.bind(w.gh);
+			let calls = 0;
+			w.gh.listDeployments = async (...args) => {
+				calls += 1;
+				if (calls === 1) throw new TypeError('fetch failed');
+				return list(...args);
+			};
+			const res = await w.send(vercelRequest('acme', promoted()));
+			expect([res.status, await res.text()]).toEqual([202, 'accepted']);
+			expect(w.lines('job.retry').map((l) => [String(l.label).split('#')[0], l.error])).toEqual([
+				['rollout', 'fetch failed'],
+			]);
+			expect(state()).toBe('eng-done');
+			expect(w.lines('deploy').map((l) => l.action)).toEqual(['delivered']);
+			expect(w.lines('deploy.marked')).toEqual([promotedMark]);
+			expect([w.store.inboxPending(), w.store.inboxFailedList()]).toEqual([[], []]);
+		});
+
+		test('promote без записи vercel[bot] этого sha — 202, строка no_deploy, отметка есть', async () => {
 			const w = world({ tenants: [productionTenant()] });
 			w.gh.deploy('acme/api', 'Production', 'v1', 'success', 'github-actions[bot]');
 			const res = await w.send(vercelRequest('acme', promoted()));
-			expect([res.status, await res.text()]).toEqual([200, 'ignored']);
-			expect(w.store.inboxPending()).toEqual([]);
+			expect([res.status, await res.text()]).toEqual([202, 'accepted']);
 			expect(w.lines('vercel.switch').map((l) => [l.kind, l.action])).toEqual([
 				['promoted', 'no_deploy'],
 			]);
+			expect(w.lines('deploy')).toEqual([]);
+			expect(w.lines('deploy.marked')).toEqual([promotedMark]);
+		});
+
+		test('promote у тенанта с delivery: null — деплой пропущен, отметка есть', async () => {
+			const { w, state } = shipped(tenantOf({ delivery: null }));
+			expect((await w.send(vercelRequest('acme', promoted()))).status).toBe(202);
+			// The record of vercel[bot] was found: the deploy path ran and ignored the deploy.
+			expect(w.lines('vercel.switch')).toEqual([]);
+			expect(w.lines('deploy').map((l) => l.action)).toEqual(['ignored']);
+			expect(state()).toBe('eng-in-review');
+			expect(w.lines('deploy.marked')).toEqual([promotedMark]);
 		});
 	});
 });
 
-// по исходникам Dokploy v0.30.10 (packages/server/src/utils/notifications/*): плоское тело, все значения — строки
-const build = (status: 'success' | 'error', patch: Record<string, string> = {}) => ({
-	title: status === 'success' ? 'Build Success' : 'Build Error',
-	message: `Build ${status} for application: api`,
-	projectName: 'shop',
-	applicationName: 'api',
-	applicationType: 'application',
-	buildLink:
-		'https://dokploy.example.com/dashboard/project/p1/services/application/a1?tab=deployments',
-	timestamp: status === 'success' ? '2026-10-29T10:10:00.000Z' : '2026-10-29T10:05:00.000Z',
-	status,
-	type: 'build',
-	...(status === 'error' ? { errorMessage: 'npm ERR! missing script' } : {}),
-	...patch,
-});
 const backup = (outcome: 'success' | 'error', timestamp: string) => ({
 	title: outcome === 'success' ? 'Database Backup Successful' : 'Database Backup Failed',
 	message: 'Database backup',
@@ -326,8 +410,8 @@ describe('Dokploy', () => {
 	test('Dokploy: деплой сопоставленного приложения — Deployment в GitHub', async () => {
 		const w = world();
 		w.gh.branch('acme/api', 'main', SHA);
-		const res = await w.send(dokployRequest('acme', build('success')));
-		expect([res.status, await res.text()]).toEqual([200, 'ok']);
+		const res = await w.send(dokployRequest('acme', dokployBuild('success')));
+		expect([res.status, await res.text()]).toEqual([202, 'accepted']);
 		expect(w.gh.calls.filter((call) => call.startsWith('create'))).toEqual([
 			`createDeployment acme/api production ${SHA}`,
 			'createDeploymentStatus acme/api 1 success https://dokploy.example.com/dashboard/project/p1/services/application/a1?tab=deployments',
@@ -347,12 +431,12 @@ describe('Dokploy', () => {
 	test('Dokploy: неверный Bearer — 401 до тела; несопоставленное — без записи, публичный — warn', async () => {
 		const w = world();
 		for (const auth of [null, 'Bearer wrong', DOKPLOY_SECRET, `Basic ${DOKPLOY_SECRET}`]) {
-			const req = dokployRequest('acme', build('success'), auth);
+			const req = dokployRequest('acme', dokployBuild('success'), auth);
 			expect((await w.handler(req)).status).toBe(401);
 			expect(req.bodyUsed).toBe(false);
 		}
 		expect(w.logs).toEqual([]);
-		await w.send(dokployRequest('acme', build('success', { applicationName: 'web' })));
+		await w.send(dokployRequest('acme', dokployBuild('success', { applicationName: 'web' })));
 		expect(w.lines('dokploy.recorded')).toEqual([
 			{
 				event: 'dokploy.recorded',
@@ -363,7 +447,7 @@ describe('Dokploy', () => {
 			},
 		]);
 		w.gh.visibility('acme/api', 'public');
-		await w.send(dokployRequest('acme', build('success')));
+		await w.send(dokployRequest('acme', dokployBuild('success')));
 		expect(w.lines('dokploy.recorded').at(-1)).toEqual({
 			event: 'dokploy.recorded',
 			tenant: 'acme',
@@ -375,57 +459,58 @@ describe('Dokploy', () => {
 		expect(w.gh.calls.some((call) => call.startsWith('createDeployment'))).toBe(false);
 	});
 
-	test('Dokploy: ошибка сборки — инцидент синхронно, сбой Plane — 502; деплой гасит его, сбой Погас деплой не держит', async () => {
+	test('Dokploy: ошибка сборки — 202 и инцидент из inbox; успешная сборка его гасит', async () => {
 		const w = world();
 		w.gh.branch('acme/api', 'main', SHA);
-		expect((await w.send(dokployRequest('acme', build('error')))).status).toBe(200);
+		const res = await w.send(dokployRequest('acme', dokployBuild('error')));
+		expect([res.status, await res.text()]).toEqual([202, 'accepted']);
 		const [incident] = incidents(w);
 		expect([incident?.external_id, incident?.external_source]).toEqual([
 			'dokploy:api:build',
 			'dokploy',
 		]);
-		expect((await w.send(dokployRequest('acme', build('success')))).status).toBe(200);
+		expect((await w.send(dokployRequest('acme', dokployBuild('success')))).status).toBe(202);
 		expect(w.plane.commentsOf(incident?.id ?? '').map((c) => c.external_id)).toEqual([
 			'dokploy:api:build:2026-10-29T10:05:00.000Z:firing',
 			'dokploy:api:build:2026-10-29T10:05:00.000Z:resolved',
 		]);
 		expect(w.lines('dokploy.deployed').map((l) => l.action)).toEqual(['commented']);
+		expect(w.lines('dokploy.failed').map((l) => [l.tenant, l.action])).toEqual([
+			['acme', 'created'],
+		]);
+		expect([w.store.inboxPending(), w.store.inboxFailedList()]).toEqual([[], []]);
+	});
 
-		const down = world();
-		down.plane.failNext('createWorkItem', new PlaneApiError(500, 'POST', '/work-items/'));
-		expect((await down.send(dokployRequest('acme', build('error')))).status).toBe(502);
-		// «Погас» of a deploy never holds it: the Deployment is recorded, Dokploy gets 200, the resolve goes
-		// through later as its own incident.resolve job.
-		const blocked = world();
-		blocked.gh.branch('acme/api', 'main', SHA);
+	test('Dokploy: Resolved один раз отвечает 500 — Deployment один, повторяется только инцидент', async () => {
+		const w = world();
+		w.gh.branch('acme/api', 'main', SHA);
 		let reports = 0;
-		blocked.runtime().incidents = {
+		w.runtime().incidents = {
 			report: async () => {
 				reports += 1;
 				if (reports === 1) throw new PlaneApiError(500, 'GET', '/work-items/');
 				return { action: 'commented', workItemId: 'inc-1' };
 			},
 		};
-		expect((await blocked.send(dokployRequest('acme', build('success')))).status).toBe(200);
-		expect(blocked.gh.calls.filter((call) => call.startsWith('createDeployment '))).toEqual([
+		expect((await w.send(dokployRequest('acme', dokployBuild('success')))).status).toBe(202);
+		expect(w.gh.calls.filter((call) => call.startsWith('createDeployment '))).toEqual([
 			`createDeployment acme/api production ${SHA}`,
 		]);
-		expect(blocked.lines('dokploy.deployed').map((l) => [l.level, l.action])).toEqual([
+		expect(w.lines('dokploy.deployed').map((l) => [l.level, l.action])).toEqual([
 			['error', 'error'],
+			[undefined, 'commented'],
 		]);
-		expect(blocked.lines('incident.resolve').map((l) => [l.source, l.key, l.action])).toEqual([
-			['dokploy', 'dokploy:api:build', 'commented'],
-		]);
-		expect([blocked.store.inboxPending(), blocked.store.inboxFailedList()]).toEqual([[], []]);
+		expect(w.lines('job.retry').map((l) => String(l.label).split('#')[0])).toEqual(['incident']);
+		expect([w.store.inboxPending(), w.store.inboxFailedList()]).toEqual([[], []]);
 	});
 
-	test('проекта инцидентов нет: превью Vercel и деплой Dokploy — 200, задачи выполнены, одна строка warn', async () => {
+	test('проекта инцидентов нет: превью Vercel — 202, деплой Dokploy — 202, задачи выполнены, одна строка warn', async () => {
 		const w = world({ tenants: [tenantOf({ incidents: { project: 'NOPE', priority: {} } })] });
 		const item = w.plane.addWorkItem('OPS-12', 'In Progress');
-		expect((await w.send(vercelRequest('acme', await preview()))).status).toBe(200);
+		expect((await w.send(vercelRequest('acme', await preview()))).status).toBe(202);
 		expect(w.plane.commentsOf(item)).toHaveLength(1);
 		w.gh.branch('acme/api', 'main', SHA);
-		expect((await w.send(dokployRequest('acme', build('success')))).status).toBe(200);
+		expect((await w.send(dokployRequest('acme', dokployBuild('success')))).status).toBe(202);
 		expect(w.gh.calls.filter((call) => call.startsWith('createDeployment '))).toEqual([
 			`createDeployment acme/api production ${SHA}`,
 		]);
@@ -444,13 +529,12 @@ describe('Dokploy', () => {
 
 	test('Dokploy: удачный бэкап после упавшего — Погас того же …:backup; другое событие — ignored', async () => {
 		const w = world();
-		expect(
-			(await w.send(dokployRequest('acme', backup('error', '2026-10-29T03:00:00.000Z')))).status,
-		).toBe(200);
+		const down = await w.send(dokployRequest('acme', backup('error', '2026-10-29T03:00:00.000Z')));
+		expect([down.status, await down.text()]).toEqual([202, 'accepted']);
 		const [incident] = incidents(w);
 		expect(incident?.external_id).toBe('dokploy:pg/orders:backup');
 		const ok = await w.send(dokployRequest('acme', backup('success', '2026-10-30T03:00:00.000Z')));
-		expect([ok.status, await ok.text()]).toEqual([200, 'ok']);
+		expect([ok.status, await ok.text()]).toEqual([202, 'accepted']);
 		expect(w.lines('dokploy.resolved').map((l) => [l.key, l.action])).toEqual([
 			['dokploy:pg/orders:backup', 'commented'],
 		]);

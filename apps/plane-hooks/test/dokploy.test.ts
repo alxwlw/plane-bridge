@@ -2,14 +2,9 @@ import { CYRILLIC } from '@alxwlw/plane-kit/testing';
 import { LOCALES } from '@alxwlw/plane-kit/locale';
 import { describe, expect, test } from 'bun:test';
 
-import {
-	type DokployEvent,
-	parseDokployWebhook,
-	recordDokployDeploy,
-	verifyDokploy,
-} from '../src/dokploy.ts';
+import type { Tenant } from '../src/config.ts';
+import { parseDokployWebhook, recordDokployDeploy, verifyDokploy } from '../src/dokploy.ts';
 import type { GitHubApi } from '../src/github/client.ts';
-import { messages } from '../src/i18n.ts';
 import { BadPayload } from '../src/payload.ts';
 import { tenantOf } from './config-fixture.ts';
 import { FakeGitHub } from './fake-github.ts';
@@ -131,19 +126,40 @@ const serverThreshold = {
 	alertType: 'server-threshold',
 };
 
-type Deployed = Extract<DokployEvent, { kind: 'deployed' }>;
-type Failed = Extract<DokployEvent, { kind: 'failed' }>;
+/** The acme tenant: locale ru, its `dokploy.apps` lists `api` only. */
+const RU = tenantOf();
 
-function deployed(body: unknown = buildSuccess()): Deployed {
-	const event = parseDokployWebhook(body, messages('ru'));
-	if (event.kind !== 'deployed') throw new Error(`expected deployed, got ${event.kind}`);
-	return event;
+const parse = (body: unknown, tenant: Tenant = RU) => parseDokployWebhook(body, tenant);
+
+function rolloutOf(body: unknown, tenant: Tenant = RU) {
+	const delivery = parse(body, tenant);
+	if (delivery.kind !== 'rollout') throw new Error(`expected rollout, got ${delivery.kind}`);
+	return delivery.rollout;
 }
 
-function failed(body: unknown): Failed {
-	const event = parseDokployWebhook(body, messages('ru'));
-	if (event.kind !== 'failed') throw new Error(`expected failed, got ${event.kind}`);
-	return event;
+function buildOf(body: unknown = buildSuccess()) {
+	const { work } = rolloutOf(body);
+	if (work?.kind !== 'record') throw new Error(`expected record, got ${work?.kind}`);
+	return work.build;
+}
+
+/** The incident signal of a delivery, a rollout's or a backup's. */
+function signalOf(body: unknown, tenant: Tenant = RU) {
+	const delivery = parse(body, tenant);
+	const report =
+		delivery.kind === 'backup'
+			? delivery.report
+			: delivery.kind === 'rollout'
+				? delivery.rollout.incident
+				: null;
+	if (report === null) throw new Error(`no incident in ${delivery.kind}`);
+	return report.signal;
+}
+
+function failed(body: unknown) {
+	const signal = signalOf(body);
+	if (signal.status !== 'firing') throw new Error('expected firing');
+	return signal;
 }
 
 describe('verifyDokploy', () => {
@@ -166,33 +182,50 @@ describe('verifyDokploy', () => {
 });
 
 describe('parseDokployWebhook', () => {
-	test('деплой приложения — deployed с app, at из timestamp и ссылкой buildLink', () => {
-		const event = deployed();
-		expect(event).toMatchObject({
-			kind: 'deployed',
-			app: 'api',
-			at: '2026-10-29T10:00:00.000Z',
-			url: BUILD_LINK,
+	const facts = { source: 'dokploy', sha: null, creator: null } as const;
+
+	test('сборка прошла — built: заголовок — приложение, Погас dokploy.deployed, работа record', () => {
+		expect(rolloutOf(buildSuccess())).toEqual({
+			...facts,
+			state: 'built',
+			environment: 'production',
+			title: 'api',
+			incident: {
+				event: 'dokploy.deployed',
+				signal: {
+					status: 'resolved',
+					source: 'dokploy',
+					key: 'dokploy:api:build',
+					at: '2026-10-29T10:00:00.000Z',
+					noteHtml: '<p>Сборка снова проходит: <code>api</code></p>',
+				},
+			},
+			work: {
+				kind: 'record',
+				build: { app: 'api', at: '2026-10-29T10:00:00.000Z', url: BUILD_LINK },
+			},
 		});
-		expect(event.resolve).toMatchObject({
-			status: 'resolved',
-			source: 'dokploy',
-			key: 'dokploy:api:build',
-			at: '2026-10-29T10:00:00.000Z',
-		});
-		expect(event.resolve.noteHtml).toContain('Сборка снова проходит');
 	});
 
 	test('деплой: buildLink не http — url null; timestamp приводится к ISO', () => {
-		const event = deployed(
+		const build = buildOf(
 			buildSuccess({ buildLink: 'javascript:alert(1)', timestamp: '2026-10-29T13:00:00+03:00' }),
 		);
-		expect(event.url).toBeNull();
-		expect(event.at).toBe('2026-10-29T10:00:00.000Z');
+		expect(build.url).toBeNull();
+		expect(build.at).toBe('2026-10-29T10:00:00.000Z');
 	});
 
-	test('ошибка сборки — инцидент dokploy:<app>:build, high, deploy-failed', () => {
-		const { signal } = failed(buildError());
+	test('сборка упала — failed: инцидент dokploy:<app>:build, high, deploy-failed, работы нет', () => {
+		const rollout = rolloutOf(buildError());
+		expect(rollout).toMatchObject({
+			...facts,
+			state: 'failed',
+			environment: 'production',
+			title: 'Сборка упала: api',
+			incident: { event: 'dokploy.failed' },
+			work: null,
+		});
+		const signal = failed(buildError());
 		expect(signal).toMatchObject({
 			status: 'firing',
 			source: 'dokploy',
@@ -203,24 +236,35 @@ describe('parseDokployWebhook', () => {
 			priority: 'high',
 			label: 'deploy-failed',
 		});
-		if (signal.status !== 'firing') throw new Error('expected firing');
 		// the error text reaches the work item, escaped
 		expect(signal.bodyHtml).toContain('npm ERR! &lt;missing&gt; script &amp; more');
 		expect(signal.bodyHtml).toContain(BUILD_LINK);
 		expect(signal.noteHtml).toContain('Сборка упала');
 	});
 
+	test('окружение метки — из dokploy.apps тенанта; приложения нет в списке — null', () => {
+		const tenant = tenantOf({
+			dokploy: [{ name: 'api', repo: 'acme/api', branch: 'main', environment: 'prod-eu' }],
+		});
+		for (const body of [buildSuccess(), buildError()]) {
+			expect(rolloutOf(body, tenant).environment).toBe('prod-eu');
+		}
+		for (const body of [
+			buildSuccess({ applicationName: 'web' }),
+			buildError({ applicationName: 'web' }),
+		]) {
+			expect(rolloutOf(body, tenant).environment).toBeNull();
+		}
+	});
+
 	test('ошибка сборки: длинный errorMessage обрезается', () => {
-		const { signal } = failed(buildError({ errorMessage: 'x'.repeat(5000) }));
-		if (signal.status !== 'firing') throw new Error('expected firing');
+		const signal = failed(buildError({ errorMessage: 'x'.repeat(5000) }));
 		expect(signal.bodyHtml).toContain(`<code>${'x'.repeat(1999)}…</code>`);
 	});
 
 	test('ошибка сборки: проект в теле работы — если Dokploy его назвал', () => {
-		const withProject = failed(buildError()).signal;
-		const without = failed(buildError({ projectName: '' })).signal;
-		if (withProject.status !== 'firing' || without.status !== 'firing')
-			throw new Error('expected firing');
+		const withProject = failed(buildError());
+		const without = failed(buildError({ projectName: '' }));
 		expect(withProject.bodyHtml).toContain(
 			'<p>Приложение: <code>api</code>, проект: <code>shop</code></p>',
 		);
@@ -229,17 +273,20 @@ describe('parseDokployWebhook', () => {
 
 	test('длинное имя приложения не раздувает заголовок инцидента: до 200 знаков', () => {
 		const name = 'a'.repeat(300);
-		const build = failed(buildError({ applicationName: name })).signal;
-		const backup = failed(databaseBackup('error', { applicationName: name })).signal;
+		const build = failed(buildError({ applicationName: name }));
+		const backup = failed(databaseBackup('error', { applicationName: name }));
 		for (const signal of [build, backup]) {
-			if (signal.status !== 'firing') throw new Error('expected firing');
 			expect(Array.from(signal.title)).toHaveLength(200);
 			expect(signal.title.endsWith('…')).toBe(true);
 		}
 	});
 
 	test('упавший бэкап БД и тома — инцидент …:backup', () => {
-		const db = failed(databaseBackup('error')).signal;
+		expect(parse(databaseBackup('error'))).toMatchObject({
+			kind: 'backup',
+			report: { event: 'dokploy.failed' },
+		});
+		const db = failed(databaseBackup('error'));
 		expect(db).toMatchObject({
 			at: '2026-10-29T03:00:00.000Z',
 			status: 'firing',
@@ -250,13 +297,11 @@ describe('parseDokployWebhook', () => {
 			priority: 'high',
 			label: 'alert',
 		});
-		if (db.status !== 'firing') throw new Error('expected firing');
 		expect(db.bodyHtml).toContain('База: <code>pg/orders</code>');
 		expect(db.bodyHtml).toContain('pg_dump: connection refused');
 		expect(db.noteHtml).toContain('Бэкап упал: <code>pg/orders</code>');
 
-		const volume = failed(volumeBackup('error')).signal;
-		if (volume.status !== 'firing') throw new Error('expected firing');
+		const volume = failed(volumeBackup('error'));
 		expect(volume.bodyHtml).toContain('Том: <code>files/uploads</code>');
 		expect(volume).toMatchObject({
 			key: 'dokploy:files/uploads:backup',
@@ -267,42 +312,42 @@ describe('parseDokployWebhook', () => {
 	});
 
 	test('бэкап без имени БД или тома — имя приложения', () => {
-		expect(failed(databaseBackup('error', { databaseName: '' })).signal.key).toBe(
-			'dokploy:pg:backup',
-		);
-		expect(failed(volumeBackup('error', { volumeName: '' })).signal.key).toBe(
-			'dokploy:files:backup',
-		);
+		expect(failed(databaseBackup('error', { databaseName: '' })).key).toBe('dokploy:pg:backup');
+		expect(failed(volumeBackup('error', { volumeName: '' })).key).toBe('dokploy:files:backup');
 	});
 
 	test('успешный бэкап — Погас …:backup', () => {
-		const db = deployedOrResolved(databaseBackup('success'));
+		expect(parse(databaseBackup('success'))).toMatchObject({
+			kind: 'backup',
+			report: { event: 'dokploy.resolved' },
+		});
+		const db = signalOf(databaseBackup('success'));
 		expect(db).toMatchObject({
 			status: 'resolved',
 			source: 'dokploy',
 			key: 'dokploy:pg/orders:backup',
 			at: '2026-10-29T03:00:00.000Z',
 		});
-		const volume = deployedOrResolved(volumeBackup('success'));
+		const volume = signalOf(volumeBackup('success'));
 		expect(volume).toMatchObject({ status: 'resolved', key: 'dokploy:files/uploads:backup' });
 		if (db.status !== 'resolved') throw new Error('expected resolved');
 		expect(db.noteHtml).toBe('<p>Бэкап снова проходит: <code>pg/orders</code></p>');
 	});
 
 	test('другие события (docker-cleanup, dokploy-restart, server-threshold) — ignored', () => {
-		expect(parseDokployWebhook(dockerCleanup, messages('ru'))).toEqual({
+		expect(parse(dockerCleanup)).toEqual({
 			kind: 'ignored',
 			type: 'docker-cleanup',
 		});
-		expect(parseDokployWebhook(dokployRestart, messages('ru'))).toEqual({
+		expect(parse(dokployRestart)).toEqual({
 			kind: 'ignored',
 			type: 'dokploy-restart',
 		});
-		expect(parseDokployWebhook(dokployBackup, messages('ru'))).toEqual({
+		expect(parse(dokployBackup)).toEqual({
 			kind: 'ignored',
 			type: 'dokploy-backup',
 		});
-		expect(parseDokployWebhook(serverThreshold, messages('ru'))).toEqual({
+		expect(parse(serverThreshold)).toEqual({
 			kind: 'ignored',
 			type: 'server-threshold',
 		});
@@ -311,48 +356,28 @@ describe('parseDokployWebhook', () => {
 	test('тело кнопки Test (title, message, timestamp без type) — ignored: test', async () => {
 		const { body } = await fixture('dokploy-test.json');
 		expect(Object.keys(body)).toEqual(['title', 'message', 'timestamp']);
-		expect(parseDokployWebhook(body, messages('ru'))).toEqual({ kind: 'ignored', type: 'test' });
+		expect(parse(body)).toEqual({ kind: 'ignored', type: 'test' });
 	});
 
 	test('build с другим статусом — ignored', () => {
-		expect(parseDokployWebhook(buildSuccess({ status: 'running' }), messages('ru'))).toEqual({
+		expect(parse(buildSuccess({ status: 'running' }))).toEqual({
 			kind: 'ignored',
 			type: 'build',
 		});
 	});
 
 	test('тело не от Dokploy — BadPayload', () => {
-		expect(() => parseDokployWebhook('x', messages('ru'))).toThrow('body is not an object');
-		expect(() => parseDokployWebhook(buildSuccess({ timestamp: '' }), messages('ru'))).toThrow(
-			'without a valid timestamp',
-		);
-		expect(() => parseDokployWebhook([], messages('ru'))).toThrow(BadPayload);
-		expect(() => parseDokployWebhook({ status: 'success' }, messages('ru'))).toThrow(
-			'no event type',
-		);
-		expect(() =>
-			parseDokployWebhook(buildSuccess({ applicationName: '' }), messages('ru')),
-		).toThrow('without applicationName');
-		expect(() => parseDokployWebhook(buildError({ applicationName: '' }), messages('ru'))).toThrow(
-			BadPayload,
-		);
-		expect(() => parseDokployWebhook(buildSuccess({ timestamp: 'вчера' }), messages('ru'))).toThrow(
-			'without a valid timestamp',
-		);
-		expect(() =>
-			parseDokployWebhook(databaseBackup('error', { applicationName: '' }), messages('ru')),
-		).toThrow(BadPayload);
-		expect(() =>
-			parseDokployWebhook(databaseBackup('error', { status: 'weird' }), messages('ru')),
-		).toThrow(BadPayload);
+		expect(() => parse('x')).toThrow('body is not an object');
+		expect(() => parse(buildSuccess({ timestamp: '' }))).toThrow('without a valid timestamp');
+		expect(() => parse([])).toThrow(BadPayload);
+		expect(() => parse({ status: 'success' })).toThrow('no event type');
+		expect(() => parse(buildSuccess({ applicationName: '' }))).toThrow('without applicationName');
+		expect(() => parse(buildError({ applicationName: '' }))).toThrow(BadPayload);
+		expect(() => parse(buildSuccess({ timestamp: 'вчера' }))).toThrow('without a valid timestamp');
+		expect(() => parse(databaseBackup('error', { applicationName: '' }))).toThrow(BadPayload);
+		expect(() => parse(databaseBackup('error', { status: 'weird' }))).toThrow(BadPayload);
 	});
 });
-
-function deployedOrResolved(body: unknown) {
-	const event = parseDokployWebhook(body, messages('ru'));
-	if (event.kind !== 'resolved') throw new Error(`expected resolved, got ${event.kind}`);
-	return event.resolve;
-}
 
 describe('recordDokployDeploy', () => {
 	function world(configure: (gh: FakeGitHub) => void = () => undefined) {
@@ -374,7 +399,7 @@ describe('recordDokployDeploy', () => {
 
 	test('сопоставленное приложение — Deployment на голову ветки и статус success в его репозитории и окружении', async () => {
 		const { gh, deps } = world();
-		const result = await recordDokployDeploy(deps, deployed());
+		const result = await recordDokployDeploy(deps, buildOf());
 		expect(result).toEqual({ action: 'recorded', deploymentId: 1 });
 		expect(gh.calls).toEqual([
 			'repoVisibility acme/api',
@@ -394,12 +419,12 @@ describe('recordDokployDeploy', () => {
 
 	test('внутренний репозиторий (internal) тоже принимается', async () => {
 		const { deps } = world((gh) => gh.visibility('acme/api', 'internal'));
-		expect((await recordDokployDeploy(deps, deployed())).action).toBe('recorded');
+		expect((await recordDokployDeploy(deps, buildOf())).action).toBe('recorded');
 	});
 
 	test('без buildLink статус пишется без log_url', async () => {
 		const { gh, deps } = world();
-		await recordDokployDeploy(deps, deployed(buildSuccess({ buildLink: 'ftp://x' })));
+		await recordDokployDeploy(deps, buildOf(buildSuccess({ buildLink: 'ftp://x' })));
 		expect(gh.calls.at(-1)).toBe('createDeploymentStatus acme/api 1 success -');
 	});
 
@@ -412,7 +437,7 @@ describe('recordDokployDeploy', () => {
 			}),
 			github: async () => gh,
 		};
-		await recordDokployDeploy(deps, deployed());
+		await recordDokployDeploy(deps, buildOf());
 		const [record] = await gh.listDeployments('acme/api', 'production', 1);
 		expect(Array.from(record?.description ?? '')).toHaveLength(140);
 		expect(record?.description?.endsWith('…')).toBe(true);
@@ -420,10 +445,7 @@ describe('recordDokployDeploy', () => {
 
 	test('несопоставленное — unmapped, GitHub не вызван', async () => {
 		const { gh, deps, requested } = world();
-		const result = await recordDokployDeploy(
-			deps,
-			deployed(buildSuccess({ applicationName: 'x' })),
-		);
+		const result = await recordDokployDeploy(deps, buildOf(buildSuccess({ applicationName: 'x' })));
 		expect(result).toEqual({ action: 'unmapped' });
 		expect(requested).toEqual([]);
 		expect(gh.calls).toEqual([]);
@@ -431,43 +453,38 @@ describe('recordDokployDeploy', () => {
 
 	test('публичный репозиторий — public_repo, Deployment не создан', async () => {
 		const { gh, deps } = world((fake) => fake.visibility('acme/api', 'public'));
-		const result = await recordDokployDeploy(deps, deployed());
+		const result = await recordDokployDeploy(deps, buildOf());
 		expect(result).toEqual({ action: 'public_repo' });
 		expect(gh.calls).toEqual(['repoVisibility acme/api']);
 	});
 
 	test('репозиторий не виден App (visibility null) — no_app, ничего не записано', async () => {
 		const { gh, deps } = world((fake) => fake.visibility('acme/api', null));
-		expect(await recordDokployDeploy(deps, deployed())).toEqual({ action: 'no_app' });
+		expect(await recordDokployDeploy(deps, buildOf())).toEqual({ action: 'no_app' });
 		expect(gh.calls).toEqual(['repoVisibility acme/api']);
 	});
 
 	test('App тенанта не стоит на репозитории — no_app', async () => {
 		const { gh, deps } = world();
-		const result = await recordDokployDeploy({ ...deps, github: async () => null }, deployed());
+		const result = await recordDokployDeploy({ ...deps, github: async () => null }, buildOf());
 		expect(result).toEqual({ action: 'no_app' });
 		expect(gh.calls).toEqual([]);
 	});
 
 	test('ветки нет — no_sha, Deployment не создан', async () => {
 		const { gh, deps } = world((fake) => fake.branch('acme/api', 'main', null));
-		const result = await recordDokployDeploy(deps, deployed());
+		const result = await recordDokployDeploy(deps, buildOf());
 		expect(result).toEqual({ action: 'no_sha' });
 		expect(gh.calls).toEqual(['repoVisibility acme/api', 'branchHead acme/api main']);
 	});
 });
 
 describe('Dokploy incidents by locale', () => {
-	const en = messages('en');
-	const signalOf = (body: unknown, m = en) => {
-		const event = parseDokployWebhook(body, m);
-		if (event.kind === 'failed') return event.signal;
-		if (event.kind === 'resolved' || event.kind === 'deployed') return event.resolve;
-		throw new Error(`unexpected ${event.kind}`);
-	};
+	const EN = tenantOf({ locale: 'en' });
+	const english = (body: unknown) => signalOf(body, EN);
 
 	test('Dokploy build failure in English', () => {
-		const signal = signalOf(buildError());
+		const signal = english(buildError());
 		if (signal.status !== 'firing') throw new Error('expected firing');
 		expect(signal.title).toBe('Build failed: api');
 		expect(signal.bodyHtml).toContain(
@@ -476,23 +493,23 @@ describe('Dokploy incidents by locale', () => {
 		expect(signal.bodyHtml).toContain('>Dokploy deploys</a>');
 		expect(signal.noteHtml).toBe('<p>Build failed: <code>api</code></p>');
 		expect(JSON.stringify(signal)).not.toMatch(CYRILLIC);
-		expect(signalOf(buildSuccess()).noteHtml).toBe('<p>Build passes again: <code>api</code></p>');
-		const without = signalOf(buildError({ projectName: '' }));
+		expect(english(buildSuccess()).noteHtml).toBe('<p>Build passes again: <code>api</code></p>');
+		const without = english(buildError({ projectName: '' }));
 		if (without.status !== 'firing') throw new Error('expected firing');
 		expect(without.bodyHtml).toContain('<p>Application: <code>api</code></p>');
 	});
 
 	test('Dokploy backup failure in English', () => {
-		const db = signalOf(databaseBackup('error'));
+		const db = english(databaseBackup('error'));
 		if (db.status !== 'firing') throw new Error('expected firing');
 		expect(db.title).toBe('Backup failed: pg/orders');
 		expect(db.bodyHtml).toContain('<p>Database: <code>pg/orders</code></p>');
 		expect(db.noteHtml).toBe('<p>Backup failed: <code>pg/orders</code></p>');
-		const volume = signalOf(volumeBackup('error'));
+		const volume = english(volumeBackup('error'));
 		if (volume.status !== 'firing') throw new Error('expected firing');
 		expect(volume.bodyHtml).toContain('<p>Volume: <code>files/uploads</code></p>');
 		expect(JSON.stringify([db, volume])).not.toMatch(CYRILLIC);
-		expect(signalOf(databaseBackup('success')).noteHtml).toBe(
+		expect(english(databaseBackup('success')).noteHtml).toBe(
 			'<p>Backup passes again: <code>pg/orders</code></p>',
 		);
 	});
@@ -504,7 +521,7 @@ describe('Dokploy incidents by locale', () => {
 			databaseBackup('error'),
 			volumeBackup('success'),
 		]) {
-			const [a, b] = LOCALES.map((l) => signalOf(body, messages(l)));
+			const [a, b] = LOCALES.map((locale) => signalOf(body, tenantOf({ locale })));
 			const pick = (s: typeof a) => ({
 				status: s?.status,
 				source: s?.source,
@@ -531,7 +548,7 @@ describe('Dokploy incidents by locale', () => {
 				}),
 				github: async () => gh,
 			};
-			await recordDokployDeploy(deps, deployed());
+			await recordDokployDeploy(deps, buildOf());
 			const [record] = await gh.listDeployments('acme/api', 'production', 1);
 			expect(record?.description).toBe(description);
 		}

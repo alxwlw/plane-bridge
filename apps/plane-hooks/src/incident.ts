@@ -1,4 +1,5 @@
 import { PlaneApiError } from '@alxwlw/plane-app/http';
+import { describeError, type Log } from '@alxwlw/plane-kit/log';
 import { ttl } from '@alxwlw/plane-kit/ttl';
 
 import { type PlaneApi, type Priority, type WorkItemRef } from './plane.ts';
@@ -38,6 +39,16 @@ export type IncidentSignal =
 			title?: string;
 			env?: string;
 	  };
+
+/** One incident signal and the event name of its log line. */
+export type IncidentReport = { event: string; signal: IncidentSignal };
+
+/** The fields the Grafana annotation layers query. */
+export type LineMark = {
+	annotation: 'incident';
+	title: string;
+	env?: string;
+};
 
 export type IncidentAction = 'created' | 'commented' | 'reopened' | 'noop';
 export type IncidentResult = { action: IncidentAction; workItemId: string | null };
@@ -201,4 +212,50 @@ export async function resolveIncidentProject(plane: PlaneApi, identifier: string
 	const project = (await plane.listProjects()).find((item) => item.identifier === identifier);
 	if (!project) throw new IncidentProjectMissing(identifier);
 	return project.id;
+}
+
+/**
+ * Reports one incident signal and writes its line; a written report also gets the mark `annotate` gives for it.
+ * A failure is returned, not thrown: the HTTP path answers 502, a job rethrows it for the queue.
+ */
+export async function reportLogged(
+	ctx: { tenant: string; incidents: IncidentReporter; log: Log },
+	report: IncidentReport,
+	options: {
+		/** The mark of a written report, by its action; a failed one has none. */
+		annotate?: (action: string) => LineMark | undefined;
+		/** True — the caller writes its own line for this error. */
+		quiet?: (error: unknown) => boolean;
+	} = {},
+): Promise<{ ok: true } | { ok: false; error: unknown }> {
+	const { event, signal } = report;
+	const started = performance.now();
+	const line = { event, tenant: ctx.tenant, source: signal.source, key: signal.key };
+	try {
+		const result = await ctx.incidents.report(signal);
+		ctx.log({
+			...line,
+			action: result.action,
+			workItemId: result.workItemId,
+			ms: since(started),
+			...options.annotate?.(result.action),
+		});
+		return { ok: true };
+	} catch (error) {
+		if (options.quiet?.(error) !== true) {
+			ctx.log({
+				...line,
+				level: 'error',
+				action: 'error',
+				workItemId: null,
+				ms: since(started),
+				error: describeError(error),
+			});
+		}
+		return { ok: false, error };
+	}
+}
+
+function since(started: number): number {
+	return Math.round(performance.now() - started);
 }

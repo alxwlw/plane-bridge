@@ -30,7 +30,7 @@ const HEALTH_CHECK_MS = 15 * MINUTE_MS;
 const PRUNE_MS = 24 * 60 * MINUTE_MS;
 /**
  * Grafana batches are handled while the sender waits, and a batch may wait minutes on the Plane rate limit.
- * 240 (max 255) keeps such a request from being cut; GitHub deliveries are answered at once anyway.
+ * 240 (max 255) keeps such a request from being cut; GitHub, Vercel and Dokploy are answered at once anyway.
  */
 const IDLE_TIMEOUT_S = 240;
 
