@@ -61,7 +61,7 @@ workspace slug.
    service refuses equal keys and does not start). The read key opens the graph page; the agent key opens
    `snapshot.json` and `agent-runs`.
 3. **Write a first `tenants.json`** in `config/` (`mkdir config && $EDITOR config/tenants.json`). Replace every
-   value; `tenants.example.json` stays the full reference (it adds `locale` and `areaPrefix`). `workspaceId` and
+   value; `tenants.example.json` stays the full reference (it adds `locale`, `areaPrefix` and `silenceHours`). `workspaceId` and
    `installationId` are placeholders until step 6:
 
    ```json
@@ -194,8 +194,8 @@ a body over 4 MiB) is logged with `level: "error"` and `event: "plane.rejected"`
 
 Every 15 minutes, for each tenant (a failure of one never stops the others), log lines only:
 
-- **Plane silence.** No delivery for 72 hours (counted from the start for a tenant that never had one) logs
-  `plane.silent` at `error` once; the first delivery after that logs `plane.alive`.
+- **Plane silence.** No delivery for longer than `silenceHours` (default 72), counted from the start for a tenant
+  that never had one, logs `plane.silent` at `error` once; the first delivery after that logs `plane.alive`.
 - **Stale copy.** A copy last replaced more than 26 hours ago logs `watchdog.stale_sync` at `error`, at most once a
   day per tenant. A copy never synced is counted from the start.
 
@@ -235,12 +235,14 @@ Environment:
 every problem; the message names variables and JSON paths, never values. A failed build of `web/` stops it too.
 
 Tenants: [`tenants.example.json`](tenants.example.json) shows every key (tenant id, Plane workspace slug and its
-UUID, the Plane App's client id and installation id, `locale`, `areaPrefix`). The tenant id matches `^[a-z][a-z0-9]{0,15}$`. UUIDs may be
+UUID, the Plane App's client id and installation id, `locale`, `areaPrefix`, `silenceHours`). The tenant id matches `^[a-z][a-z0-9]{0,15}$`. UUIDs may be
 written in any case: they are read in lower case, as Plane sends them.
 
 `locale` is `en` (the default) or `ru`. Every text of the page is in the tenant's language; logs and startup errors are English. A request whose tenant is unknown is answered in English. A change takes effect after a restart.
 
 `areaPrefix` is the prefix of the labels that name an area, default `area:`, matched case-sensitively as written. A team whose area labels are `код:<name>` sets `"areaPrefix": "код:"`.
+
+`silenceHours` is the number of hours without a Plane delivery before `plane.silent` ([Watchdog](#watchdog)), an integer 1..720, default 72.
 
 ## Plane App
 

@@ -18,11 +18,10 @@ const EVIL_READ = '"><script>alert(1)</script>';
 
 const tenant = (id: string, readKey: string, agentKey: string): TenantConfig => ({
 	id,
-	workspaceSlug: `${id}-ws`,
+	workspace: `${id}-ws`,
 	workspaceId: `00000000-0000-4000-8000-00000000000${id.length}`,
-	clientId: 'client',
-	installationId: 'inst',
-	planeSecret: 'plane-secret',
+	auth: { clientId: 'client', clientSecret: 'plane-secret', appInstallationId: 'inst' },
+	silenceHours: 72,
 	webhookSecret: 'hook-secret',
 	readKey,
 	agentKey,

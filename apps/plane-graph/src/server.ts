@@ -56,7 +56,7 @@ export function createHandler(deps: ServerDeps): (req: Request) => Promise<Respo
 		return planeSetupRedirect({
 			planeUrl: config.planeUrl,
 			publicUrl: config.publicUrl,
-			clientId: tenant.clientId,
+			clientId: tenant.auth.clientId,
 			scopes: PLANE_SCOPES,
 		});
 	}
@@ -84,7 +84,7 @@ export function createHandler(deps: ServerDeps): (req: Request) => Promise<Respo
 		if (name === 'graph.json') {
 			const body = buildGraph(store.copy(tenant.id), {
 				webUrl: config.planeWebUrl,
-				workspaceSlug: tenant.workspaceSlug,
+				workspaceSlug: tenant.workspace,
 				areaPrefix: tenant.areaPrefix,
 				locale: tenant.locale,
 				lastRun: store.lastRun(tenant.id),
@@ -118,7 +118,7 @@ export function createHandler(deps: ServerDeps): (req: Request) => Promise<Respo
 
 	function snapshot(tenant: TenantConfig): Response {
 		const body = buildSnapshot(store.copy(tenant.id), {
-			workspaceSlug: tenant.workspaceSlug,
+			workspaceSlug: tenant.workspace,
 			lastRun: store.lastRun(tenant.id),
 			rejected: store.rejected(tenant.id),
 			now: new Date(now()),

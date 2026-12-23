@@ -4,8 +4,6 @@ import { failure, type Log } from '@alxwlw/plane-kit/log';
 import type { Store } from './store.ts';
 
 const HOUR_MS = 3_600_000;
-/** A tenant without a delivery for longer than this is silent (plane-miro's default). */
-export const SILENCE_HOURS = 72;
 /** The daily reconcile runs every 24 h; two missed hours of slack, then the copy counts as stale. */
 export const STALE_SYNC_HOURS = 26;
 const STALE_ALERT_EVERY_MS = 24 * HOUR_MS;
@@ -24,18 +22,18 @@ export const newWatchdogState = (): WatchdogState => ({
  * One tenant's failure never stops the others.
  */
 export async function checkHealth(deps: {
-	tenants: Iterable<string>;
+	tenants: Iterable<{ id: string; silenceHours: number }>;
 	store: Store;
 	log: Log;
 	now: number;
 	startedAt: number;
 	state: WatchdogState;
 }): Promise<void> {
-	for (const id of deps.tenants) {
+	for (const { id, silenceHours } of deps.tenants) {
 		try {
 			await deps.store.deliveries.checkSilence({
 				tenant: id,
-				silenceHours: SILENCE_HOURS,
+				silenceHours,
 				now: deps.now,
 				startedAt: deps.startedAt,
 				log: deps.log,

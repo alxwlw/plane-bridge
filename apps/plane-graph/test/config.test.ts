@@ -1,7 +1,6 @@
-// Adapted from apps/plane-miro/test/config.test.ts.
+// What only plane-graph reads. Env, the tenants file and the common keys are tested in packages/plane-app.
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { DEFAULT_LOCALE } from '@alxwlw/plane-kit/locale';
 
 import { DEFAULT_AREA_PREFIX, loadConfig, PLANE_SCOPES } from '../src/config.ts';
 
@@ -27,207 +26,122 @@ const errorOf = (fn: () => unknown): string => {
 	}
 	throw new Error('expected loadConfig to throw');
 };
-
-describe('loadConfig: PLANE_GRAPH_PLANE_WEB_URL', () => {
-	const WEB = 'PLANE_GRAPH_PLANE_WEB_URL';
-	test('PLANE_GRAPH_PLANE_WEB_URL defaults to PLANE_GRAPH_PLANE_URL', () => {
-		const config = load(EXAMPLE);
-		expect(config.planeWebUrl).toBe('https://plane.example.com');
-		expect(config.planeWebUrl).toBe(config.planeUrl);
-	});
-	test('an empty PLANE_GRAPH_PLANE_WEB_URL falls back to PLANE_GRAPH_PLANE_URL', () => {
-		expect(load(EXAMPLE, { ...baseEnv(), [WEB]: '  ' }).planeWebUrl).toBe(
-			'https://plane.example.com',
-		);
-		expect(load(EXAMPLE, { ...baseEnv(), [WEB]: '' }).planeWebUrl).toBe(
-			'https://plane.example.com',
-		);
-	});
-	test('PLANE_GRAPH_PLANE_WEB_URL is read without the trailing slash', () => {
-		const config = load(EXAMPLE, { ...baseEnv(), [WEB]: 'https://app.example.com/' });
-		expect(config.planeWebUrl).toBe('https://app.example.com');
-		expect(config.planeUrl).toBe('https://plane.example.com');
-	});
-	test('PLANE_GRAPH_PLANE_WEB_URL without a scheme is rejected', () => {
-		expect(errorOf(() => load(EXAMPLE, { ...baseEnv(), [WEB]: 'app.example.com' }))).toContain(
-			'PLANE_GRAPH_PLANE_WEB_URL must start with http(s)://',
-		);
-	});
-});
+/** The example with keys of the one tenant laid over; `undefined` removes a key. */
+const tenantWith = (over: TenantJson) => {
+	const file = example();
+	file.tenants[0] = { ...file.tenants[0], ...over };
+	return file;
+};
 
 describe('loadConfig', () => {
-	test('читает тенанта и умолчания', () => {
-		const paths: string[] = [];
-		const config = loadConfig(baseEnv(), (p) => {
-			paths.push(p);
-			return EXAMPLE;
-		});
-		expect(paths).toEqual(['/config/tenants.json']);
-		expect(config.tenants.get('ex')).toEqual({
-			id: 'ex',
-			workspaceSlug: 'example-ws',
-			workspaceId: '00000000-0000-4000-8000-000000000001',
-			clientId: 'example-client-id',
-			installationId: '00000000-0000-4000-8000-000000000002',
-			planeSecret: 'ex-plane-secret',
-			webhookSecret: 'ex-webhook-secret',
-			readKey: 'ex-read-key',
-			agentKey: 'ex-agent-key',
-			locale: DEFAULT_LOCALE,
-			areaPrefix: DEFAULT_AREA_PREFIX,
-		});
-		expect(config.planeUrl).toBe('https://plane.example.com');
-		expect(config.dbPath).toBe('/data/plane-graph.sqlite');
-		expect(config.port).toBe(8080);
-	});
-
-	test('PLANE_GRAPH_CONFIG, PLANE_GRAPH_DB и PORT перекрывают умолчания', () => {
-		const paths: string[] = [];
+	test('tenants.example.json с полным env: весь Config', () => {
+		// The example keeps the defaults; a value that differs shows that the field is read.
+		const file = tenantWith({ locale: 'ru', areaPrefix: 'код:', silenceHours: 24 });
 		const env = {
 			...baseEnv(),
-			PLANE_GRAPH_CONFIG: '/cfg/t.json',
-			PLANE_GRAPH_DB: '/tmp/x.sqlite',
 			PORT: '9090',
+			PLANE_GRAPH_PLANE_WEB_URL: 'https://web.example.com',
+			PLANE_GRAPH_DB: '/tmp/x.sqlite',
 		};
-		const config = loadConfig(env, (p) => {
-			paths.push(p);
-			return EXAMPLE;
+		expect(load(file, env)).toEqual({
+			port: 9090,
+			planeUrl: 'https://plane.example.com',
+			planeWebUrl: 'https://web.example.com',
+			publicUrl: 'https://g.example.com',
+			dbPath: '/tmp/x.sqlite',
+			tenants: new Map([
+				[
+					'ex',
+					{
+						id: 'ex',
+						workspace: 'example-ws',
+						workspaceId: '00000000-0000-4000-8000-000000000001',
+						auth: {
+							clientId: 'example-client-id',
+							clientSecret: 'ex-plane-secret',
+							appInstallationId: '00000000-0000-4000-8000-000000000002',
+						},
+						webhookSecret: 'ex-webhook-secret',
+						silenceHours: 24,
+						readKey: 'ex-read-key',
+						agentKey: 'ex-agent-key',
+						locale: 'ru',
+						areaPrefix: 'код:',
+					},
+				],
+			]),
 		});
-		expect(paths).toEqual(['/cfg/t.json']);
-		expect(config.dbPath).toBe('/tmp/x.sqlite');
-		expect(config.port).toBe(9090);
 	});
 
-	test('PUBLIC_URL без хвостового слеша', () => {
-		const env = { ...baseEnv(), PLANE_GRAPH_PUBLIC_URL: 'https://g.example.com/' };
-		expect(load(EXAMPLE, env).publicUrl).toBe('https://g.example.com');
+	test('без PLANE_WEB_URL и DB: адрес API и /data/plane-graph.sqlite', () => {
+		const config = load(EXAMPLE);
+		expect(config.planeWebUrl).toBe('https://plane.example.com');
+		expect(config.dbPath).toBe('/data/plane-graph.sqlite');
 	});
 
-	for (const name of ['PLANE_SECRET', 'WEBHOOK_SECRET', 'READ_KEY', 'AGENT_KEY']) {
-		test(`нет ${name} — ошибка с именем переменной`, () => {
-			const env = baseEnv();
-			delete env[`PLANE_GRAPH_EX_${name}`];
-			const message = errorOf(() => load(EXAMPLE, env));
-			expect(message).toContain(`PLANE_GRAPH_EX_${name}`);
-			expect(message).not.toContain('secret');
+	test('PUBLIC_URL обязателен', () => {
+		const env = { ...baseEnv(), PLANE_GRAPH_PUBLIC_URL: undefined };
+		expect(errorOf(() => load(EXAMPLE, env))).toBe(
+			'plane-graph: missing env PLANE_GRAPH_PUBLIC_URL',
+		);
+	});
+
+	for (const name of ['READ_KEY', 'AGENT_KEY']) {
+		test(`нет ${name} — только он в списке пропавших`, () => {
+			const env = { ...baseEnv(), [`PLANE_GRAPH_EX_${name}`]: undefined };
+			expect(errorOf(() => load(EXAMPLE, env))).toBe(
+				`plane-graph: missing env PLANE_GRAPH_EX_${name}`,
+			);
 		});
 	}
 
-	test('ключ чтения и ключ агента совпадают — ошибка', () => {
-		const env = { ...baseEnv(), PLANE_GRAPH_EX_AGENT_KEY: 'ex-read-key' };
-		const message = errorOf(() => load(EXAMPLE, env));
-		expect(message).toContain('PLANE_GRAPH_EX_READ_KEY and PLANE_GRAPH_EX_AGENT_KEY must differ');
-		expect(message).not.toContain('ex-read-key');
-	});
-
 	test('оба ключа не заданы — только missing, без «must differ»', () => {
-		const env = baseEnv();
-		delete env.PLANE_GRAPH_EX_READ_KEY;
-		delete env.PLANE_GRAPH_EX_AGENT_KEY;
-		const message = errorOf(() => load(EXAMPLE, env));
-		expect(message).toContain('missing env PLANE_GRAPH_EX_READ_KEY');
-		expect(message).toContain('missing env PLANE_GRAPH_EX_AGENT_KEY');
-		expect(message).not.toContain('must differ');
-	});
-
-	test('PORT: дробный, строка и больше 65535 — ошибка', () => {
-		for (const port of ['1.5', 'abc', '65536'])
-			expect(errorOf(() => load(EXAMPLE, { ...baseEnv(), PORT: port }))).toContain('PORT');
-		expect(load(EXAMPLE, { ...baseEnv(), PORT: '65535' }).port).toBe(65_535);
-	});
-
-	test('длина id тенанта: 16 символов проходит, 17 — ошибка', () => {
-		const ok = 'a'.repeat(16);
-		const env = baseEnv();
-		for (const f of ['PLANE_SECRET', 'WEBHOOK_SECRET', 'READ_KEY', 'AGENT_KEY'])
-			env[`PLANE_GRAPH_${ok.toUpperCase()}_${f}`] = `${f}-value`;
-		env[`PLANE_GRAPH_${ok.toUpperCase()}_AGENT_KEY`] = 'other-key';
-		const file = example();
-		file.tenants[0]!.id = ok;
-		expect(load(file, env).tenants.has(ok)).toBe(true);
-		file.tenants[0]!.id = 'a'.repeat(17);
-		expect(errorOf(() => load(file, env))).toContain('tenants[0].id');
-	});
-
-	test('плохой id тенанта', () => {
-		const file = example();
-		file.tenants[0]!.id = 'Ex-1';
-		expect(errorOf(() => load(file))).toContain('tenants[0].id');
-	});
-
-	test('повтор id или workspaceId — ошибка', () => {
-		const file = example();
-		file.tenants.push({ ...file.tenants[0]!, workspaceId: '00000000-0000-4000-8000-000000000009' });
-		expect(errorOf(() => load(file))).toContain('tenants[1].id is a duplicate');
-
-		const other = example();
-		other.tenants.push({ ...other.tenants[0]!, id: 'two' });
 		const env = {
 			...baseEnv(),
-			PLANE_GRAPH_TWO_PLANE_SECRET: 'a',
-			PLANE_GRAPH_TWO_WEBHOOK_SECRET: 'b',
-			PLANE_GRAPH_TWO_READ_KEY: 'c',
-			PLANE_GRAPH_TWO_AGENT_KEY: 'd',
+			PLANE_GRAPH_EX_READ_KEY: undefined,
+			PLANE_GRAPH_EX_AGENT_KEY: '  ',
 		};
-		const message = errorOf(() => load(other, env));
-		expect(message).toContain('tenants[1].workspaceId is a duplicate');
-		expect(message).not.toContain('tenants[1].id is a duplicate');
-	});
-
-	test('нет обязательных URL — одна ошибка с обоими именами; не http(s) и PORT — ошибки', () => {
-		const env = baseEnv();
-		delete env.PLANE_GRAPH_PLANE_URL;
-		delete env.PLANE_GRAPH_PUBLIC_URL;
-		const message = errorOf(() => load(EXAMPLE, env));
-		expect(message).toContain('missing env PLANE_GRAPH_PLANE_URL, PLANE_GRAPH_PUBLIC_URL');
-		expect(message).not.toContain('must start with');
-		const bad = errorOf(() =>
-			load(EXAMPLE, { ...baseEnv(), PLANE_GRAPH_PUBLIC_URL: 'g.example.com', PORT: '0' }),
+		expect(errorOf(() => load(EXAMPLE, env))).toBe(
+			'plane-graph: missing env PLANE_GRAPH_EX_READ_KEY, PLANE_GRAPH_EX_AGENT_KEY',
 		);
-		expect(bad).toContain('PLANE_GRAPH_PUBLIC_URL must start with http(s)://');
-		expect(bad).toContain('PORT must be an integer 1..65535');
 	});
 
-	test('неизвестный ключ и неверные поля — ошибки с путями, без значений', () => {
-		const file = example();
-		file.tenants[0]!.extra = 1;
-		file.tenants[0]!.workspaceId = 'not-a-uuid';
-		file.tenants[0]!.clientId = ' ';
-		delete file.tenants[0]!.installationId;
-		const message = errorOf(() => load(file));
-		expect(message).toContain('tenants[0].extra is not a known key');
-		expect(message).toContain('tenants[0].workspaceId must be a UUID');
-		expect(message).toContain('tenants[0].clientId must be a non-empty string');
-		expect(message).toContain('tenants[0].installationId');
-		expect(message).not.toContain('not-a-uuid');
-	});
-
-	test('UUID приводится к нижнему регистру', () => {
-		const file = example();
-		file.tenants[0]!.workspaceId = '0000000A-0000-4000-8000-00000000000B';
-		expect(load(file).tenants.get('ex')?.workspaceId).toBe('0000000a-0000-4000-8000-00000000000b');
-	});
-
-	test('корень файла не {tenants: [...]} и не-объект тенанта — ошибка', () => {
-		for (const root of [[], { tenants: {} }, { tenants: [], extra: 1 }, null])
-			expect(errorOf(() => load(root))).toContain('{"tenants": [...]}');
-		for (const item of [5, [], null])
-			expect(errorOf(() => load({ tenants: [item] }))).toContain('tenants[0] must be an object');
-	});
-
-	test('файл не читается или не JSON — ошибка с PLANE_GRAPH_CONFIG и путём, без содержимого', () => {
-		const env = { ...baseEnv(), PLANE_GRAPH_CONFIG: '/cfg/t.json' };
-		const notJson = errorOf(() => load('{"secret-looking": oops', env));
-		expect(notJson).toContain('PLANE_GRAPH_CONFIG');
-		expect(notJson).toContain('/cfg/t.json');
-		expect(notJson).not.toContain('secret-looking');
-		const unreadable = errorOf(() =>
-			loadConfig(env, () => {
-				throw new Error('EACCES: leaked-detail');
-			}),
+	test('ключ чтения и ключ агента совпадают — ошибка без значения ключа', () => {
+		const env = { ...baseEnv(), PLANE_GRAPH_EX_AGENT_KEY: ' ex-read-key ' };
+		expect(errorOf(() => load(EXAMPLE, env))).toBe(
+			'plane-graph: PLANE_GRAPH_EX_READ_KEY must differ from AGENT_KEY',
 		);
-		expect(unreadable).toContain('/cfg/t.json');
-		expect(unreadable).not.toContain('leaked-detail');
+	});
+
+	test('общие ключи в файле плоские: ошибка называет их без plane.', () => {
+		const file = tenantWith({
+			workspaceSlug: undefined,
+			clientId: ' ',
+			installationId: undefined,
+		});
+		expect(errorOf(() => load(file))).toBe(
+			`plane-graph: ${[
+				'tenants[0].workspaceSlug must be a non-empty string',
+				'tenants[0].clientId must be a non-empty string',
+				'tenants[0].installationId must be a non-empty string',
+			].join('; ')}`,
+		);
+	});
+
+	test('секреты приложения и значения из файла не попадают в сообщение', () => {
+		const env = {
+			...baseEnv(),
+			PLANE_GRAPH_PUBLIC_URL: 'leak-url.example.com',
+			PLANE_GRAPH_EX_READ_KEY: 'leak-key',
+			PLANE_GRAPH_EX_AGENT_KEY: 'leak-key',
+		};
+		const message = errorOf(() => load(tenantWith({ areaPrefix: ['leak-prefix'] }), env));
+		expect(message.split('; ')).toEqual([
+			'plane-graph: PLANE_GRAPH_PUBLIC_URL must start with http(s)://',
+			'PLANE_GRAPH_EX_READ_KEY must differ from AGENT_KEY',
+			'tenants[0].areaPrefix must be a non-empty string',
+		]);
+		expect(message).not.toContain('leak');
 	});
 
 	test('PLANE_SCOPES — шесть read-скоупов', () => {
@@ -239,5 +153,26 @@ describe('loadConfig', () => {
 			'projects.labels:read',
 			'projects.modules:read',
 		]);
+	});
+});
+
+describe('areaPrefix тенанта', () => {
+	const areaPrefix = (value: unknown) =>
+		load(tenantWith({ areaPrefix: value })).tenants.get('ex')?.areaPrefix;
+
+	test('тенант без areaPrefix получает умолчание area:', () => {
+		expect(DEFAULT_AREA_PREFIX).toBe('area:');
+		// undefined is dropped by JSON.stringify: the tenant has no areaPrefix key
+		expect(areaPrefix(undefined)).toBe('area:');
+	});
+
+	test.each(['area:', 'Area.', ' x '])('префикс %p хранится как записан', (prefix) => {
+		expect(areaPrefix(prefix)).toBe(prefix);
+	});
+
+	test.each([[''], ['   '], [null], [1], [['area:']]])('areaPrefix %p — отказ старта', (bad) => {
+		expect(errorOf(() => areaPrefix(bad))).toBe(
+			'plane-graph: tenants[0].areaPrefix must be a non-empty string',
+		);
 	});
 });
