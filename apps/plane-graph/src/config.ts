@@ -1,19 +1,22 @@
-import { type Env, planeConfig, type PlaneTenant } from '@alxwlw/plane-app/config';
+import {
+	type Env,
+	planeConfig,
+	type PlaneTenant,
+	type WebhookKeys,
+} from '@alxwlw/plane-app/config';
 import type { Locale } from '@alxwlw/plane-kit/locale';
 
 /** The default prefix of area labels. */
 export const DEFAULT_AREA_PREFIX = 'area:';
 
-export type TenantConfig = PlaneTenant & {
-	workspaceId: string;
-	webhookSecret: string;
-	silenceHours: number;
-	readKey: string;
-	agentKey: string;
-	locale: Locale;
-	/** Labels starting with it (case-sensitive) are areas. */
-	areaPrefix: string;
-};
+export type TenantConfig = PlaneTenant &
+	WebhookKeys & {
+		readKey: string;
+		agentKey: string;
+		locale: Locale;
+		/** Labels starting with it (case-sensitive) are areas. */
+		areaPrefix: string;
+	};
 export type Config = {
 	planeUrl: string;
 	/** The Plane web address work-item links point to; `planeUrl` is the API and OAuth base. */

@@ -1,19 +1,22 @@
-import { type Env, planeConfig, type PlaneTenant } from '@alxwlw/plane-app/config';
+import {
+	type Env,
+	planeConfig,
+	type PlaneTenant,
+	type WebhookKeys,
+} from '@alxwlw/plane-app/config';
 import type { Locale } from '@alxwlw/plane-kit/locale';
 
-export type Tenant = PlaneTenant & {
-	workspaceId: string;
-	webhookSecret: string;
-	miroTeamId: string;
-	/** Enabled per tenant: an Embed block of the card's place goes into the work item description. */
-	embed: boolean;
-	/** true: the source item stays and the card goes next to it (design §3.1, probe 2026-10-26). */
-	keepSource: boolean;
-	silenceHours: number;
-	hiddenProjects: readonly string[];
-	/** The language of every text the tenant sees. */
-	locale: Locale;
-};
+export type Tenant = PlaneTenant &
+	WebhookKeys & {
+		miroTeamId: string;
+		/** Enabled per tenant: an Embed block of the card's place goes into the work item description. */
+		embed: boolean;
+		/** true: the source item stays and the card goes next to it (design §3.1, probe 2026-10-26). */
+		keepSource: boolean;
+		hiddenProjects: readonly string[];
+		/** The language of every text the tenant sees. */
+		locale: Locale;
+	};
 export type Config = {
 	port: number;
 	planeUrl: string;

@@ -1,4 +1,10 @@
-import { type Env, planeConfig, type PlaneTenant, type Value } from '@alxwlw/plane-app/config';
+import {
+	type Env,
+	planeConfig,
+	type PlaneTenant,
+	type Value,
+	type WebhookKeys,
+} from '@alxwlw/plane-app/config';
 import type { Locale } from '@alxwlw/plane-kit/locale';
 
 export type EventKind = 'created' | 'closed' | 'mention';
@@ -9,17 +15,15 @@ export type ChannelRoute = {
 	events: readonly EventKind[];
 };
 export type UserLink = { plane: string; discord: string };
-export type Tenant = PlaneTenant & {
-	guildId: string;
-	workspaceId: string;
-	locale: Locale;
-	webhookSecret: string;
-	serviceChannelId: string | null;
-	silenceHours: number;
-	hiddenProjects: readonly string[];
-	channels: readonly ChannelRoute[];
-	users: readonly UserLink[];
-};
+export type Tenant = PlaneTenant &
+	WebhookKeys & {
+		guildId: string;
+		locale: Locale;
+		serviceChannelId: string | null;
+		hiddenProjects: readonly string[];
+		channels: readonly ChannelRoute[];
+		users: readonly UserLink[];
+	};
 export type Config = {
 	port: number;
 	planeUrl: string;

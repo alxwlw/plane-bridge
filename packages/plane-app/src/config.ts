@@ -20,6 +20,9 @@ export type PlaneTenant = {
 	auth: { clientId: string; clientSecret: string; appInstallationId: string };
 };
 
+/** What `webhook()` reads. The tenant type of an app includes it: a key for all webhook apps is added here only. */
+export type WebhookKeys = { workspaceId: string; webhookSecret: string; silenceHours: number };
+
 export interface TenantReader extends Value {
 	/** Variables of this tenant: PLANE_<APP>_<ID>_. */
 	readonly env: EnvReader;
@@ -29,7 +32,7 @@ export interface TenantReader extends Value {
 	 * Apps that receive the Plane webhook: `workspaceId` (unique), `silenceHours`, WEBHOOK_SECRET.
 	 * Called once per tenant: a second call finds its own `workspaceId` and reports it as a duplicate.
 	 */
-	webhook(): { workspaceId: string; webhookSecret: string; silenceHours: number };
+	webhook(): WebhookKeys;
 	/** plane-discord, plane-miro. */
 	hiddenProjects(): string[];
 }
@@ -64,7 +67,7 @@ class Tenant extends JsonValue implements TenantReader {
 		return this.key('locale').or(DEFAULT_LOCALE, (value) => value.oneOf(LOCALES));
 	}
 
-	webhook(): { workspaceId: string; webhookSecret: string; silenceHours: number } {
+	webhook(): WebhookKeys {
 		return {
 			workspaceId: this.key('workspaceId').unique(this.#workspaceIds, (value) => value.uuid()),
 			webhookSecret: this.env.text('WEBHOOK_SECRET'),
