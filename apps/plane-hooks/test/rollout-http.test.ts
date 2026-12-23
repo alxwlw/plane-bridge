@@ -472,16 +472,20 @@ describe('a failed rollout while Plane is down', () => {
 		const w = world();
 		w.gh.branch('acme/api', 'main', 'a1');
 		w.plane.failNext('createWorkItem', new PlaneApiError(503, 'POST', '/work-items/'));
-		// No wait between the two: the second is queued while the first is still to run.
+		// The gate holds the queue until both rollouts are in it, so both incident jobs are queued before the
+		// first report fails: only then can a retry behind the queue put "Resolved" ahead of the firing.
+		const gate = Promise.withResolvers<void>();
+		w.runtime().queue.push('gate', () => gate.promise);
 		await w.handler(dokployRequest('acme', dokployBuild('error')));
 		await w.handler(dokployRequest('acme', dokployBuild('success')));
+		gate.resolve();
 		await w.idle();
-		expect(w.lines('job.retry')).toHaveLength(1);
 		const [incident, ...others] = w.plane.workItems;
 		expect(others).toEqual([]);
 		expect(w.plane.commentsOf(incident?.id ?? '').map((c) => c.external_id)).toEqual([
 			'dokploy:api:build:2026-10-29T10:05:00.000Z:firing',
 			'dokploy:api:build:2026-10-29T10:05:00.000Z:resolved',
 		]);
+		expect(w.lines('job.retry')).toHaveLength(1);
 	});
 });
