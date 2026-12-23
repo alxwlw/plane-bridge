@@ -1,5 +1,6 @@
 // The readers behind `config.ts`, internal to the package. A failed read is recorded and gives back a stub of its type,
-// so that one run finds every problem; `planeConfig` throws when there is one, and no stub gets out.
+// so that one run finds every problem; `planeConfig` throws when there is one. Only the stubs of the silent reader that
+// `EnvReader.scope` describes can get out.
 import { isRow, type Row } from './http.ts';
 
 export type Env = Record<string, string | undefined>;
@@ -13,7 +14,11 @@ export interface EnvReader {
 	optional(name: string, shape?: Shape, opts?: { blank: 'refused' }): string | null;
 	/** http(s) address without the trailing slash; required unless `fallback` names another variable. */
 	url(name: string, fallback?: string): string;
-	/** Variables of one tenant or GitHub App: scope('GH', 'main') → PLANE_HOOKS_GH_MAIN_. */
+	/**
+	 * Variables of one tenant or GitHub App: scope('GH', 'main') → PLANE_HOOKS_GH_MAIN_.
+	 * A segment is a letter, then up to 15 letters or digits. Any other one gives a silent reader: it returns stubs even
+	 * for variables that are set and reports nothing, so the app checks such a name itself.
+	 */
 	scope(...segments: string[]): EnvReader;
 	/** "<full name> <message>". */
 	fail(name: string, message: string): void;
@@ -46,7 +51,7 @@ export interface Value {
 
 // A Plane id: a UUID, any case.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-// What can stand in a variable name; any case, because it goes there in upper case.
+// A segment `scope` takes; any case, because it goes into the variable name in upper case.
 const ENV_SEGMENT = /^[A-Za-z][A-Za-z0-9]{0,15}$/;
 // Keys that would write into or shadow Object.prototype when the app puts its pairs into a plain object.
 const UNSAFE_KEYS: readonly string[] = ['__proto__', 'constructor', 'prototype'];
@@ -90,14 +95,23 @@ export class Problems {
 	}
 }
 
-/** Under a segment no variable name can have: nothing is read or said. Whoever read that segment checks its shape. */
-const NO_VARIABLES: EnvReader = {
-	text: () => '',
-	optional: () => null,
-	url: () => '',
-	scope: () => NO_VARIABLES,
-	fail: () => {},
-};
+/** The reader under a segment `scope` does not take. What it leaves unsaid still counts as a failed read. */
+function silentReader(problems: Problems): EnvReader {
+	const failed =
+		<T>(stub: T) =>
+		(): T => {
+			problems.failures++;
+			return stub;
+		};
+	const reader: EnvReader = {
+		text: failed(''),
+		optional: failed(null),
+		url: failed(''),
+		scope: () => reader,
+		fail: failed(undefined),
+	};
+	return reader;
+}
 
 export class EnvVariables implements EnvReader {
 	readonly #problems: Problems;
@@ -134,7 +148,8 @@ export class EnvVariables implements EnvReader {
 	}
 
 	scope(...segments: string[]): EnvReader {
-		if (!segments.every((segment) => ENV_SEGMENT.test(segment))) return NO_VARIABLES;
+		if (!segments.every((segment) => ENV_SEGMENT.test(segment)))
+			return silentReader(this.#problems);
 		const prefix = segments.map((segment) => `${segment.toUpperCase()}_`).join('');
 		return new EnvVariables(this.#problems, this.#env, this.#prefix + prefix);
 	}

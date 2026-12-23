@@ -23,6 +23,7 @@ const BETA = { ...ACME, id: 'beta', workspace: 'example-ws-two' };
 const UPPER = 'ABCDEF00-0000-4000-8000-00000000000A';
 const LOWER = 'abcdef00-0000-4000-8000-00000000000a';
 const OTHER = 'abcdef00-0000-4000-8000-00000000000b';
+const DIGITS = { re: /^\d+$/, hint: 'digits only' };
 
 type Over = {
 	/** Laid over the good environment; `undefined` unsets a variable. */
@@ -76,28 +77,30 @@ const refused = (reader: (x: Value) => unknown, ...value: [unknown?]): string =>
 		tenant: (t) => ({ x: reader(t.key('x')) }),
 	});
 
+/** A file with ACME alone, and the paths it was asked for by. */
+function recorded() {
+	const paths: string[] = [];
+	const readFile = (path: string) => {
+		paths.push(path);
+		return JSON.stringify({ tenants: [ACME] });
+	};
+	return { paths, readFile };
+}
+
 describe('env', () => {
 	test('defaults: port 8080, the address without its slash, /config/tenants.json', () => {
-		const paths: string[] = [];
-		const config = load({
-			readFile: (path) => {
-				paths.push(path);
-				return JSON.stringify({ tenants: [ACME] });
-			},
-		});
+		const { paths, readFile } = recorded();
+		const config = load({ readFile });
 		expect(config.port).toBe(8080);
 		expect(config.planeUrl).toBe('https://plane.example.com');
 		expect(paths).toEqual(['/config/tenants.json']);
 	});
 
 	test('PORT and CONFIG come from env, spaces around them dropped', () => {
-		const paths: string[] = [];
+		const { paths, readFile } = recorded();
 		const config = load({
 			env: { PORT: ' 9000 ', PLANE_DEMO_CONFIG: ' /etc/demo.json ' },
-			readFile: (path) => {
-				paths.push(path);
-				return JSON.stringify({ tenants: [ACME] });
-			},
+			readFile,
 		});
 		expect(config.port).toBe(9000);
 		expect(paths).toEqual(['/etc/demo.json']);
@@ -111,14 +114,11 @@ describe('env', () => {
 	});
 
 	test('a blank variable is an unset one', () => {
-		const paths: string[] = [];
+		const { paths, readFile } = recorded();
 		const config = load({
 			env: { PORT: '', PLANE_DEMO_CONFIG: ' ', PLANE_DEMO_DB: ' ', PLANE_DEMO_WEB_URL: '' },
 			own: (env) => ({ db: env.optional('DB'), webUrl: env.url('WEB_URL', 'PLANE_URL') }),
-			readFile: (path) => {
-				paths.push(path);
-				return JSON.stringify({ tenants: [ACME] });
-			},
+			readFile,
 		});
 		expect(config.port).toBe(8080);
 		expect(paths).toEqual(['/config/tenants.json']);
@@ -162,10 +162,9 @@ describe('env', () => {
 	});
 
 	test('text and optional take a shape and drop the spaces around the value', () => {
-		const shape = { re: /^\d+$/, hint: 'digits only' };
 		for (const own of [
-			(env: EnvReader) => ({ token: env.text('TOKEN', shape) }),
-			(env: EnvReader) => ({ token: env.optional('TOKEN', shape) }),
+			(env: EnvReader) => ({ token: env.text('TOKEN', DIGITS) }),
+			(env: EnvReader) => ({ token: env.optional('TOKEN', DIGITS) }),
 		]) {
 			expect(load({ env: { PLANE_DEMO_TOKEN: ' 123 ' }, own })).toMatchObject({ token: '123' });
 			expect(errorOf({ env: { PLANE_DEMO_TOKEN: '12a' }, own })).toBe(
@@ -176,11 +175,10 @@ describe('env', () => {
 
 	test('a refused text is an empty string, a refused optional is null', () => {
 		const stubs: unknown[] = [];
-		const digits = { re: /^\d+$/, hint: 'digits only' };
 		const own = (env: EnvReader) => ({
 			stubs: stubs.push(
-				env.text('TOKEN', digits),
-				env.optional('TOKEN', digits),
+				env.text('TOKEN', DIGITS),
+				env.optional('TOKEN', DIGITS),
 				env.text('UNSET'),
 				env.url('UNSET'),
 			),
@@ -215,10 +213,11 @@ describe('env', () => {
 		);
 	});
 
-	test('scope with a name no variable can have reads nothing and says nothing', () => {
-		for (const name of ['no-dash', '', '1a', 'seventeenletters1'])
+	test('scope with a segment that is not a letter and up to 15 letters or digits reads and says nothing', () => {
+		for (const name of ['no-dash', '', '1a', 'my_app', 'seventeenletters1'])
 			expect(
 				load({
+					env: { [`PLANE_DEMO_GH_${name.toUpperCase()}_KEY`]: 'set' },
 					own: (env) => {
 						const app = env.scope('GH', name);
 						app.fail('KEY', 'must not be said');
@@ -235,7 +234,7 @@ describe('env', () => {
 
 	test('fail names the variable, and says nothing over a variable already named', () => {
 		const own = (env: EnvReader) => {
-			env.text('TOKEN', { re: /^\d+$/, hint: 'digits only' });
+			env.text('TOKEN', DIGITS);
 			env.fail('TOKEN', 'must be even');
 			return {};
 		};
@@ -350,7 +349,7 @@ describe('common keys', () => {
 			);
 	});
 
-	test('an id in the wrong case still names its variables; an id no variable can carry does not', () => {
+	test('an id in the wrong case still names its variables; an id of another shape does not', () => {
 		const env = { PLANE_DEMO_ACME_PLANE_SECRET: undefined };
 		expect(errorOf({ env, tenants: [{ ...ACME, id: 'Acme' }] })).toBe(
 			'plane-demo: missing env PLANE_DEMO_ACME_PLANE_SECRET; tenants[0].id must be a-z then up to 15 of a-z0-9',
@@ -560,7 +559,7 @@ describe('rules', () => {
 				'plane-demo: tenants[0].x must be a non-empty string',
 			);
 		expect(refused((x) => x.str())).toBe('plane-demo: tenants[0].x must be a non-empty string');
-		const digits = (x: Value) => x.str({ re: /^\d+$/, hint: 'digits only' });
+		const digits = (x: Value) => x.str(DIGITS);
 		expect(read(digits, '12')).toBe('12');
 		for (const value of ['1a', ' ', 12])
 			expect(refused(digits, value)).toBe('plane-demo: tenants[0].x must be digits only');
@@ -647,18 +646,30 @@ describe('rules', () => {
 		expect([...seen]).toEqual(['main']);
 	});
 
-	test('unique does not compare what came from a missing variable', () => {
-		const keys = () => {
+	test('unique does not compare what came from a missing variable or a silent reader', () => {
+		const once = (reader: (env: EnvReader) => unknown) => {
 			const seen = new Set<unknown>();
-			return (t: TenantReader) => ({ key: t.key('id').unique(seen, () => t.env.text('KEY')) });
+			return (t: TenantReader) => ({ key: t.unique(seen, () => reader(t.env)) });
 		};
-		expect(errorOf({ tenants: [ACME, BETA], tenant: keys() })).toBe(
+		const key = (env: EnvReader) => env.text('KEY');
+		expect(errorOf({ tenants: [ACME, BETA], tenant: once(key) })).toBe(
 			'plane-demo: missing env PLANE_DEMO_ACME_KEY, PLANE_DEMO_BETA_KEY',
 		);
 		const env = { PLANE_DEMO_ACME_KEY: 'same', PLANE_DEMO_BETA_KEY: 'same' };
-		expect(errorOf({ env, tenants: [ACME, BETA], tenant: keys() })).toBe(
-			'plane-demo: tenants[1].id is a duplicate',
+		expect(errorOf({ env, tenants: [ACME, BETA], tenant: once(key) })).toBe(
+			'plane-demo: tenants[1] is a duplicate',
 		);
+		const silent = ['a-b', 'c-d'].map((id) => ({ ...ACME, id }));
+		for (const reader of [
+			key,
+			(vars: EnvReader) => vars.optional('KEY'),
+			(vars: EnvReader) => vars.url('KEY'),
+			(vars: EnvReader) => vars.scope('main').text('KEY'),
+			(vars: EnvReader) => vars.fail('KEY', 'must not be said'),
+		])
+			expect(errorOf({ tenants: silent, tenant: once(reader) })).toBe(
+				'plane-demo: tenants[0].id must be a-z then up to 15 of a-z0-9; tenants[1].id must be a-z then up to 15 of a-z0-9',
+			);
 	});
 
 	test('entries: pairs in the order of the file, any key but the unsafe ones', () => {
@@ -732,7 +743,6 @@ describe('rules', () => {
 	});
 
 	test('the message never carries a value', () => {
-		const shape = { re: /^\d+$/, hint: 'digits only' };
 		const message = errorOf({
 			env: {
 				PORT: 'leak-me',
@@ -754,14 +764,14 @@ describe('rules', () => {
 					extra: 'leak-me',
 				},
 			],
-			own: (env) => ({ token: env.text('TOKEN', shape) }),
+			own: (env) => ({ token: env.text('TOKEN', DIGITS) }),
 			tenant: (t) => ({
 				...t.webhook(),
 				locale: t.locale(),
 				hidden: t.hiddenProjects(),
-				key: t.env.optional('KEY', shape),
+				key: t.env.optional('KEY', DIGITS),
 				flag: t.key('flag').bool(),
-				digits: t.key('digits').str(shape),
+				digits: t.key('digits').str(DIGITS),
 				box: t.key('box').key('name').str(),
 			}),
 		});

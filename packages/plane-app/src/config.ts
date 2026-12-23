@@ -24,7 +24,10 @@ export interface TenantReader extends Value {
 	readonly env: EnvReader;
 	/** plane-hooks, plane-discord, plane-miro, plane-graph. */
 	locale(): Locale;
-	/** Apps that receive the Plane webhook: `workspaceId` (unique), `silenceHours`, WEBHOOK_SECRET. */
+	/**
+	 * Apps that receive the Plane webhook: `workspaceId` (unique), `silenceHours`, WEBHOOK_SECRET.
+	 * Called once per tenant: a second call finds its own `workspaceId` and reports it as a duplicate.
+	 */
 	webhook(): { workspaceId: string; webhookSecret: string; silenceHours: number };
 	/** plane-discord, plane-miro. */
 	hiddenProjects(): string[];
@@ -78,7 +81,8 @@ class Tenant extends JsonValue implements TenantReader {
  *
  * A key that nobody read is reported as unknown, so `tenant` reads each of its keys always, never under a condition, and
  * an optional one through `or`. A failed read does not stop the rest: `own` and `tenant` get a stub of its type and go
- * on, and the call ends with the throw.
+ * on, and the call ends with the throw. An error thrown inside `own` or `tenant`, by `new URL` over a stub for one,
+ * replaces the whole list.
  */
 export function planeConfig<O extends object, T extends object>(
 	source: {
