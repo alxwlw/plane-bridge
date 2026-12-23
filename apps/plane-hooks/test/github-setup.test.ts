@@ -133,6 +133,13 @@ describe('state', () => {
 		).toBeNull();
 	});
 
+	test('тот же id и clientId, другой clientSecret — state не подходит', () => {
+		const twin = tenantOf({ auth: { ...tenant.auth, clientSecret: 'another' } });
+		const state = setupState(twin, NOW);
+		expect(verifySetupState([twin], state, NOW)?.id).toBe('acme');
+		expect(verifySetupState([tenant], state, NOW)).toBeNull();
+	});
+
 	test('кривой — null', () => {
 		const good = setupState(tenant, NOW);
 		for (const state of [

@@ -146,6 +146,7 @@ describe('loadConfig', () => {
 			load(file, { ...env(), PLANE_MIRO_PUBLIC_URL: 'leak-url.example.com' }),
 		);
 		expect(message).toContain('tenants[0].miro.teamId');
+		expect(message).toContain('PLANE_MIRO_PUBLIC_URL');
 		for (const value of ['miro-secret', 'leak-team', 'leak-embed', 'leak-keep', 'leak-url'])
 			expect(message).not.toContain(value);
 	});

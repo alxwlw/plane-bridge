@@ -40,7 +40,7 @@ describe('loadConfig', () => {
 		const env = {
 			...baseEnv(),
 			PORT: '9090',
-			PLANE_GRAPH_PLANE_WEB_URL: 'https://web.example.com',
+			PLANE_GRAPH_PLANE_WEB_URL: 'https://web.example.com/',
 			PLANE_GRAPH_DB: '/tmp/x.sqlite',
 		};
 		expect(load(file, env)).toEqual({

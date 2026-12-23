@@ -292,7 +292,7 @@ describe('loadServiceConfig', () => {
 		},
 	);
 
-	test('projects: ключ __proto__ — ошибка с путём на всех трёх уровнях', () => {
+	test('projects: ключ __proto__ — ошибка с путём на обоих уровнях', () => {
 		const withProjects = (projects: string) => () =>
 			loadServiceConfig(ENV, () => {
 				const file = example();
