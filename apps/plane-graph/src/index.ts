@@ -69,7 +69,7 @@ function planeClient(
 				now: deps.now,
 			}),
 			// ~6 % of the ~5000/min the bot token showed (owner ruling R24, 2026-11-01; plane-hooks keeps 50).
-			// About 100 refreshes take ~40 s, a reconcile ~3 min.
+			// About 100 refreshes take ~40 s, a reconcile about a minute per 300 work items.
 			limiter: new SlidingWindow({ max: 300, windowMs: 60_000 }),
 			maxPages: 200,
 		}),

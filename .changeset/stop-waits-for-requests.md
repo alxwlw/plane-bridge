@@ -10,7 +10,7 @@ A stop (`SIGTERM` or `SIGINT`: a new image, a restart) now waits up to 8 s for t
 
 The stop logs `stopped` with `"drained":true`, or a `warn` with `"drained":false` when the work did not finish in time. A step of the stop that fails logs `stop.failed`, and the exit code is then 1.
 
-The `server.error`, `unhandled.rejection`, `stop.failed`, `prune.failed`, `watchdog.failed`, `warm.failed` and `reconcile.failed` lines that an app writes carry the error class, its `code` when that is a word of text (a numeric code is left out), and `at`, the place in the code, when it is known. plane-hooks no longer puts the error message into `server.error`, `unhandled.rejection`, `prune.failed` and the `watchdog.failed` of a check run that failed as a whole.
+The `server.error`, `unhandled.rejection`, `stop.failed`, `prune.failed`, `watchdog.failed` and `warm.failed` lines that an app writes carry the error class, its `code` when that is a word of text (a numeric code is left out), and `at`, the place in the code, when it is known. plane-hooks no longer puts the error message into `server.error`, `unhandled.rejection`, `prune.failed` and the `watchdog.failed` of a check run that failed as a whole.
 
 `/healthz` answers `GET` and `HEAD`, any other method gets 405. plane-hooks and plane-mcp did not answer `HEAD` before; plane-discord, plane-miro and plane-graph answered any method.
 

@@ -10,10 +10,11 @@ from a CDN with a pinned version and an integrity hash.
 
 What it does:
 
-- **A copy of Plane.** At start and daily at 03:00 UTC the service reads projects, states, labels, modules, all
-  work items and the relations of each item, then swaps the copy in one transaction: a read that fails halfway
-  leaves the old copy in place, logs `sync.failed` and is retried after 10 minutes. A webhook delivery re-reads
-  the one item it names, with its relations; repeats of one item in the queue are folded into one read.
+- **A copy of Plane.** At start and daily at 03:00 UTC ([when exactly](#reconcile)) the service reads
+  projects, states, labels, modules, all work items and the relations of each item, then swaps the copy in one
+  transaction: a read that fails halfway leaves the old copy in place, logs `sync.failed` and is retried after
+  10 minutes. A webhook delivery re-reads the one item it names, with its relations; repeats of one item in the queue
+  are folded into one read.
 - **An order graph.** Work items joined by «blocks» are laid out in waves: wave 0 can start now, wave 1 waits for
   wave 0, and so on. Cycles are reported, not hidden; tasks of one wave that share an area label (`area:<name>`)
   are flagged as not parallel.
@@ -195,8 +196,8 @@ Every 15 minutes, for each tenant (a failure of one never stops the others), log
 
 - **Plane silence.** No delivery for 72 hours (counted from the start for a tenant that never had one) logs
   `plane.silent` at `error` once; the first delivery after that logs `plane.alive`.
-- **Stale copy.** The last successful reconcile older than 26 hours logs `watchdog.stale_sync` at `error`, at most
-  once a day per tenant. A copy never synced is counted from the start.
+- **Stale copy.** A copy last replaced more than 26 hours ago logs `watchdog.stale_sync` at `error`, at most once a
+  day per tenant. A copy never synced is counted from the start.
 
 An open silence alert is kept in the SQLite file, so a restart does not repeat `plane.silent`. Only
 `watchdog.stale_sync` is remembered in memory: a restart may repeat it. At the start and then once a day the
@@ -205,11 +206,13 @@ deduplication keys older than 30 days are deleted.
 ## Reconcile
 
 One timer per tenant, and the reconcile runs as a job of the tenant's queue, never beside a refresh of one item.
-After a success the next one is at 03:00 UTC; after a failure, in 10 minutes. When a refreshed item names a state
-or project the copy does not know, the next reconcile is moved to 10 minutes after the last one finished (or to
-now, if that was longer ago); asking again while one is queued or running changes nothing. Reads are limited to
-300 requests a minute per tenant. Webhook refreshes wait behind a running reconcile, about 3 minutes at start, at
-03:00 UTC and after every restart; the copy catches up when it ends.
+The first reconcile starts with the service; from then on the next one never starts sooner than 10 minutes after the
+last one finished (the 10-minute mark). After a success it is the first 03:00 UTC not before the 10-minute mark; after
+a failure, at the mark. When a refreshed item names a state or project the copy does not know, the next reconcile is
+brought forward to the mark (or to now, if the mark has passed); asking again while one is queued or running changes
+nothing. A reconcile takes about a minute per 300 work items: relations are read one item at a time, and reads are
+limited to 300 requests a minute per tenant. Webhook refreshes wait behind a running reconcile; the copy catches up when
+it ends. A stop does not start a reconcile that is still waiting in the queue.
 
 ## Configuration
 
