@@ -7,7 +7,7 @@ import type { PlaneReader } from './plane/client.ts';
 import type { PlaneEvent } from './plane/webhook.ts';
 import type { Store } from './store.ts';
 
-export interface SyncDeps {
+interface SyncDeps {
 	tenant: string;
 	plane: PlaneReader;
 	store: Store;
@@ -24,13 +24,10 @@ const RECONCILE_HOUR_UTC = 3;
 const describeError = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 /**
- * Reads the whole workspace into memory, then swaps the copy in one `replaceCopy`. Any failure logs
- * `sync.failed` (error) and returns false with the old copy untouched.
- *
- * Callers run it as a job of the tenant's `SerialQueue`, never beside it: `replaceCopy` after a long read
- * would overwrite `refreshItem` writes made meanwhile.
+ * Reads the whole workspace into memory, then swaps the copy in one `replaceCopy`. A failure up to the swap
+ * logs `sync.failed` (error) and returns false with the old copy untouched.
  */
-export async function reconcile(d: SyncDeps): Promise<boolean> {
+async function reconcile(d: SyncDeps): Promise<boolean> {
 	const started = d.now().getTime();
 	try {
 		const projects = await d.plane.listProjects();
@@ -74,7 +71,7 @@ export async function reconcile(d: SyncDeps): Promise<boolean> {
 }
 
 /** Re-reads one item and its relations; an item Plane no longer returns is deleted from the copy. */
-export async function refreshItem(d: SyncDeps, projectId: string, itemId: string): Promise<void> {
+async function refreshItem(d: SyncDeps, projectId: string, itemId: string): Promise<void> {
 	const item = await d.plane.getWorkItem(projectId, itemId);
 	if (item === null) {
 		d.store.deleteItem(d.tenant, itemId);
@@ -135,7 +132,7 @@ function warnIfStale(d: SyncDeps, item: ItemRow): void {
  * Compares the agent's marks with the copy. Seen -> `confirmedAt` (first time only); gone after it was
  * seen -> `rejectedAt` and a log line; never seen -> nothing (the agent may be ahead of Plane).
  */
-export function checkMarks(d: SyncDeps, itemIds?: readonly string[]): void {
+function checkMarks(d: SyncDeps, itemIds?: readonly string[]): void {
 	const marks = d.store.marks(d.tenant, itemIds);
 	if (marks.length === 0) return;
 	const copy = d.store.copy(d.tenant);
@@ -168,10 +165,10 @@ export function checkMarks(d: SyncDeps, itemIds?: readonly string[]): void {
 }
 
 /**
- * Stores an agent run. A new run asks `refresh` (the function `createRefresher` returns) to re-read every task
- * it touched, so the marks get confirmed without waiting for a webhook. A repeated runId changes nothing.
+ * Stores an agent run. A new run asks `refresh` to re-read every task it touched, so the marks get confirmed
+ * without waiting for a webhook. A repeated runId changes nothing.
  */
-export function acceptRun(
+function acceptRun(
 	d: SyncDeps,
 	run: AgentRunIn,
 	refresh: (ev: PlaneEvent) => void,
@@ -201,10 +198,10 @@ function acceptRunNow(d: SyncDeps, run: AgentRunIn, refresh: (ev: PlaneEvent) =>
 }
 
 /**
- * The `accept` of `planeWebhook`: turns Plane events into jobs of the tenant's queue. It never throws, the
- * delivery key is already claimed when it is called.
+ * Turns Plane events into jobs of the tenant's queue. It never throws, the delivery key is already claimed
+ * when it is called: only a queued job touches the store or Plane.
  */
-export function createRefresher(d: SyncDeps, queue: SerialQueue): (ev: PlaneEvent) => void {
+function createRefresher(d: SyncDeps, queue: SerialQueue): (ev: PlaneEvent) => void {
 	// id -> project named by the events folded into the waiting job (null: none named it yet)
 	const pending = new Map<string, string | null>();
 
@@ -228,41 +225,23 @@ export function createRefresher(d: SyncDeps, queue: SerialQueue): (ev: PlaneEven
 		};
 	};
 
-	const logEnqueueFailure = (err: unknown) =>
-		d.log({
-			event: 'sync.enqueue_failed',
-			level: 'error',
-			tenant: d.tenant,
-			error: describeError(err),
-		});
-
 	return (ev) => {
-		try {
-			if (ev.kind === 'item.deleted') {
-				queue.push(`delete:${ev.workItemId}`, () => {
-					d.store.deleteItem(d.tenant, ev.workItemId);
-					checkMarks(d, [ev.workItemId]);
-					return Promise.resolve();
-				});
-				return;
+		if (ev.kind === 'item.deleted') {
+			queue.push(`delete:${ev.workItemId}`, () => {
+				d.store.deleteItem(d.tenant, ev.workItemId);
+				checkMarks(d, [ev.workItemId]);
+				return Promise.resolve();
+			});
+			return;
+		}
+		for (const id of new Set(ev.workItemIds)) {
+			if (pending.has(id)) {
+				// the latest event names the project: an earlier one may be stale (the item moved)
+				if (ev.projectId !== null) pending.set(id, ev.projectId);
+				continue;
 			}
-			for (const id of new Set(ev.workItemIds)) {
-				if (pending.has(id)) {
-					// the latest event names the project: an earlier one may be stale (the item moved)
-					if (ev.projectId !== null) pending.set(id, ev.projectId);
-					continue;
-				}
-				pending.set(id, ev.projectId);
-				try {
-					queue.push(`refresh:${id}`, refreshJob(id));
-				} catch (err) {
-					// nothing waits for this id: let the next event schedule it again, and go on with the others
-					pending.delete(id);
-					logEnqueueFailure(err);
-				}
-			}
-		} catch (err) {
-			logEnqueueFailure(err);
+			pending.set(id, ev.projectId);
+			queue.push(`refresh:${id}`, refreshJob(id));
 		}
 	};
 }

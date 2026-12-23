@@ -405,6 +405,35 @@ describe('метки агента', () => {
 		expect(w.plane.calls).not.toContain('listLabels');
 	});
 
+	test('обновление задачи проверяет метки соседей по связи', async () => {
+		// the neighbours sit on both ends of the edges of ABC-2
+		const w = tenantWorld({
+			tasks: [
+				{ key: 'ABC-1', labels: ['код:api'] },
+				{ key: 'ABC-2' },
+				{ key: 'DEF-1', labels: ['код:web'] },
+			],
+			edges: SPEC.edges,
+		});
+		await w.ready();
+		// stored without a read of its tasks, so nothing has checked these marks yet
+		w.store.putRun(
+			TENANT,
+			run({
+				labelsAdded: [
+					{ itemId: idOf('ABC-1'), label: 'код:api' },
+					{ itemId: idOf('DEF-1'), label: 'код:web' },
+				],
+			}),
+			'x',
+		);
+		await refresh(w, 'project:ABC', 'ABC-2');
+		expect(w.store.marks(TENANT).map((m) => m.confirmedAt)).toEqual([
+			NOW.toISOString(),
+			NOW.toISOString(),
+		]);
+	});
+
 	test('отвергнутая метка логируется без названий', async () => {
 		const w = tenantWorld();
 		const { plane, sync, logs } = w;
@@ -519,9 +548,12 @@ describe('метки агента', () => {
 		const w = tenantWorld();
 		await w.ready();
 		const calls = [...w.plane.calls];
+		const logs = [...w.logs];
 		expect(await w.sync.acceptRun(run())).toBe(true);
 		await w.sync.idle();
 		expect(w.plane.calls).toEqual(calls);
+		// a read of a task the copy lacks calls nothing, but says so in the log
+		expect(w.logs).toEqual(logs);
 	});
 
 	test('повтор прохода не перечитывает задачи', async () => {
