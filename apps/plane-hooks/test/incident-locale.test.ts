@@ -99,7 +99,7 @@ describe('two tenants in one process get incidents in their own language', () =>
 		const { w, planes, incidents } = twoTenants();
 		const body = await fixture('vercel-deployment-error.json');
 		for (const id of ['en-team', 'ru-team']) {
-			expect((await w.send(vercelRequest(id, body))).status).toBe(200);
+			expect((await w.send(vercelRequest(id, body))).status).toBe(202);
 		}
 		expect(incidents('en-team')[0]?.name).toBe(
 			'Deploy failed: terminal (production) · feat/ops-12-plane-hooks',

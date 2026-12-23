@@ -34,9 +34,7 @@ export type JobKind =
 	| 'github'
 	| 'rollout'
 	| 'incident'
-	// The kinds of the previous version, which the Vercel and Dokploy inputs still queue.
-	| 'vercel.preview'
-	| 'vercel.deploy'
+	// The kinds of the previous version, which the Dokploy input still queues.
 	| 'dokploy.deployed'
 	| 'incident.resolve';
 

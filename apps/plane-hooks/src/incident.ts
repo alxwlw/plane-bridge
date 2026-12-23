@@ -45,10 +45,9 @@ export type IncidentReport = { event: string; signal: IncidentSignal };
 
 /** The fields the Grafana annotation layers query. */
 export type LineMark = {
-	annotation: 'deploy' | 'incident';
+	annotation: 'incident';
 	title: string;
 	env?: string;
-	sha?: string;
 };
 
 export type IncidentAction = 'created' | 'commented' | 'reopened' | 'noop';

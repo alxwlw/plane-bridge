@@ -46,15 +46,22 @@ describe('Vercel: живые доставки (API-передеплой прев
 		const { body } = await fixture('vercel-preview-succeeded.json');
 		const event = parseVercelEvent(body, messages('ru'));
 		expect(event).toMatchObject({
-			kind: 'preview',
-			preview: {
-				project: 'app1',
-				repo: 'acme/api',
-				branch: 'feat/branch-1',
-				url: 'https://deployment-2.vercel.app',
-				sha: body.payload.deployment.meta.githubCommitSha,
+			kind: 'rollout',
+			id: 'evt_example1',
+			rollout: {
+				environment: null,
+				incident: { signal: { key: 'deploy:prj_example1:preview:feat/branch-1' } },
+				work: {
+					kind: 'preview',
+					preview: {
+						project: 'app1',
+						repo: 'acme/api',
+						branch: 'feat/branch-1',
+						url: 'https://deployment-2.vercel.app',
+						sha: body.payload.deployment.meta.githubCommitSha,
+					},
+				},
 			},
-			resolve: { key: 'deploy:prj_example1:preview:feat/branch-1' },
 		});
 		expect(body.payload.deployment.meta.githubPrId).toBeString();
 		expect(body.payload.target).toBeNull();
@@ -74,12 +81,13 @@ describe('Vercel: живые доставки (API-передеплой прев
 		const w = world();
 		const id = w.plane.addWorkItem('ENG-7', 'In Progress');
 		const res = await w.send(vercelRequest('acme', body));
-		expect([res.status, await res.text()]).toEqual([200, 'ok']);
+		expect([res.status, await res.text()]).toEqual([202, 'accepted']);
 		expect(w.plane.commentsOf(id).map((c) => c.external_id)).toEqual([`preview:${id}:app1`]);
 
 		const created = await fixture('vercel-created.json');
 		const ignored = await w.send(vercelRequest('acme', created.body));
 		expect([ignored.status, await ignored.text()]).toEqual([200, 'ignored']);
+		expect(w.store.inboxPending()).toEqual([]);
 	});
 });
 
@@ -185,7 +193,8 @@ describe('Vercel: instant rollback (по документации Vercel: тол
 				githubCommitSha: fakeSha('old'),
 			},
 		};
-		await w.send(vercelRequest('acme', withSha));
+		const rolled = await w.send(vercelRequest('acme', withSha));
+		expect([rolled.status, await rolled.text()]).toEqual([202, 'accepted']);
 		const promoted = {
 			id: 'evt_promoted_doc',
 			type: 'deployment.promoted',
@@ -196,7 +205,7 @@ describe('Vercel: instant rollback (по документации Vercel: тол
 			},
 		};
 		const res = await w.send(vercelRequest('acme', promoted));
-		expect(res.status).toBe(200);
+		expect([res.status, await res.text()]).toEqual([202, 'accepted']);
 		expect(w.lines('vercel.rollback.unresolved')).toEqual([]);
 		expect(w.lines('vercel.switch').map((l) => [l.kind, l.action])).toEqual([
 			['rolled_back', 'no_deploy'],
@@ -209,6 +218,7 @@ describe('Vercel: instant rollback (по документации Vercel: тол
 			},
 			messages('ru'),
 		);
-		expect(parsed).not.toHaveProperty('toDeploymentId');
+		// A stray toDeploymentId on a promote reaches neither the delivery nor the queued switch.
+		expect(JSON.stringify(parsed)).not.toContain('dpl_stray');
 	});
 });

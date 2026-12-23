@@ -83,17 +83,6 @@ async function deployTwice(options: { vercelInput: boolean; creator: string }) {
 }
 
 describe('the annotation of a deploy', () => {
-	test('a Vercel production deploy is marked once when the Vercel input is on', async () => {
-		const { w, moved, marks } = await deployTwice({ vercelInput: true, creator: 'vercel[bot]' });
-		expect(marks).toHaveLength(1);
-		expect(marks[0]?.event).not.toBe('deploy');
-		// The GitHub deployment still moves the work item and writes its own line, without a mark.
-		expect(moved).toBe(true);
-		expect(w.lines('deploy').map((line) => [line.source, line.annotation])).toEqual([
-			['github', undefined],
-		]);
-	});
-
 	test('the GitHub path keeps the mark of a Vercel deploy when the Vercel input is off', async () => {
 		const { moved, marks } = await deployTwice({ vercelInput: false, creator: 'vercel[bot]' });
 		expect(moved).toBe(true);
@@ -108,33 +97,44 @@ describe('the annotation of a deploy', () => {
 		).toEqual(['github']);
 	});
 
-	test.failing(
-		'a Vercel production deploy is marked once: succeeded, promoted and the GitHub twin',
-		async () => {
-			const { w } = await deployTwice({ vercelInput: true, creator: 'vercel[bot]' });
-			await w.send(
-				vercelRequest('acme', {
-					id: 'e2',
-					type: 'deployment.promoted',
-					createdAt: 1791281402000,
-					payload: {
-						project: { id: 'prj' },
-						deployment: {
-							id: 'dpl',
-							url: 'x.vercel.app',
-							name: 'api',
-							meta: {
-								githubCommitSha: 'a1',
-								githubCommitOrg: 'acme',
-								githubCommitRepo: 'api',
-							},
+	test('a Vercel production deploy is marked once: succeeded, promoted and the GitHub twin', async () => {
+		const { w, moved, marks } = await deployTwice({ vercelInput: true, creator: 'vercel[bot]' });
+		// `succeeded` and the twin leave no mark: it comes with `promoted`.
+		expect(marks).toEqual([]);
+		// The GitHub deployment still moves the work item and writes its own line.
+		expect(moved).toBe(true);
+		expect(w.lines('deploy').map((line) => [line.source, line.annotation])).toEqual([
+			['github', undefined],
+		]);
+		await w.send(
+			vercelRequest('acme', {
+				id: 'e2',
+				type: 'deployment.promoted',
+				createdAt: 1791281402000,
+				payload: {
+					project: { id: 'prj' },
+					deployment: {
+						id: 'dpl',
+						url: 'x.vercel.app',
+						name: 'api',
+						meta: {
+							githubCommitSha: 'a1',
+							githubCommitOrg: 'acme',
+							githubCommitRepo: 'api',
 						},
 					},
-				}),
-			);
-			expect(w.logs.filter((line) => line.annotation === 'deploy')).toHaveLength(1);
-		},
-	);
+				},
+			}),
+		);
+		expect(w.logs.filter((line) => line.annotation === 'deploy')).toEqual([
+			expect.objectContaining({
+				event: 'deploy.marked',
+				source: 'vercel',
+				env: 'production',
+				sha: 'a1',
+			}),
+		]);
+	});
 });
 
 /** Production of acme/api runs a0; `main` is at a1, which PR ENG-1 brought in; ENG-1 waits on staging. */
@@ -208,7 +208,7 @@ describe('a rollout recorded on GitHub comes back', () => {
 });
 
 describe('a queued rollout of a Vercel switch', () => {
-	// No input queues a `rollout` job yet: the job is submitted as it will be.
+	// The job as the Vercel input queues it.
 	const productionTenant = () => {
 		const base = tenantOf();
 		return {

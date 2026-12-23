@@ -9,12 +9,7 @@ import { containsVia, type SyncResult } from './delivery/sync.ts';
 import { type DokployBuild, recordDokployDeploy } from './dokploy.ts';
 import { githubRollout } from './github/rollout.ts';
 import type { GitHubEvent } from './github/webhook.ts';
-import {
-	IncidentProjectMissing,
-	type IncidentReport,
-	type IncidentSignal,
-	type LineMark,
-} from './incident.ts';
+import { IncidentProjectMissing, type IncidentReport, type IncidentSignal } from './incident.ts';
 import { previousJob } from './previous-jobs.ts';
 import { reportIncident, type Rollout, settle, type Work } from './rollout.ts';
 import type { TenantRuntime } from './runtime.ts';
@@ -180,7 +175,7 @@ async function switchJob(
 	const client = switched.repo === null ? null : await runtime.sync.github(switched.repo);
 	const fact = client === null ? null : await vercelDeployFact(client, switched);
 	if (fact === null) {
-		// A rollback carries no sha in the Vercel docs; a deploy GitHub has no record of is none either.
+		// No record of vercel[bot] for this commit, or the event names no repository or commit.
 		deps.log({
 			event: 'vercel.switch',
 			level: 'warn',
@@ -277,8 +272,7 @@ function logSynced(runtime: TenantRuntime, results: readonly SyncResult[], deps:
 }
 
 /**
- * The "Resolved" update on a deploy path (a Vercel preview, a Dokploy deploy): it never blocks the delivery and
- * never makes it run twice. Success writes the usual line. A failure that may clear (5xx, 429, network) writes the
+ * The "Resolved" update of a Dokploy deploy: it never blocks the delivery and never makes it run twice. Success writes the usual line. A failure that may clear (5xx, 429, network) writes the
  * error line and queues the signal as its own `incident.resolve` job, which the queue retries alone; one that will
  * not (the incident project missing, a 4xx) is a warn line once per cause per process.
  */
@@ -315,15 +309,6 @@ export async function resolveBestEffort(
 			});
 		}
 	}
-}
-
-/** A Vercel production or staging deploy (or its failure) is a deploy mark whatever the incident outcome. */
-export function deployAnnotation(summary: {
-	title: string;
-	env: string;
-	sha?: string;
-}): () => LineMark {
-	return () => ({ annotation: 'deploy', title: summary.title, env: summary.env, sha: summary.sha });
 }
 
 function since(started: number): number {

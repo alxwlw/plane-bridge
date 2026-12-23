@@ -5,14 +5,13 @@ import { describeError, type Log } from '@alxwlw/plane-kit/log';
 
 import { deployRule } from './checks.ts';
 import { DEFAULT_PRIORITY, type InputName, type ServiceConfig } from './config.ts';
-import { vercelDeployFact } from './delivery/preview.ts';
 import { parseDokployWebhook, verifyDokploy } from './dokploy.ts';
 import { githubCallback, githubSetupPage } from './github/setup.ts';
 import { parseGitHubDelivery, verifyGitHubSignature } from './github/webhook.ts';
 import { incidentAnnotation, parseGrafanaWebhook } from './grafana.ts';
 import { messages } from './i18n.ts';
 import { reportLogged } from './incident.ts';
-import { deployAnnotation, resolveBestEffort } from './jobs.ts';
+import { resolveBestEffort } from './jobs.ts';
 import { BadPayload } from './payload.ts';
 import { PLANE_HOOKS_SCOPES } from './plane.ts';
 import type { Runtimes, TenantRuntime } from './runtime.ts';
@@ -35,9 +34,10 @@ export type HandlerDeps = {
 };
 
 /**
- * HTTP surface of plane-hooks. GitHub deliveries are saved to the inbox and answered 202 at once; the
- * incident parts of Grafana, Vercel and Dokploy run synchronously and answer 502 on a Plane failure, so the
- * sender retries (every write is idempotent); the rest of Vercel and Dokploy goes through the inbox too.
+ * HTTP surface of plane-hooks. GitHub and Vercel events are saved to the inbox and answered 202 at once, without
+ * waiting for Plane or GitHub; Grafana alerts and the incident parts of Dokploy run synchronously and answer 502
+ * on a Plane failure, so the sender retries (every write is idempotent); the rest of Dokploy goes through the
+ * inbox too.
  * A disabled input, an unknown tenant and an unknown App answer 404 before the body is read, with no log line.
  */
 export function createHandler(deps: HandlerDeps): (req: Request) => Promise<Response> {
@@ -129,71 +129,30 @@ export function createHandler(deps: HandlerDeps): (req: Request) => Promise<Resp
 			: text(502, `plane: ${failed} of ${signals.length} alerts failed`);
 	}
 
-	async function vercel(runtime: TenantRuntime, body: unknown): Promise<Response> {
-		const event = parseVercelEvent(body, messages(runtime.tenant.locale));
+	function vercel(runtime: TenantRuntime, body: unknown): Response {
+		const delivery = parseVercelEvent(body, messages(runtime.tenant.locale));
 		const tenant = runtime.tenant.id;
-		switch (event.kind) {
+		switch (delivery.kind) {
 			case 'ignored':
-				log({ event: 'vercel.ignored', tenant, type: event.type });
+				log({ event: 'vercel.ignored', tenant, type: delivery.type });
 				return text(200, 'ignored');
-			case 'failed':
-			case 'succeeded': {
-				const signal = event.kind === 'failed' ? event.signal : event.resolve;
-				const reported = await reportLogged(
-					{ tenant, incidents: runtime.incidents, log },
-					{ event: event.kind === 'failed' ? 'deployment.error' : 'deployment.succeeded', signal },
-					{ annotate: deployAnnotation(event.summary) },
-				);
-				return reported.ok ? text(200, 'ok') : text(502, 'plane failed');
-			}
-			case 'preview': {
-				// The preview comment never waits for the "Resolved" update: queued first, the resolve is best effort.
-				runtime.submit('vercel.preview', null, event.preview);
-				await resolveBestEffort(runtime, event.resolve, 'deployment.succeeded', log);
-				return text(200, 'ok');
-			}
-			case 'promoted':
-			case 'rolled_back': {
-				// The documented rollback body has no commit, only the target deployment id; resolving it takes a
-				// Vercel API key, which the hub does not hold. Nothing changes in Plane.
-				if (event.kind === 'rolled_back' && event.sha === null) {
-					log({
-						event: 'vercel.rollback.unresolved',
-						level: 'warn',
-						tenant,
-						project: event.project,
-						toDeploymentId: event.toDeploymentId ?? null,
-					});
-					return text(200, 'ignored');
-				}
-				let fact: Awaited<ReturnType<typeof vercelDeployFact>> = null;
-				try {
-					const client = event.repo === null ? null : await runtime.sync.github(event.repo);
-					fact = client === null ? null : await vercelDeployFact(client, event);
-				} catch (err) {
-					log({
-						event: 'vercel.switch',
-						level: 'error',
-						tenant,
-						kind: event.kind,
-						error: describeError(err),
-					});
-					return text(502, 'github failed');
-				}
-				if (fact === null) {
-					// A rollback carries no sha in the Vercel docs; a deploy GitHub has no record of is none either.
-					log({
-						event: 'vercel.switch',
-						level: 'warn',
-						tenant,
-						kind: event.kind,
-						project: event.project,
-						action: 'no_deploy',
-					});
-					return text(200, 'ignored');
-				}
-				runtime.submit('vercel.deploy', null, fact);
-				return text(200, 'ok');
+			// The documented rollback body has no commit, only the target deployment id; resolving it takes a
+			// Vercel API key, which the hub does not hold. Nothing changes in Plane.
+			case 'unresolved':
+				log({
+					event: 'vercel.rollback.unresolved',
+					level: 'warn',
+					tenant,
+					project: delivery.project,
+					toDeploymentId: delivery.toDeploymentId,
+				});
+				return text(200, 'ignored');
+			case 'rollout': {
+				// Vercel repeats an event it got no 2xx for, under the same id; the inbox key space is global.
+				const key = delivery.id === null ? null : `vercel:${tenant}:${delivery.id}`;
+				return runtime.submit('rollout', key, delivery.rollout)
+					? text(202, 'accepted')
+					: text(200, 'duplicate');
 			}
 		}
 	}
@@ -252,7 +211,7 @@ export function createHandler(deps: HandlerDeps): (req: Request) => Promise<Resp
 		}
 		try {
 			if (input === 'grafana') return await grafana(runtime, body);
-			if (input === 'vercel') return await vercel(runtime, body);
+			if (input === 'vercel') return vercel(runtime, body);
 			return await dokploy(runtime, body);
 		} catch (err) {
 			if (err instanceof BadPayload)

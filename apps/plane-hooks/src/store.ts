@@ -60,7 +60,7 @@ export class Store {
 			)`);
 		}
 		if (version < 2) {
-			// delivery_id is GitHub's x-github-delivery; NULL (Vercel, Dokploy) never collides with another row.
+			// delivery_id is the sender's key of the event (GitHub, Vercel); NULL (no key) never collides with another row.
 			this.#db.run(`CREATE TABLE IF NOT EXISTS inbox (
 				id INTEGER PRIMARY KEY AUTOINCREMENT,
 				tenant TEXT NOT NULL,
@@ -88,7 +88,7 @@ export class Store {
 	}
 
 	/**
-	 * Records an accepted delivery as pending and returns its id. A GitHub delivery id seen before answers null
+	 * Records an accepted delivery as pending and returns its id. A delivery key seen before answers null
 	 * when that delivery is done or still pending (a redelivery must not run it twice); a failed one is reset to
 	 * pending with the new payload and runs again under its old id.
 	 */
