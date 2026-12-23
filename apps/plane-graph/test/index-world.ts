@@ -7,17 +7,20 @@ import { join } from 'node:path';
 import type { LogEntry } from '@alxwlw/plane-kit/log';
 import type { Service } from '@alxwlw/plane-kit/service';
 
-import type { CopyView } from '../src/contract.ts';
 import { type ServiceOptions, startService } from '../src/index.ts';
 import { copyOf, idOf } from './copy-builder.ts';
-import { FakePlane } from './fake-plane.ts';
+import { FakePlane, seed } from './fake-plane.ts';
 import { fixture } from './fixtures.ts';
+import { handTimers } from './timers.ts';
 
 export const WORKSPACE = '00000000-0000-4000-8000-000000000002';
 export const WEBHOOK_SECRET = 'acme-webhook-secret';
 export const READ_KEY = 'acme-read-key';
 export const AGENT_KEY = 'acme-agent-key';
 export const PLANE_SECRET = 'acme-plane-secret';
+export const BETA_WORKSPACE = '00000000-0000-4000-8000-000000000003';
+export const BETA_WEBHOOK_SECRET = 'beta-webhook-secret';
+export const BETA_AGENT_KEY = 'beta-agent-key';
 export const TENANTS = JSON.stringify({
 	tenants: [
 		{
@@ -50,31 +53,16 @@ export function addBeta(w: { options: ServiceOptions; env: Record<string, string
 		...acme,
 		id: 'beta',
 		workspaceSlug: 'second-ws',
-		workspaceId: '00000000-0000-4000-8000-000000000003',
+		workspaceId: BETA_WORKSPACE,
 	};
 	w.options.readFile = () => JSON.stringify({ tenants: [acme, beta] });
 	Object.assign(w.env, {
 		PLANE_GRAPH_BETA_PLANE_SECRET: 'beta-plane-secret',
-		PLANE_GRAPH_BETA_WEBHOOK_SECRET: 'beta-webhook-secret',
+		PLANE_GRAPH_BETA_WEBHOOK_SECRET: BETA_WEBHOOK_SECRET,
 		PLANE_GRAPH_BETA_READ_KEY: 'beta-read-key',
-		PLANE_GRAPH_BETA_AGENT_KEY: 'beta-agent-key',
+		PLANE_GRAPH_BETA_AGENT_KEY: BETA_AGENT_KEY,
 	});
 }
-
-/** Plane in memory with the content of a copy; relations are reported from both ends, like Plane does. */
-function seed(plane: FakePlane, view: CopyView): void {
-	plane.projects = structuredClone(view.projects);
-	plane.states = structuredClone(view.states);
-	plane.labels = structuredClone(view.labels);
-	plane.modules = structuredClone(view.modules);
-	plane.items = new Map(view.items.map((i) => [i.id, structuredClone(i)]));
-	for (const e of view.edges) {
-		for (const id of [e.from, e.to])
-			plane.relations.set(id, [...(plane.relations.get(id) ?? []), e]);
-	}
-}
-
-type Timer = { fire: () => void; ms: number; cancelled: boolean; fired: boolean };
 
 /** One tenant on FakePlane; the clock, the reconcile timers and the periodic ticks are driven by hand. */
 export function world(withRelation = false) {
@@ -91,7 +79,7 @@ export function world(withRelation = false) {
 	const dbPath = join(dir, 'graph.sqlite');
 	const clock = { ms: T0 };
 	const lines: string[] = [];
-	const timers: Timer[] = [];
+	const { timers, armed, after } = handTimers();
 	const ticks: Array<{ tick: () => void; ms: number }> = [];
 	const options: ServiceOptions = {
 		listenPort: 0,
@@ -99,17 +87,7 @@ export function world(withRelation = false) {
 		write: (line) => lines.push(line),
 		now: () => clock.ms,
 		plane: () => plane,
-		after: (fire, ms) => {
-			const timer: Timer = { fire: () => {}, ms, cancelled: false, fired: false };
-			timer.fire = () => {
-				timer.fired = true;
-				fire();
-			};
-			timers.push(timer);
-			return () => {
-				timer.cancelled = true;
-			};
-		},
+		after,
 		every: (tick, ms) => {
 			ticks.push({ tick, ms });
 			return () => {};
@@ -125,8 +103,6 @@ export function world(withRelation = false) {
 		PLANE_GRAPH_ACME_AGENT_KEY: AGENT_KEY,
 	};
 	const entries = (): LogEntry[] => lines.map((l) => JSON.parse(l) as LogEntry);
-	/** The reconcile timer that is armed now (not cancelled, not fired). */
-	const armed = (): Timer[] => timers.filter((t) => !t.cancelled && !t.fired);
 	const tickOf = (ms: number) => ticks.find((t) => t.ms === ms)?.tick as () => void;
 	return { plane, dbPath, clock, lines, entries, timers, armed, ticks, tickOf, options, env };
 }
@@ -143,10 +119,16 @@ export async function start(w = world()) {
 	return { w, service, url, graph };
 }
 
-export const sign = (raw: string) => createHmac('sha256', WEBHOOK_SECRET).update(raw).digest('hex');
-/** The state-change delivery of the probe, re-signed with the tenant's secret and aimed at `key`. */
-export function delivery(key: string, activityAt: string): RequestInit {
+export const sign = (raw: string, secret = WEBHOOK_SECRET) =>
+	createHmac('sha256', secret).update(raw).digest('hex');
+/** The state-change delivery of the probe, aimed at `key` of the workspace of `to` and signed with its secret. */
+export function delivery(
+	key: string,
+	activityAt: string,
+	to = { workspaceId: WORKSPACE, secret: WEBHOOK_SECRET },
+): RequestInit {
 	const body = structuredClone(fixture('plane-issue-state').body) as any;
+	body.workspace_id = to.workspaceId;
 	body.data.id = idOf(key);
 	body.data.project = 'project:ABC';
 	body.data.last_activity_at = activityAt;
@@ -154,12 +136,8 @@ export function delivery(key: string, activityAt: string): RequestInit {
 	return {
 		method: 'POST',
 		body: raw,
-		headers: { 'x-plane-event': 'issue', 'x-plane-signature': sign(raw) },
+		headers: { 'x-plane-event': 'issue', 'x-plane-signature': sign(raw, to.secret) },
 	};
 }
-/** Lets pending microtasks and I/O callbacks run; no wall-clock wait. */
-export const flush = async () => {
-	for (let i = 0; i < 5; i++) await new Promise<void>((resolve) => setImmediate(resolve));
-};
 export const count = (plane: FakePlane, method: string) =>
 	plane.calls.filter((c) => c === method).length;

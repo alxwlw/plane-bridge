@@ -9,13 +9,18 @@ import { afterEach, describe, expect, jest, spyOn, test } from 'bun:test';
 
 import { startService } from '../src/index.ts';
 import { Store } from '../src/store.ts';
-import { FakePlane } from './fake-plane.ts';
+import { copyOf, idOf } from './copy-builder.ts';
+import { FakePlane, seed } from './fake-plane.ts';
 import {
 	addBeta,
+	AGENT_KEY,
+	BETA_AGENT_KEY,
+	BETA_WEBHOOK_SECRET,
+	BETA_WORKSPACE,
 	cleanup,
 	count,
+	delivery,
 	dirs,
-	flush,
 	MIN,
 	READ_KEY,
 	running,
@@ -24,6 +29,8 @@ import {
 	TENANTS,
 	world,
 } from './index-world.ts';
+import { run } from './sync-world.ts';
+import { flush } from './timers.ts';
 
 afterEach(cleanup);
 
@@ -35,6 +42,7 @@ describe('два тенанта', () => {
 		const planes = { acme: new FakePlane(), beta: new FakePlane() };
 		const release = { acme: () => {}, beta: () => {} };
 		for (const id of ['acme', 'beta'] as const) {
+			seed(planes[id], copyOf({ tasks: [{ key: 'ABC-1' }, { key: 'ABC-2' }], edges: [] }));
 			const gate = new Promise<void>((resolve) => {
 				release[id] = resolve;
 			});
@@ -45,13 +53,52 @@ describe('два тенанта', () => {
 			};
 		}
 		w.options.plane = (tenant) => planes[tenant.id as 'acme' | 'beta'];
-		return { w, release };
+		return { w, planes, release };
 	}
 	const tenantsOf = (w: ReturnType<typeof world>, event: string) =>
 		w
 			.entries()
 			.flatMap((e) => (e.event === event ? [e.tenant] : []))
 			.sort();
+
+	/** Both tenants started and reconciled. */
+	async function startedTwo() {
+		const { w, planes, release } = twoTenants();
+		release.acme();
+		release.beta();
+		return { planes, ...(await start(w)) };
+	}
+
+	test.each([
+		['acme', undefined, { acme: 1, beta: 0 }],
+		['beta', { workspaceId: BETA_WORKSPACE, secret: BETA_WEBHOOK_SECRET }, { acme: 0, beta: 1 }],
+	] as const)('доставку тенанта %s читает только он', async (_id, to, reads) => {
+		const { planes, service, url } = await startedTwo();
+		await fetch(url('/plane/webhook'), delivery('ABC-1', '2026-11-01T10:00:00Z', to));
+		await service.idle();
+		expect({
+			acme: count(planes.acme, 'getWorkItem'),
+			beta: count(planes.beta, 'getWorkItem'),
+		}).toEqual(reads);
+	});
+
+	test.each([
+		['acme', AGENT_KEY, { acme: 1, beta: 0 }],
+		['beta', BETA_AGENT_KEY, { acme: 0, beta: 1 }],
+	] as const)('прогон агента тенанта %s достаётся только ему', async (id, key, marks) => {
+		const { w, service, url } = await startedTwo();
+		const relation = { fromId: idOf('ABC-1'), toId: idOf('ABC-2') };
+		const res = await fetch(url(`/t/${id}/agent-runs`), {
+			method: 'POST',
+			body: JSON.stringify(run({ relationsAdded: [relation] })),
+			headers: { authorization: `Bearer ${key}` },
+		});
+		expect(res.status).toBe(201);
+		await service.idle();
+		const reader = new Store(w.dbPath);
+		expect({ acme: reader.marks('acme').length, beta: reader.marks('beta').length }).toEqual(marks);
+		reader.close();
+	});
 
 	test('у каждого своя сверка на старте и свой таймер; остановка снимает оба', async () => {
 		const { w, release } = twoTenants();
