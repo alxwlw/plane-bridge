@@ -232,7 +232,7 @@ Environment:
 | `PORT`                            | no       | Listen port, default `8080`                                                                                   |
 
 `<ID>` is the tenant id in upper case. A missing or malformed value stops the start with one message listing
-every problem; the message names variables and JSON paths, never values. A failed build of `web/` stops it too.
+every problem; the message names variables and JSON paths, never values. A tenants file that lists no tenant stops it too, and so does a failed build of `web/`.
 
 Tenants: [`tenants.example.json`](tenants.example.json) shows every key (tenant id, Plane workspace slug and its
 UUID, the Plane App's client id and installation id, `locale`, `areaPrefix`, `silenceHours`). The tenant id matches `^[a-z][a-z0-9]{0,15}$`. UUIDs may be
