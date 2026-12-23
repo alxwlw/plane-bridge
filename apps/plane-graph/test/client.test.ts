@@ -226,7 +226,7 @@ describe('PlaneClient: чтение', () => {
 		]);
 		expect(await client.listProjects()).toEqual([{ id: 'p1', identifier: 'ABC', name: 'Alpha' }]);
 		expect(await client.listStates('p1')).toEqual([
-			{ id: 's1', projectId: 'p1', group: 'unstarted' },
+			{ id: 's1', projectId: 'p1', name: 'Todo', group: 'unstarted' },
 		]);
 		const labels = await client.listLabels('p1');
 		expect(labels).toHaveLength(3);

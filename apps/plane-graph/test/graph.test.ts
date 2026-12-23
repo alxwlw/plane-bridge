@@ -572,6 +572,7 @@ describe('buildSnapshot', () => {
 			name: 'One',
 			description: 'Desc one',
 			stateGroup: 'started',
+			stateName: 'State started',
 			closed: false,
 			parentId: null,
 			modules: ['M1', 'M2'],
@@ -593,6 +594,25 @@ describe('buildSnapshot', () => {
 			'ABC-3 relates XYZ-1',
 		]);
 		expect(s.cycles).toEqual([]);
+	});
+
+	test('имя состояния: null, пока копия его не знает; в graph.json его нет', () => {
+		const copy = copyOf({ tasks: [task('ABC-1')] });
+		const unnamed = { ...copy, states: copy.states.map((s) => ({ ...s, name: null })) };
+		const s = buildSnapshot(unnamed, {
+			workspaceSlug: 'example-ws',
+			lastRun: null,
+			rejected: { relations: [], labels: [] },
+			now,
+		});
+		expect(s.items[0]).toMatchObject({ stateGroup: 'started', stateName: null });
+		// a lone item never enters the graph: give it an edge
+		const g = graphOf({
+			tasks: [task('ABC-1'), task('ABC-2')],
+			edges: [['ABC-1', 'blocks', 'ABC-2']],
+		});
+		expect(g.items.map((i) => i.key)).toEqual(['ABC-1', 'ABC-2']);
+		expect(g.items[0]).not.toHaveProperty('stateName');
 	});
 
 	test('волны и циклы — как в графе', () => {

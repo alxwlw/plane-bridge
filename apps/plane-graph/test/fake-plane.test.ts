@@ -22,8 +22,8 @@ describe('FakePlane', () => {
 		const plane = new FakePlane();
 		plane.projects = [{ id: 'p1', identifier: 'ABC', name: 'Alpha' }];
 		plane.states = [
-			{ id: 's1', projectId: 'p1', group: 'started' },
-			{ id: 's2', projectId: 'p2', group: 'backlog' },
+			{ id: 's1', projectId: 'p1', name: 'Doing', group: 'started' },
+			{ id: 's2', projectId: 'p2', name: 'Later', group: 'backlog' },
 		];
 		plane.labels = [
 			{ id: 'l1', projectId: 'p1', name: 'one' },
@@ -38,7 +38,9 @@ describe('FakePlane', () => {
 		plane.relations.set('i1', [{ from: 'i1', to: 'i2', type: 'blocks' }]);
 
 		expect(await plane.listProjects()).toEqual(plane.projects);
-		expect(await plane.listStates('p1')).toEqual([{ id: 's1', projectId: 'p1', group: 'started' }]);
+		expect(await plane.listStates('p1')).toEqual([
+			{ id: 's1', projectId: 'p1', name: 'Doing', group: 'started' },
+		]);
 		expect((await plane.listLabels('p1')).map((l) => l.id)).toEqual(['l1']);
 		expect((await plane.listModules('p1')).map((m) => m.id)).toEqual(['m1']);
 		expect((await plane.listWorkItems('p1')).map((i) => i.id)).toEqual(['i1']);

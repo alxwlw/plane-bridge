@@ -93,6 +93,7 @@ export function copyOf(spec: CopySpec): CopyView {
 			GROUPS.map((group) => ({
 				id: `state:${identifier}:${group}`,
 				projectId: `project:${identifier}`,
+				name: `State ${group}`,
 				group,
 			})),
 		),

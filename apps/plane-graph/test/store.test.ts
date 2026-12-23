@@ -40,7 +40,7 @@ const blocks = (from: string, to: string): Edge => ({ from, to, type: 'blocks' }
 function copyOf(over: Partial<CopyData> = {}): CopyData {
 	return {
 		projects: [{ id: 'p1', identifier: 'ABC', name: 'Alpha' }],
-		states: [{ id: 's1', projectId: 'p1', group: 'started' }],
+		states: [{ id: 's1', projectId: 'p1', name: 'In Progress', group: 'started' }],
 		labels: [{ id: 'l1', projectId: 'p1', name: 'код:api' }],
 		modules: [{ id: 'm1', projectId: 'p1', name: 'Модуль', itemIds: ['A', 'B'] }],
 		items: [item('A', { labelIds: ['l1'], parentId: 'B', sequenceId: 7 }), item('B')],
@@ -355,6 +355,35 @@ describe('Store: проходы агента и метки', () => {
 });
 
 describe('Store: файл', () => {
+	test('база прежней версии: states без name открывается, имя null до новой копии', () => {
+		const path = tmpPath();
+		const a = new Store(path);
+		a.replaceCopy('acme', copyOf(), '2026-03-01T00:00:00Z');
+		a.close();
+		// the table as the previous version of the app created it
+		const old = new Database(path);
+		old.run('DROP TABLE states');
+		old.run(
+			`CREATE TABLE states (
+				tenant TEXT NOT NULL, id TEXT NOT NULL, project_id TEXT NOT NULL, grp TEXT NOT NULL,
+				PRIMARY KEY (tenant, id)
+			)`,
+		);
+		old.run("INSERT INTO states VALUES ('acme', 's1', 'p1', 'started')");
+		old.close();
+
+		const b = new Store(path);
+		expect(b.copy('acme').states).toEqual([
+			{ id: 's1', projectId: 'p1', name: null, group: 'started' },
+		]);
+		b.replaceCopy('acme', copyOf(), '2026-03-02T00:00:00Z');
+		b.close();
+		// a second open finds the column and does not add it again
+		const c = new Store(path);
+		expect(c.copy('acme').states[0]?.name).toBe('In Progress');
+		c.close();
+	});
+
 	test('файл базы переживает переоткрытие', () => {
 		const path = tmpPath();
 		const a = new Store(path);
