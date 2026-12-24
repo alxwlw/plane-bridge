@@ -150,7 +150,7 @@ describe('hiddenLabels: задача с меткой для сервера не 
 			expect(w.discord.calls).toEqual([]);
 			expect(w.plane.activities).toEqual([{ runId: ID(300), body: NEUTRAL }]);
 			expect(w.logs).toEqual([
-				{ ...skipEntry('agent_run:r1'), level: 'error', reason: 'label_unread' },
+				{ ...skipEntry('agent_run:r1'), level: 'error', reason: 'label_unread', status },
 			]);
 		}
 	});

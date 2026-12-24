@@ -1,7 +1,7 @@
 // Plane events → Discord topics and DMs (design §3 1a, 1b, §5 noise).
 // The notifier does not send anything itself: Plane lookups happen in the returned promise (the caller retries
 // the event as a whole when one fails), every Discord send is its own Delivery (the queue retries only that one).
-import { PlaneApiError } from '@alxwlw/plane-app/http';
+import { PlaneApiError, planeFailure } from '@alxwlw/plane-app/http';
 import { truncate } from '@alxwlw/plane-kit/html';
 import { workItemUrl } from '@alxwlw/plane-kit/links';
 import type { Log } from '@alxwlw/plane-kit/log';
@@ -124,13 +124,14 @@ export function routesFor(
 
 /** Plane lookups happen here (retried as a whole); every Discord send is its own Delivery. */
 export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise<Delivery[]> {
-	const skip = (event: PlaneEvent, reason: string, level?: 'error') =>
+	const skip = (event: PlaneEvent, reason: string, level?: 'error', status?: number) =>
 		deps.log({
 			event: 'notify.skip',
 			level,
 			tenant: event.tenant,
 			reason,
 			eventKey: event.eventKey,
+			status,
 		});
 
 	/** Channels of the project (and of the item's modules) that take `kind`; modules are asked only if the map has some. */
@@ -582,7 +583,9 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 		} catch (error) {
 			// The queue drops a job refused like this at once, and no other tenant answers the run.
 			if (!(error instanceof PlaneApiError) || isRetryable(error)) throw error;
-			return (skip(event, 'label_unread', 'error'), [answer(m.runHidden)]);
+			// The status tells a removed item (404) from a lost permission (403).
+			const { status } = planeFailure(error);
+			return (skip(event, 'label_unread', 'error', status), [answer(m.runHidden)]);
 		}
 		if (labelled) return (skip(event, 'hidden_label'), [answer(m.runHidden)]);
 		// A channel where the item has a bound thread is covered by the thread sync: sending here would duplicate.
