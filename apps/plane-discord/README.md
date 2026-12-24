@@ -92,8 +92,8 @@ that field waits until the service is up; and the Plane installation id exists o
    the Application ID of step 2 and `<GUILD>` is the id of your server: in Discord turn on **User Settings →
    Advanced → Developer Mode**, then right-click the server → **Copy Server ID**.
 4. **Write a first `tenants.json`** in `config/` (`mkdir config && $EDITOR config/tenants.json`). Replace every
-   value; `tenants.example.json` stays the reference for every key but the optional `projects` and `hiddenLabels`.
-   `workspaceId` and `appInstallationId` are placeholders until step 9:
+   value; `tenants.example.json` stays the reference for every key but three optional ones: `projects`, `hiddenLabels`
+   and a channel's `events` (without it the channel gets every kind of event). `workspaceId` and `appInstallationId` are placeholders until step 9:
 
    ```json
    {
@@ -261,10 +261,11 @@ Environment:
 listing every problem; the message names variables and JSON paths, never values. A tenants file that lists no tenant
 stops it too.
 
-Tenants: [`tenants.example.json`](tenants.example.json) shows every key but the optional `projects` and
-`hiddenLabels`, described above (tenant id, Discord server,
+Tenants: [`tenants.example.json`](tenants.example.json) shows the keys of a tenant (tenant id, Discord server,
 Plane workspace and its UUID, the app's client id and installation id, the service channel, the channel
-map with optional module and event set, the user table, hidden projects, `locale`). The tenant id matches
+map with an optional module, the user table, hidden projects, `locale`) except three optional ones: `projects` and
+`hiddenLabels`, both described above, and a channel's `events`, a list of `created`, `closed` and `mention` (without
+the key the channel gets all three). The tenant id matches
 `^[a-z][a-z0-9]{0,15}$`. UUIDs may be written in any case: they are read in lower case, as Plane sends them.
 
 `locale` is `en` (the default) or `ru`. Every text the bot writes (channel posts, cards, notifications, DMs, replies and command names) is in the tenant's language; logs, startup errors and the operator scripts are English. A request whose tenant is unknown is answered in English. A change takes effect after a restart.
