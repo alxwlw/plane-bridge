@@ -27,7 +27,7 @@ export function tenantOf(overrides: Partial<Tenant> = {}): Tenant {
 				webhookSecret: 'gh-secret',
 			},
 		],
-		incidents: { project: 'INC', priority: DEFAULT_PRIORITY },
+		incidents: { project: 'INC', priority: DEFAULT_PRIORITY, labels: [] },
 		delivery: {
 			states: { review: 'In Review', done: 'Done' },
 			hold: ['Blocked'],

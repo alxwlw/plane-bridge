@@ -408,7 +408,11 @@ This one is a fuller tenant:
 			"workspace": "example-ws",
 			"plane": { "clientId": "example-client-id", "appInstallationId": "<uuid>" },
 			"github": [{ "name": "acme", "appId": 1000001, "owner": "acme" }],
-			"incidents": { "project": "INC", "priority": { "warning": { "prod": "medium" } } },
+			"incidents": {
+				"project": "INC",
+				"priority": { "warning": { "prod": "medium" } },
+				"labels": ["team-acme"]
+			},
 			"delivery": {
 				"states": { "review": "In Review", "done": "Done" },
 				"hold": ["Blocked"],
@@ -462,6 +466,10 @@ This one is a fuller tenant:
   rules never touch it, and `delivery` never moves its work items either. So the incident project must differ from
   the projects whose work items the PRs should move: a workspace with a single project (Plane Cloud creates one by
   default) needs a second project for incidents. A tenant without `incidents` gets no incidents.
+  **`incidents.labels`** — label names put on every new incident work item of the tenant, after `alert` or
+  `deploy-failed`; a label the project does not have is created, and a name listed twice counts once. A repeated
+  firing leaves the labels of the work item as they are. When a label cannot be read or created, no work item is
+  created: the incident fails like any other Plane error.
   **`incidents.priority`** — severity (or `*`) → environment (or `*`) → `urgent`/`high`/`medium`, merged cell by cell over the default:
 
   | `severity`       | `env` other than `staging` | `env` = `staging` |

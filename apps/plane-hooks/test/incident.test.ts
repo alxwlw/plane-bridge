@@ -170,6 +170,105 @@ describe('срабатывание', () => {
 	});
 });
 
+describe('метки тенанта', () => {
+	const reporterWith = (labels: readonly string[], on: FakePlane = plane) =>
+		createIncidentReporter({ plane: on, projectId: 'p-ops', labels });
+	/** The label names of the `index`-th work item, in the order of the request. */
+	const namesOf = (index = 0, on: FakePlane = plane) =>
+		on.workItems[index]?.labels.map(
+			(id) => on.labels.get('p-ops')?.find((label) => label.id === id)?.name,
+		);
+	const count = (method: string) => plane.calls.filter((call) => call === method).length;
+
+	test('новая задача получает alert и метки тенанта', async () => {
+		plane.labels.set('p-ops', [{ id: 'l-b', name: 'team-b' }]);
+		await reporterWith(['team-b', 'team-a']).report(firing());
+		expect(namesOf()).toStrictEqual(['alert', 'team-b', 'team-a']);
+		expect(plane.workItems[0]?.labels[1]).toBe('l-b');
+	});
+
+	test('метка тенанта, которой нет в проекте, создаётся один раз на два инцидента', async () => {
+		const reporter = reporterWith(['team-a']);
+		await Promise.all([reporter.report(firing()), reporter.report(firing({ key: 'fp2' }))]);
+		expect(plane.labels.get('p-ops')?.map((label) => label.name)).toEqual(['alert', 'team-a']);
+		expect([count('listLabels'), count('createLabel')]).toEqual([2, 2]);
+		expect([namesOf(0), namesOf(1)]).toEqual([
+			['alert', 'team-a'],
+			['alert', 'team-a'],
+		]);
+	});
+
+	test('alert в метках тенанта не удваивается', async () => {
+		const reporter = reporterWith(['team-a', 'alert']);
+		await reporter.report(firing());
+		await reporter.report(deployFiring('dpl_1'));
+		expect(namesOf(0)).toStrictEqual(['alert', 'team-a']);
+		// Another signal label: the tenant's `alert` is the same label, looked up once.
+		expect(namesOf(1)).toStrictEqual(['deploy-failed', 'team-a', 'alert']);
+		expect([count('listLabels'), count('createLabel')]).toEqual([3, 3]);
+	});
+
+	test('повторное срабатывание не меняет метки уже заведённой задачи', async () => {
+		const reporter = reporterWith(['team-a']);
+		await reporter.report(firing());
+		(plane.workItems[0] as { labels: string[] }).labels = ['l-manual'];
+		plane.calls.length = 0;
+		await reporter.report(firing({ occurrence: T1, at: T1 }));
+		expect(plane.workItems[0]?.labels).toStrictEqual(['l-manual']);
+		expect(plane.calls).toEqual([
+			'createWorkItem',
+			'isWorkItemArchived',
+			'listComments',
+			'getWorkItem',
+			'listStates',
+			'createComment',
+		]);
+	});
+
+	test('без labels тело создания прежнее', async () => {
+		plane.labels.set('p-ops', [{ id: 'l-alert', name: 'alert' }]);
+		const bodies: unknown[] = [];
+		const create = plane.createWorkItem.bind(plane);
+		plane.createWorkItem = (projectId, item) => {
+			bodies.push(item);
+			return create(projectId, item);
+		};
+		await incidents.report(firing());
+		expect(bodies).toStrictEqual([
+			{
+				name: '[prod] ServiceDown',
+				description_html: '<p>body</p>',
+				priority: 'urgent',
+				labels: ['l-alert'],
+				external_id: 'fp1',
+				external_source: 'grafana',
+			},
+		]);
+	});
+
+	test.each(['listLabels', 'createLabel'] as const)(
+		'ошибка %s метки тенанта — проброс, задача не заведена, повтор заводит с меткой',
+		async (method) => {
+			// `alert` exists, so the failing call is the one for the tenant's label.
+			plane.labels.set('p-ops', [{ id: 'l-alert', name: 'alert' }]);
+			const failure = new PlaneApiError(500, 'FAKE', method);
+			const original = plane[method].bind(plane) as (...args: string[]) => Promise<never>;
+			let calls = 0;
+			const failOn = method === 'listLabels' ? 2 : 1;
+			Object.assign(plane, {
+				[method]: (...args: string[]) =>
+					++calls === failOn ? Promise.reject(failure) : original(...args),
+			});
+			const reporter = reporterWith(['team-a']);
+			await expect(reporter.report(firing())).rejects.toBe(failure);
+			expect(plane.workItems).toHaveLength(0);
+			expect(plane.calls).not.toContain('createWorkItem');
+			await reporter.report(firing());
+			expect(namesOf()).toStrictEqual(['alert', 'team-a']);
+		},
+	);
+});
+
 describe('восстановление', () => {
 	test('пишется один раз', async () => {
 		await incidents.report(firing());

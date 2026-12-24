@@ -61,7 +61,8 @@ export type Tenant = PlaneTenant & {
 	/** The language of the texts sent for this tenant. */
 	locale: Locale;
 	github: readonly GitHubAppConfig[];
-	incidents: { project: string; priority: PriorityTable } | null;
+	/** `labels` — names put on every incident work item of the tenant, after the label of the signal. */
+	incidents: { project: string; priority: PriorityTable; labels: readonly string[] } | null;
 	delivery: DeliveryConfig | null;
 	dokploy: readonly DokployAppRule[];
 	checks: readonly CheckRunRule[];
@@ -152,6 +153,7 @@ function priorityOf(value: Value): PriorityTable {
 const incidentsOf = (value: Value): NonNullable<Tenant['incidents']> => ({
 	project: value.key('project').str(PROJECT_IDENTIFIER),
 	priority: value.key('priority').or(DEFAULT_PRIORITY, priorityOf),
+	labels: [...new Set(listOrNone(value.key('labels'), (name) => name.str()))],
 });
 
 function repoRuleOf(rule: Value): RepoRule {
