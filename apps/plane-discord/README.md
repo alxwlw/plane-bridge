@@ -47,7 +47,7 @@ Two Discord servers can share one Plane workspace: two tenants with their own `g
 Each of them then has to name `projects`, the UUIDs of the projects its server sees. No project may be in two of
 these lists, and a channel may name only a project of its tenant's list. A project outside the list is treated as a
 hidden one. Tenants of one workspace are one Plane app: each has the same `plane.clientId` and
-`plane.appInstallationId` in `tenants.json` and the same client secret and webhook secret in its own variables, and a
+`plane.appInstallationId` in the tenants file and the same client secret and webhook secret in its own variables, and a
 delivery goes to each of them. A single tenant may name `projects` too; without the key a server
 sees every project but the hidden ones. `hiddenLabels`, a list of `{"projectId": "…", "labelId": "…"}`, is read and
 checked, but hides nothing yet.
