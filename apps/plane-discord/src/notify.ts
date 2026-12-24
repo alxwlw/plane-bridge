@@ -20,7 +20,7 @@ import type { MemberSummary, PlaneApi, ProjectSummary, StateSummary } from './pl
 import type { PlaneEvent } from './plane/webhook.ts';
 import type { Store } from './store.ts';
 import { planeHtmlToDiscord, planeMentions, type UserMap, workItemKey } from './text.ts';
-import { isHidden } from './visibility.ts';
+import { isHidden, isItemHiddenById, mentionOwner } from './visibility.ts';
 
 export type TenantRuntime = {
 	tenant: Tenant;
@@ -562,9 +562,18 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 			label: `${event.eventKey}→run:${event.runId}`,
 			run: () => rt.plane.createRunActivity(event.runId, body),
 		});
-		// A hidden project is hidden entirely: nothing goes to Discord, the run still gets a short neutral answer.
+		// Every tenant of the workspace gets the mention; the run takes one answer.
+		const owner = mentionOwner(
+			Array.from(deps.runtimes.values(), (r) => r.tenant),
+			rt.tenant.workspaceId,
+			event.projectId,
+		);
+		if (owner !== rt.tenant.id) return (skip(event, 'not_owner'), []);
+		// A hidden project or item is hidden entirely: nothing goes to Discord, the run still gets a short neutral answer.
 		if (isHidden(rt.tenant, event.projectId))
 			return (skip(event, 'hidden_project'), [answer(m.runHidden)]);
+		if (await isItemHiddenById(rt, event.projectId, event.workItemId))
+			return (skip(event, 'hidden_label'), [answer(m.runHidden)]);
 		// A channel where the item has a bound thread is covered by the thread sync: sending here would duplicate.
 		const threaded = new Set(
 			deps.store.threadsOfItem(rt.tenant.id, event.workItemId).map((t) => t.channelId),
@@ -614,11 +623,15 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 	return async (event) => {
 		const rt = deps.runtimes.get(event.tenant);
 		if (!rt) return (skip(event, 'unknown_tenant', 'error'), []);
-		// Hidden projects (the owner's decision 2026-10-23) and projects outside `projects`: no topics, no DMs, no
-		// mention forwarding.
-		const projectId = 'item' in event ? event.item.projectId : event.projectId;
-		if (event.kind !== 'agent.mention' && isHidden(rt.tenant, projectId))
-			return (skip(event, 'hidden_project'), []);
+		// Hidden projects (the owner's decision 2026-10-23), projects outside `projects` and items with a hidden label:
+		// no topics, no DMs, no comments. A mention is answered in `onMention`.
+		if (event.kind !== 'agent.mention') {
+			const projectId = 'item' in event ? event.item.projectId : event.projectId;
+			if (isHidden(rt.tenant, projectId)) return (skip(event, 'hidden_project'), []);
+			const workItemId = 'item' in event ? event.item.id : event.workItemId;
+			if (await isItemHiddenById(rt, projectId, workItemId))
+				return (skip(event, 'hidden_label'), []);
+		}
 		switch (event.kind) {
 			case 'workitem.created':
 				return onCreated(rt, event);

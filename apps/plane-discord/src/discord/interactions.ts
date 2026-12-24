@@ -15,7 +15,7 @@ import type { TenantRuntime } from '../notify.ts';
 import { type ProjectSummary, type WorkItem } from '../plane/client.ts';
 import type { Store } from '../store.ts';
 import { discordToPlaneHtml, planeMentionHtml, titleFrom } from '../text.ts';
-import { isHidden } from '../visibility.ts';
+import { isHidden, isItemHidden } from '../visibility.ts';
 import { messageCommandKind, PLANE_COMMAND, PLANE_LINK_COMMAND } from './commands.ts';
 import {
 	attachmentsHtml,
@@ -259,6 +259,8 @@ export function createInteractionHandler(
 			item = await rt.plane.getWorkItem(projectId, workItemId);
 		}
 
+		// Before the key, the name and the link: the item may be one that was there already, or carry a hidden label.
+		if (isItemHidden(rt.tenant, item)) return edit(token, m.itemMissing);
 		const key = await keyOf(rt, item.projectId, item.sequenceId);
 		const target = `${itemLink(rt, key)} ${m.quoted(mdLabel(item.name))}`;
 		if (!created) return edit(token, m.alreadyExists(target));
@@ -311,8 +313,8 @@ export function createInteractionHandler(
 		const key = (fields.text('key') ?? '').trim().toUpperCase();
 		if (key.length > KEY_MAX || !KEY_RE.test(key)) return edit(token, m.keyFormat);
 		const item = await rt.plane.getWorkItemByKey(key);
-		// A hidden project answers like a missing one: its keys are not confirmed from Discord.
-		if (item === null || isHidden(rt.tenant, item.projectId))
+		// A hidden project or item answers like a missing one: its keys are not confirmed from Discord.
+		if (item === null || isHidden(rt.tenant, item.projectId) || isItemHidden(rt.tenant, item))
 			return edit(token, `${m.keyNotFound(key)}.`);
 		const where = itemLink(rt, key);
 		const { externalId, known } = commentIds(item.id, ctx.messageId);

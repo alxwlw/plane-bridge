@@ -5,7 +5,7 @@ import type { Log } from '@alxwlw/plane-kit/log';
 import { workItemCard } from '../card.ts';
 import { messages } from '../i18n.ts';
 import type { TenantRuntime } from '../notify.ts';
-import { isHidden } from '../visibility.ts';
+import { isHidden, isItemHidden } from '../visibility.ts';
 import { PLANE_KEY_OPTION } from './commands.ts';
 import type { InteractionDeps } from './interactions.ts';
 import {
@@ -53,8 +53,9 @@ export function createSlashCommands(env: SlashEnv): {
 	async function runCard(rt: TenantRuntime, key: string, token: string): Promise<void> {
 		const m = messages(rt.tenant.locale);
 		const item = await rt.plane.getWorkItemByKey(key);
-		// A hidden project answers like a missing one: a public card must not confirm its keys.
-		if (item === null || isHidden(rt.tenant, item.projectId)) throw new Failure(m.keyNotFound(key));
+		// A hidden project or item answers like a missing one: a public card must not confirm its keys.
+		if (item === null || isHidden(rt.tenant, item.projectId) || isItemHidden(rt.tenant, item))
+			throw new Failure(m.keyNotFound(key));
 		let states = await rt.states(item.projectId);
 		// A state created after the cache was filled: ask again, as notify does.
 		if (!states.some((s) => s.id === item.stateId))
@@ -135,10 +136,11 @@ export function createSlashCommands(env: SlashEnv): {
 		rt: TenantRuntime,
 		bound: { projectId: string | null; workItemId: string },
 	): Promise<string | null> {
-		// A hidden project's key is not shown, even in a private reply.
+		// The key of a hidden project or item is not shown, even in a private reply.
 		if (bound.projectId === null || isHidden(rt.tenant, bound.projectId)) return null;
 		try {
 			const other = await rt.plane.getWorkItem(bound.projectId, bound.workItemId);
+			if (isItemHidden(rt.tenant, other)) return null;
 			return await keyOf(rt, other.projectId, other.sequenceId);
 		} catch {
 			return null;
@@ -155,8 +157,8 @@ export function createSlashCommands(env: SlashEnv): {
 	): Promise<string> {
 		const m = messages(rt.tenant.locale);
 		const item = await rt.plane.getWorkItemByKey(key);
-		// A hidden project answers like a missing one: its keys are not confirmed from Discord.
-		if (item === null || isHidden(rt.tenant, item.projectId)) {
+		// A hidden project or item answers like a missing one: its keys are not confirmed from Discord.
+		if (item === null || isHidden(rt.tenant, item.projectId) || isItemHidden(rt.tenant, item)) {
 			await withdraw(token, base, `${m.keyNotFound(key)}.`);
 			return 'not_found';
 		}

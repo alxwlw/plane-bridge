@@ -101,7 +101,7 @@ function setup(
 		applicationId: APP,
 		log: (e) => logs.push(e),
 	});
-	return { plane, store, sync, logs };
+	return { plane, store, sync, logs, tenant: t };
 }
 
 describe('createThreadSync', () => {
@@ -351,6 +351,17 @@ describe('createThreadSync', () => {
 
 	test('задача скрытого проекта → пропуск без текста в логе', async () => {
 		const w = setup({ projectId: P_HIDDEN, itemProject: P_HIDDEN });
+		await w.sync(message({ content: SECRET_TEXT }));
+		expect(w.plane.createdComments).toHaveLength(0);
+		expect(w.logs).toEqual([
+			{ event: 'sync.skipped', tenant: 'initech', thread: THREAD, message: MSG, reason: 'hidden' },
+		]);
+	});
+
+	test('тред задачи со скрытой меткой → пропуск hidden, комментария нет', async () => {
+		const w = setup();
+		w.tenant.hiddenLabels = [{ projectId: P_ENG, labelId: 'label-1' }];
+		w.plane.items.get(ITEM)!.labels = ['label-1'];
 		await w.sync(message({ content: SECRET_TEXT }));
 		expect(w.plane.createdComments).toHaveLength(0);
 		expect(w.logs).toEqual([

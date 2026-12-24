@@ -7,6 +7,7 @@ import {
 	ALICE,
 	ANNOUNCE,
 	BOB,
+	build,
 	CAROL,
 	comment,
 	created,
@@ -319,6 +320,63 @@ describe('createNotifier: English tenant, agent.mention', () => {
 					content: `**LAB-41** Название\nYou were mentioned in a comment · <@${D_ALICE}>\n${EN_LINK}`,
 				},
 			],
+		]);
+	});
+});
+
+describe('общий воркспейс: на упоминание агента отвечает один тенант', () => {
+	const UMBRELLA_CHANNEL = ANNOUNCE;
+	/** Two servers of one workspace; `mine` of the event's project is the second one's. */
+	const world = (mine: 'umbrella' | 'nobody', over: Partial<Tenant> = {}) => {
+		const base = setup([route(TEXT)]);
+		const first: Tenant = { ...tenantOf([route(TEXT)]), projects: [OTHER_PROJECT], ...over };
+		const second: Tenant = {
+			...tenantOf([route(UMBRELLA_CHANNEL)], 'umbrella'),
+			projects: mine === 'umbrella' ? [PROJECT] : [ID(3)],
+			...over,
+		};
+		const ctx = build(base.plane, base.discord, [first, second]);
+		const mention = async () => {
+			for (const tenant of ['initech', 'umbrella'])
+				await runAll(await ctx.notify({ ...agentMention(null), tenant }));
+		};
+		return { ...ctx, mention };
+	};
+	const skips = (logs: ReturnType<typeof world>['logs']) =>
+		logs.map((l) => [l.tenant, l.reason] as const);
+
+	test('два тенанта одного workspace: отвечает тот, чей проект; второй молчит', async () => {
+		const w = world('umbrella');
+		await w.mention();
+		expect(w.plane.activities).toEqual([{ runId: ID(300), body: `→ Discord: ${ANNOUNCE}` }]);
+		expect(sent(w.discord).map(([channel]) => channel)).toEqual([ANNOUNCE]);
+		expect(skips(w.logs)).toEqual([['initech', 'not_owner']]);
+	});
+
+	test('проекта нет ни у кого: нейтральный ответ первого тенанта', async () => {
+		const w = world('nobody');
+		await w.mention();
+		expect(w.plane.activities).toEqual([
+			{ runId: ID(300), body: 'Пересылка в Discord для этого проекта отключена' },
+		]);
+		expect(w.discord.calls).toEqual([]);
+		expect(skips(w.logs)).toEqual([
+			['initech', 'hidden_project'],
+			['umbrella', 'not_owner'],
+		]);
+	});
+
+	test('скрытая метка: один нейтральный ответ, в Discord ничего', async () => {
+		const w = world('umbrella', { hiddenLabels: [{ projectId: PROJECT, labelId: ID(40) }] });
+		w.plane.items.get(ITEM)!.labels = [ID(40)];
+		await w.mention();
+		expect(w.plane.activities).toEqual([
+			{ runId: ID(300), body: 'Пересылка в Discord для этого проекта отключена' },
+		]);
+		expect(w.discord.calls).toEqual([]);
+		expect(skips(w.logs)).toEqual([
+			['initech', 'not_owner'],
+			['umbrella', 'hidden_label'],
 		]);
 	});
 });

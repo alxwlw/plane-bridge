@@ -13,6 +13,11 @@ import type {
 
 type StoredComment = CommentDetail & { projectId: string; workItemId: string };
 
+const read = <T extends { labels?: WorkItem['labels'] }>(item: T) => ({
+	...item,
+	labels: item.labels === undefined ? [] : item.labels,
+});
+
 /**
  * Plane in memory. Seed `projects`, `states`, `members`, `items`, `comments`, `modules` directly;
  * what the code under test created lands in `createdItems`, `createdComments` and `activities`.
@@ -24,7 +29,15 @@ export class FakePlane implements PlaneApi {
 	states = new Map<string, StateSummary[]>();
 	members: MemberSummary[] = [];
 	/** Work items by id; the key `LAB-40` is `<project identifier>-<sequenceId>`. */
-	items = new Map<string, WorkItem & { externalSource?: string; externalId?: string }>();
+	items = new Map<
+		string,
+		Omit<WorkItem, 'labels'> & {
+			/** Left out: the item has no labels, as a live answer carries an empty list. null: unreadable. */
+			labels?: WorkItem['labels'];
+			externalSource?: string;
+			externalId?: string;
+		}
+	>();
 	comments: StoredComment[] = [];
 	/** moduleId → work item ids in it */
 	modules = new Map<string, Set<string>>();
@@ -58,13 +71,13 @@ export class FakePlane implements PlaneApi {
 		const item = this.items.get(workItemId);
 		if (!item || item.projectId !== projectId)
 			throw new PlaneApiError(404, 'GET', `/projects/${projectId}/work-items/${workItemId}/`);
-		return item;
+		return read(item);
 	}
 
 	async getWorkItemByKey(key: string): Promise<WorkItem | null> {
 		for (const item of this.items.values()) {
 			const project = this.projects.find((p) => p.id === item.projectId);
-			if (project && `${project.identifier}-${item.sequenceId}` === key) return item;
+			if (project && `${project.identifier}-${item.sequenceId}` === key) return read(item);
 		}
 		return null;
 	}

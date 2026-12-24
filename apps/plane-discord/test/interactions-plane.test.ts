@@ -11,10 +11,14 @@ import {
 	GUILD,
 	LINKED,
 	MAPPED,
+	MSG,
 	msg,
+	open,
 	P_HIDDEN,
 	P_LAB,
 	setup,
+	submitCreate,
+	THREAD,
 	type World,
 } from './interactions-world.ts';
 
@@ -454,5 +458,89 @@ describe('/plane KEY in English', () => {
 			content: 'Failed: Plane answered 500.',
 			ephemeral: true,
 		});
+	});
+});
+
+describe('hiddenLabels: задача со скрытой меткой отвечает как несуществующая', () => {
+	const LABEL = '00000000-0000-4000-8000-0000000000f1';
+	const hide = (w: World) => {
+		w.rt.tenant = { ...w.rt.tenant, hiddenLabels: [{ projectId: P_LAB, labelId: LABEL }] };
+	};
+	const labelled = async () => {
+		const w = await setup();
+		seed(w);
+		w.plane.items.get('w40')!.labels = [LABEL];
+		hide(w);
+		return w;
+	};
+	const slashLink = (w: World, key: string) =>
+		w.ask(
+			chatInputPayload({
+				id: w.ids.next(),
+				guildId: GUILD,
+				name: 'plane-link',
+				channel: { id: THREAD, type: 11, parent_id: MAPPED },
+				options: [{ name: 'key', type: 3, value: key }],
+			}),
+		);
+	const followups = (w: World) =>
+		w.discord.callsOf('followup').map((c) => (c[1] as { content: string }).content);
+	const edits = (w: World) =>
+		w.discord.callsOf('editOriginal').map((c) => (c[1] as { content?: string }).content);
+
+	test('/plane KEY → «не найдена», карточки нет', async () => {
+		const w = await labelled();
+		await slash(w, 'LAB-40');
+		await w.settle();
+		expect(followups(w)).toEqual(['Задача LAB-40 не найдена.']);
+		expect(w.discord.callsOf('editOriginal')).toEqual([]);
+		expect(JSON.stringify(w.discord.calls)).not.toContain('Починить');
+	});
+
+	test('/plane-link KEY → «не найдена», привязки треда нет', async () => {
+		const w = await labelled();
+		await slashLink(w, 'LAB-40');
+		await w.settle();
+		expect(followups(w)).toEqual(['Задача LAB-40 не найдена.']);
+		expect(w.store.findByThread(THREAD)).toBeNull();
+	});
+
+	test('/plane-link на тред, привязанный к скрытой меткой задаче: её ключ не называется', async () => {
+		const w = await labelled();
+		w.plane.items.set('w41', {
+			...w.plane.items.get('w40')!,
+			id: 'w41',
+			sequenceId: 41,
+			labels: [],
+		});
+		w.store.putThread('initech', 'w40', MAPPED, THREAD, P_LAB);
+		await slashLink(w, 'LAB-41');
+		await w.settle();
+		expect(followups(w)).toEqual([messages('ru').threadLinkedElsewhere]);
+		expect(w.store.findByThread(THREAD)?.workItemId).toBe('w40');
+	});
+
+	test('повтор «Создать задачу» на сообщение с уже скрытой задачей: «не найдена», треда нет', async () => {
+		const w = await labelled();
+		w.store.putDiscordItem('initech', MSG, P_LAB, 'w40');
+		const { customId } = await open(w);
+		await submitCreate(w, customId, { title: 'Другое' });
+		await w.settle();
+		expect(edits(w)).toEqual(['Задача не найдена.']);
+		expect(w.discord.callsOf('sendMessage')).toEqual([]);
+		expect(w.discord.callsOf('startThreadFromMessage')).toEqual([]);
+		expect(w.plane.createdItems).toEqual([]);
+	});
+
+	test('задача найдена по external_id и уже скрыта: «не найдена», ни ключа, ни треда', async () => {
+		const w = await labelled();
+		Object.assign(w.plane.items.get('w40')!, { externalSource: 'discord', externalId: MSG });
+		const { customId } = await open(w);
+		await submitCreate(w, customId, { title: 'Другое' });
+		await w.settle();
+		expect(edits(w)).toEqual(['Задача не найдена.']);
+		expect(w.discord.callsOf('sendMessage')).toEqual([]);
+		expect(w.discord.callsOf('startThreadFromMessage')).toEqual([]);
+		expect(w.plane.createdItems).toEqual([]);
 	});
 });

@@ -49,8 +49,15 @@ these lists, and a channel may name only a project of its tenant's list. A proje
 hidden one. Tenants of one workspace are one Plane app: each has the same `plane.clientId` and
 `plane.appInstallationId` in the tenants file and the same client secret and webhook secret in its own variables, and a
 delivery goes to each of them. A single tenant may name `projects` too; without the key a server
-sees every project but the hidden ones. `hiddenLabels`, a list of `{"projectId": "…", "labelId": "…"}`, is read and
-checked, but hides nothing yet.
+sees every project but the hidden ones. Of the tenants of one workspace one answers a mention of the agent: the first
+whose projects hold the work item, else the first in the file.
+
+`hiddenLabels`, a list of `{"projectId": "…", "labelId": "…"}`, hides single work items: one with such a label does not
+exist for that server. It gets no channel topics, DMs or relayed comments, `/plane`, `/plane-link`, "Add to work item"
+and "Create Plane work item" answer as for a missing item, a message in its old thread does not reach Plane, and a
+mention gets the neutral answer. The labels at the time an event is handled decide, not the ones the item was created
+with. The price is one more request to Plane for each event of a project named in `hiddenLabels`; when that request
+fails, nothing is sent and the event is retried.
 
 ## Compatibility
 
