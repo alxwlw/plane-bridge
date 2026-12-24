@@ -12,6 +12,7 @@ export type TaskSpec = {
 	modules?: string[];
 	name?: string;
 	description?: string;
+	startDate?: string;
 };
 export type CopySpec = {
 	tasks: TaskSpec[];
@@ -68,6 +69,7 @@ export function copyOf(spec: CopySpec): CopyView {
 			stateId: `state:${identifier}:${group}`,
 			parentId: t.parent === undefined ? null : idOf(t.parent),
 			labelIds,
+			startDate: t.startDate ?? null,
 			createdAt: '2026-01-01T00:00:00.000Z',
 			updatedAt: '2026-01-02T00:00:00.000Z',
 		};

@@ -29,6 +29,7 @@ function item(id: string, over: Partial<ItemRow> = {}): ItemRow {
 		stateId: 's1',
 		parentId: null,
 		labelIds: [],
+		startDate: null,
 		createdAt: '2026-01-01T00:00:00Z',
 		updatedAt: '2026-01-02T00:00:00Z',
 		...over,
@@ -162,6 +163,14 @@ describe('Store: копия', () => {
 		expect(view.items.find((i) => i.id === 'B')?.name).toBe('new name');
 		expect(view.items).toHaveLength(4);
 		expect(view.syncedAt).toBe('2026-03-01T00:00:00Z');
+	});
+
+	test('putItem записывает дату начала и снимает её', () => {
+		const store = new Store(':memory:');
+		store.putItem('acme', item('A', { startDate: '2026-03-01' }), []);
+		expect(store.copy('acme').items[0]?.startDate).toBe('2026-03-01');
+		store.putItem('acme', item('A', { startDate: null }), []);
+		expect(store.copy('acme').items[0]?.startDate).toBeNull();
 	});
 
 	test('putItem добавляет новую задачу', () => {
@@ -381,6 +390,41 @@ describe('Store: файл', () => {
 		// a second open finds the column and does not add it again
 		const c = new Store(path);
 		expect(c.copy('acme').states[0]?.name).toBe('In Progress');
+		c.close();
+	});
+
+	test('база прежней версии: items без start_date открывается, дата null до новой копии', () => {
+		const path = tmpPath();
+		new Store(path).close();
+		// the table as the previous version of the app created it
+		const old = new Database(path);
+		old.run('DROP TABLE items');
+		old.run(
+			`CREATE TABLE items (
+				tenant TEXT NOT NULL, id TEXT NOT NULL, project_id TEXT NOT NULL, sequence_id INTEGER NOT NULL,
+				name TEXT NOT NULL, description TEXT NOT NULL, state_id TEXT NOT NULL, parent_id TEXT,
+				label_ids TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+				PRIMARY KEY (tenant, id)
+			)`,
+		);
+		old.run(
+			"INSERT INTO items VALUES ('acme', 'A', 'p1', 1, 'n', 'd', 's1', NULL, '[]', 'c', 'u')",
+		);
+		old.close();
+
+		const b = new Store(path);
+		expect(b.copy('acme').items).toEqual([
+			item('A', { name: 'n', description: 'd', createdAt: 'c', updatedAt: 'u' }),
+		]);
+		b.replaceCopy(
+			'acme',
+			copyOf({ items: [item('A', { startDate: '2026-03-01' })] }),
+			'2026-03-02T00:00:00Z',
+		);
+		b.close();
+		// a second open finds the column and does not add it again
+		const c = new Store(path);
+		expect(c.copy('acme').items[0]?.startDate).toBe('2026-03-01');
 		c.close();
 	});
 

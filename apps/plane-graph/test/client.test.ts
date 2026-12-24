@@ -103,6 +103,7 @@ describe('PlaneClient: чтение', () => {
 		const all = rows('plane-work-items-page');
 		const first = structuredClone(all[0]);
 		first.parent = all[1].id;
+		first.start_date = '2026-03-01';
 		first.labels = ['lab-1', 'lab-2'];
 		first.description_stripped = 'я'.repeat(DESCRIPTION_MAX + 50);
 		const { calls, client } = stub([{ status: 200, body: page([first, all[1], all[2]], null) }]);
@@ -117,10 +118,16 @@ describe('PlaneClient: чтение', () => {
 			stateId: all[0].state,
 			parentId: all[1].id,
 			labelIds: ['lab-1', 'lab-2'],
+			startDate: '2026-03-01',
 			createdAt: all[0].created_at,
 			updatedAt: all[0].updated_at,
 		});
-		expect(items[1]).toMatchObject({ sequenceId: 65, parentId: null, labelIds: [] });
+		expect(items[1]).toMatchObject({
+			sequenceId: 65,
+			parentId: null,
+			labelIds: [],
+			startDate: null,
+		});
 		expect(calls).toEqual([`${ROOT}/projects/p1/work-items/?per_page=100`]);
 	});
 
@@ -157,6 +164,17 @@ describe('PlaneClient: чтение', () => {
 		}
 	});
 
+	test('start_date: нет поля, null, пустая строка и не строка — null, список читается', async () => {
+		const row = rows('plane-work-items-page')[0];
+		for (const value of [undefined, null, '', 7, {}]) {
+			const r = structuredClone(row);
+			if (value === undefined) delete r.start_date;
+			else r.start_date = value;
+			const { client } = stub([{ status: 200, body: page([r], null) }]);
+			expect((await client.listWorkItems('p1'))[0]!.startDate).toBeNull();
+		}
+	});
+
 	test('getWorkItem читает одну задачу; 404 — null', async () => {
 		const row = rows('plane-work-items-page')[0];
 		const { calls, client } = stub([
@@ -188,6 +206,7 @@ describe('PlaneClient: чтение', () => {
 			stateId: single.state,
 			parentId: null,
 			labelIds: [single.labels[0].id],
+			startDate: null,
 			createdAt: '2026-10-28T18:56:07.788491Z',
 			updatedAt: '2026-11-01T13:44:19.011767Z',
 		});

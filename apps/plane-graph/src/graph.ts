@@ -324,6 +324,7 @@ export function buildSnapshot(
 		parentId: n.row.parentId !== null && nodes.has(n.row.parentId) ? n.row.parentId : null,
 		modules: (moduleNames.get(n.row.id) ?? []).toSorted(compareText),
 		labels: n.labels,
+		startDate: n.row.startDate,
 		createdAt: n.row.createdAt,
 		updatedAt: n.row.updatedAt,
 		wave: wave.get(n.row.id) ?? null,
