@@ -46,8 +46,9 @@ forwarded mentions.
 Two Discord servers can share one Plane workspace: two tenants with their own `guildId` and the same `workspaceId`.
 Each of them then has to name `projects`, the UUIDs of the projects its server sees. No project may be in two of
 these lists, and a channel may name only a project of its tenant's list. A project outside the list is treated as a
-hidden one. Tenants of one workspace are one Plane app: one installation and one webhook secret, set in the variables
-of each tenant, and a delivery goes to each of them. A single tenant may name `projects` too; without the key a server
+hidden one. Tenants of one workspace are one Plane app: each has the same `plane.clientId` and
+`plane.appInstallationId` in `tenants.json` and the same client secret and webhook secret in its own variables, and a
+delivery goes to each of them. A single tenant may name `projects` too; without the key a server
 sees every project but the hidden ones. `hiddenLabels`, a list of `{"projectId": "…", "labelId": "…"}`, is read and
 checked, but hides nothing yet.
 
@@ -91,8 +92,8 @@ that field waits until the service is up; and the Plane installation id exists o
    the Application ID of step 2 and `<GUILD>` is the id of your server: in Discord turn on **User Settings →
    Advanced → Developer Mode**, then right-click the server → **Copy Server ID**.
 4. **Write a first `tenants.json`** in `config/` (`mkdir config && $EDITOR config/tenants.json`). Replace every
-   value; `tenants.example.json` stays the full reference. `workspaceId` and `appInstallationId` are placeholders
-   until step 9:
+   value; `tenants.example.json` stays the reference for every key but the optional `projects` and `hiddenLabels`.
+   `workspaceId` and `appInstallationId` are placeholders until step 9:
 
    ```json
    {
@@ -260,7 +261,8 @@ Environment:
 listing every problem; the message names variables and JSON paths, never values. A tenants file that lists no tenant
 stops it too.
 
-Tenants: [`tenants.example.json`](tenants.example.json) shows every key (tenant id, Discord server,
+Tenants: [`tenants.example.json`](tenants.example.json) shows every key but the optional `projects` and
+`hiddenLabels`, described above (tenant id, Discord server,
 Plane workspace and its UUID, the app's client id and installation id, the service channel, the channel
 map with optional module and event set, the user table, hidden projects, `locale`). The tenant id matches
 `^[a-z][a-z0-9]{0,15}$`. UUIDs may be written in any case: they are read in lower case, as Plane sends them.
