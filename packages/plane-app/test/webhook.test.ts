@@ -316,7 +316,7 @@ describe('planeWebhook', () => {
 		broken.db.run('DROP TABLE seen');
 		for (const { handler, logs } of [broken, setup({ parse: fail }), setup({ accept: fail })]) {
 			expect(await answered(await handler(signed(body())))).toEqual(OK);
-			expect(logs).toStrictEqual([rejected('internal')]);
+			expect(logs).toStrictEqual([rejected('internal', { tenant: 'initech' })]);
 		}
 		expect(broken.accepted).toEqual([]);
 	});
@@ -380,7 +380,7 @@ describe('planeWebhook', () => {
 		await handler(signed(body()));
 		await handler(signed(body()));
 		expect(logs).toStrictEqual([
-			rejected('internal'),
+			rejected('internal', { tenant: 'initech' }),
 			{ event: 'plane.duplicate', tenant: 'initech', kind: 'issue.created', eventKey: ITEM },
 		]);
 		expect(calls).toBe(1);
@@ -397,6 +397,128 @@ describe('planeWebhook', () => {
 		} finally {
 			setSystemTime();
 		}
+	});
+
+	/** Two tenants of one workspace; the second spells its id in upper case. */
+	const shared = (first = SECRET, second = SECRET) => [
+		{ id: 'initech', workspaceId: WORKSPACE, webhookSecret: first },
+		{ id: 'umbrella', workspaceId: WORKSPACE.toUpperCase(), webhookSecret: second },
+	];
+	const line = (event: string, tenant: string) => ({
+		event,
+		tenant,
+		kind: 'issue.created',
+		eventKey: ITEM,
+	});
+
+	test('два тенанта одного workspace → по accept на каждого, ответ один', async () => {
+		const { deliveries, handler, accepted, logs } = setup({ tenants: shared() });
+		expect(await answered(await handler(signed(body())))).toEqual(OK);
+		expect(accepted).toStrictEqual([
+			{ kind: 'issue.created', tenant: 'initech', eventKey: ITEM },
+			{ kind: 'issue.created', tenant: 'umbrella', eventKey: ITEM },
+		]);
+		expect(logs.map((l) => [l.event, l.tenant])).toEqual([
+			['plane.accepted', 'initech'],
+			['plane.accepted', 'umbrella'],
+		]);
+		expect(await delivered(deliveries, 'initech')).toBe(true);
+		expect(await delivered(deliveries, 'umbrella')).toBe(true);
+	});
+
+	test('повтор доставки двум тенантам → два plane.duplicate, accept не вызван', async () => {
+		const { handler, accepted, logs } = setup({ tenants: shared() });
+		await handler(signed(body()));
+		accepted.length = 0;
+		logs.length = 0;
+		expect(await answered(await handler(signed(body())))).toEqual(OK);
+		expect(accepted).toEqual([]);
+		expect(logs).toStrictEqual([
+			line('plane.duplicate', 'initech'),
+			line('plane.duplicate', 'umbrella'),
+		]);
+	});
+
+	test('подпись подходит одному из двух тенантов workspace → доставка только ему', async () => {
+		for (const [secret, signedFor, other] of [
+			['first-secret', 'initech', 'umbrella'],
+			['second-secret', 'umbrella', 'initech'],
+		] as const) {
+			const { deliveries, handler, accepted, logs } = setup({
+				tenants: shared('first-secret', 'second-secret'),
+			});
+			expect(await answered(await handler(signed(body(), secret)))).toEqual(OK);
+			expect(accepted.map((e) => e.tenant)).toEqual([signedFor]);
+			expect(logs.map((l) => [l.event, l.tenant])).toEqual([['plane.accepted', signedFor]]);
+			expect(await delivered(deliveries, signedFor)).toBe(true);
+			expect(await delivered(deliveries, other)).toBe(false);
+		}
+	});
+
+	test('подпись не подходит никому → один bad_signature', async () => {
+		const { deliveries, handler, accepted, logs } = setup({
+			tenants: shared('first-secret', 'second-secret'),
+		});
+		expect(await answered(await handler(signed(body(), 'wrong')))).toEqual(OK);
+		expect(logs).toStrictEqual([rejected('bad_signature', { tenant: 'initech' })]);
+		expect(accepted).toEqual([]);
+		expect(await delivered(deliveries, 'initech')).toBe(false);
+		expect(await delivered(deliveries, 'umbrella')).toBe(false);
+	});
+
+	test('BadDelivery у одного тенанта не мешает другому', async () => {
+		const { handler, accepted, logs } = setup({
+			tenants: shared(),
+			parse: (d) => {
+				if (d.tenant === 'initech') throw new BadDelivery('data.id is not a string');
+				return parse(d);
+			},
+		});
+		expect(await answered(await handler(signed(body())))).toEqual(OK);
+		expect(accepted.map((e) => e.tenant)).toEqual(['umbrella']);
+		expect(logs.map((l) => [l.event, l.reason, l.tenant])).toEqual([
+			['plane.rejected', 'bad_payload', 'initech'],
+			['plane.accepted', undefined, 'umbrella'],
+		]);
+	});
+
+	test('ignored или дубликат у одного тенанта не мешает другому', async () => {
+		const ignoring = setup({
+			tenants: shared(),
+			parse: (d) => (d.tenant === 'initech' ? null : parse(d)),
+		});
+		await ignoring.handler(signed(body()));
+		expect(ignoring.accepted.map((e) => e.tenant)).toEqual(['umbrella']);
+		expect(ignoring.logs.map((l) => [l.event, l.tenant])).toEqual([
+			['plane.ignored', 'initech'],
+			['plane.accepted', 'umbrella'],
+		]);
+
+		const claimed = setup({ tenants: shared() });
+		expect(claimed.deliveries.claim(`plane:initech:${ITEM}`, 0)).toBe(true);
+		await claimed.handler(signed(body()));
+		expect(claimed.accepted.map((e) => e.tenant)).toEqual(['umbrella']);
+		expect(claimed.logs.map((l) => [l.event, l.tenant])).toEqual([
+			['plane.duplicate', 'initech'],
+			['plane.accepted', 'umbrella'],
+		]);
+	});
+
+	test('сбой accept у одного тенанта → internal с его id, другой получает доставку', async () => {
+		const got: string[] = [];
+		const { handler, logs } = setup({
+			tenants: shared(),
+			accept: (event) => {
+				if (event.tenant === 'initech') throw new Error('text of the delivery');
+				got.push(event.tenant);
+			},
+		});
+		expect(await answered(await handler(signed(body())))).toEqual(OK);
+		expect(got).toEqual(['umbrella']);
+		expect(logs).toStrictEqual([
+			rejected('internal', { tenant: 'initech' }),
+			{ ...line('plane.accepted', 'umbrella'), ms: expect.any(Number) },
+		]);
 	});
 });
 

@@ -436,6 +436,26 @@ describe('common keys', () => {
 			expect(load({ env, tenants: [hooked], tenant }).tenants).toHaveLength(1);
 			expect(load({ env, tenants: [hooked], tenant }).tenants).toHaveLength(1);
 		});
+
+		test('webhook: a repeated workspaceId is a duplicate by default', () => {
+			const twice = [hooked, { ...BETA, workspaceId: UPPER }];
+			for (const read of [tenant, (t: TenantReader) => t.webhook({ sharedWorkspace: false })])
+				expect(errorOf({ env, tenants: twice, tenant: read })).toBe(
+					'plane-demo: tenants[1].workspaceId is a duplicate',
+				);
+		});
+
+		test('webhook({ sharedWorkspace: true }): two tenants may name one workspace', () => {
+			const shared = (t: TenantReader) => t.webhook({ sharedWorkspace: true });
+			const twice = [hooked, { ...BETA, workspaceId: LOWER }];
+			expect(load({ env, tenants: twice, tenant: shared }).tenants).toMatchObject([
+				{ id: 'acme', workspaceId: LOWER },
+				{ id: 'beta', workspaceId: LOWER },
+			]);
+			expect(errorOf({ env, tenants: [{ ...ACME, workspaceId: 'x' }], tenant: shared })).toBe(
+				'plane-demo: tenants[0].workspaceId must be a UUID',
+			);
+		});
 	});
 
 	test('hiddenProjects: none by default, a list of UUIDs in lower case', () => {

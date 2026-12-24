@@ -29,10 +29,11 @@ export interface TenantReader extends Value {
 	/** plane-hooks, plane-discord, plane-miro, plane-graph. */
 	locale(): Locale;
 	/**
-	 * Apps that receive the Plane webhook: `workspaceId` (unique), `silenceHours`, WEBHOOK_SECRET.
-	 * Called once per tenant: a second call finds its own `workspaceId` and reports it as a duplicate.
+	 * Apps that receive the Plane webhook: `workspaceId` (unique, unless `sharedWorkspace`), `silenceHours`,
+	 * WEBHOOK_SECRET. Called once per tenant: without `sharedWorkspace` a second call finds its own
+	 * `workspaceId` and reports it as a duplicate.
 	 */
-	webhook(): WebhookKeys;
+	webhook(options?: { sharedWorkspace?: boolean }): WebhookKeys;
 	/** plane-discord, plane-miro. */
 	hiddenProjects(): string[];
 }
@@ -67,9 +68,12 @@ class Tenant extends JsonValue implements TenantReader {
 		return this.key('locale').or(DEFAULT_LOCALE, (value) => value.oneOf(LOCALES));
 	}
 
-	webhook(): WebhookKeys {
+	webhook({ sharedWorkspace = false }: { sharedWorkspace?: boolean } = {}): WebhookKeys {
+		const id = this.key('workspaceId');
 		return {
-			workspaceId: this.key('workspaceId').unique(this.#workspaceIds, (value) => value.uuid()),
+			workspaceId: sharedWorkspace
+				? id.uuid()
+				: id.unique(this.#workspaceIds, (value) => value.uuid()),
 			webhookSecret: this.env.text('WEBHOOK_SECRET'),
 			silenceHours: this.key('silenceHours').or(DEFAULT_SILENCE_HOURS, (v) => v.int(1, 720)),
 		};
