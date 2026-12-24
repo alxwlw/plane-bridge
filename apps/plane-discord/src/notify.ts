@@ -1,9 +1,11 @@
 // Plane events → Discord topics and DMs (design §3 1a, 1b, §5 noise).
 // The notifier does not send anything itself: Plane lookups happen in the returned promise (the caller retries
 // the event as a whole when one fails), every Discord send is its own Delivery (the queue retries only that one).
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { truncate } from '@alxwlw/plane-kit/html';
 import { workItemUrl } from '@alxwlw/plane-kit/links';
 import type { Log } from '@alxwlw/plane-kit/log';
+import { isRetryable } from '@alxwlw/plane-kit/queue';
 
 import type { ChannelRoute, EventKind, Tenant } from './config.ts';
 import {
@@ -20,7 +22,7 @@ import type { MemberSummary, PlaneApi, ProjectSummary, StateSummary } from './pl
 import type { PlaneEvent } from './plane/webhook.ts';
 import type { Store } from './store.ts';
 import { planeHtmlToDiscord, planeMentions, type UserMap, workItemKey } from './text.ts';
-import { isHidden, isItemHiddenById, mentionOwner } from './visibility.ts';
+import { isHidden, isItemHidden, isItemHiddenById, mentionOwner } from './visibility.ts';
 
 export type TenantRuntime = {
 	tenant: Tenant;
@@ -546,6 +548,8 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 			return inThreads;
 		}
 		const item = await rt.plane.getWorkItem(event.projectId, event.workItemId);
+		// The label may have come since the check of the event: this answer of Plane decides, threads included.
+		if (isItemHidden(rt.tenant, item)) return (skip(event, 'hidden_label'), []);
 		return [
 			...(await assemble(rt, event, item, event.actorId, null, [], recipients)),
 			...inThreads,
@@ -572,8 +576,15 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 		// A hidden project or item is hidden entirely: nothing goes to Discord, the run still gets a short neutral answer.
 		if (isHidden(rt.tenant, event.projectId))
 			return (skip(event, 'hidden_project'), [answer(m.runHidden)]);
-		if (await isItemHiddenById(rt, event.projectId, event.workItemId))
-			return (skip(event, 'hidden_label'), [answer(m.runHidden)]);
+		let labelled: boolean;
+		try {
+			labelled = await isItemHiddenById(rt, event.projectId, event.workItemId);
+		} catch (error) {
+			// The queue drops a job refused like this at once, and no other tenant answers the run.
+			if (!(error instanceof PlaneApiError) || isRetryable(error)) throw error;
+			return (skip(event, 'label_unread', 'error'), [answer(m.runHidden)]);
+		}
+		if (labelled) return (skip(event, 'hidden_label'), [answer(m.runHidden)]);
 		// A channel where the item has a bound thread is covered by the thread sync: sending here would duplicate.
 		const threaded = new Set(
 			deps.store.threadsOfItem(rt.tenant.id, event.workItemId).map((t) => t.channelId),
@@ -585,6 +596,8 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 		const project = await findProject(rt, event.projectId);
 		if (!project) return (skip(event, 'unknown_project', 'error'), [answer(m.runNoProject)]);
 		const item = await rt.plane.getWorkItem(event.projectId, event.workItemId);
+		// As above: a label put on since the check hides the item here too.
+		if (isItemHidden(rt.tenant, item)) return (skip(event, 'hidden_label'), [answer(m.runHidden)]);
 		const key = workItemKey(project.identifier, item.sequenceId);
 		const url = workItemUrl(deps.planeWebUrl, rt.tenant.workspace, key);
 		const people = actors(rt, m);

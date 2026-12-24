@@ -8,6 +8,7 @@ import {
 	comment,
 	created,
 	D_BOB,
+	FORUM,
 	ID,
 	ITEM,
 	mentionHtml,
@@ -24,6 +25,7 @@ import {
 } from './notify-world.ts';
 
 const LABEL = ID(40);
+const NEUTRAL = 'Пересылка в Discord для этого проекта отключена';
 const channels = [route(TEXT)];
 const world = () =>
 	setup(channels, {
@@ -104,5 +106,69 @@ describe('hiddenLabels: задача с меткой для сервера не 
 		}
 		expect(w.discord.calls).toEqual([]);
 		expect(w.plane.activities).toEqual([]);
+	});
+
+	/** The label is put on after the first read: the second answer of Plane carries it. */
+	const labelAfterFirstRead = (w: World) => {
+		const read = w.plane.getWorkItem.bind(w.plane);
+		let reads = 0;
+		w.plane.getWorkItem = async (projectId, id) => {
+			const item = await read(projectId, id);
+			return { ...item, labels: ++reads === 1 ? [] : [LABEL] };
+		};
+	};
+
+	test('метка появилась между двумя чтениями: упоминание агента — один нейтральный ответ, в Discord ничего', async () => {
+		const w = world();
+		labelAfterFirstRead(w);
+		await runAll(await w.notify(agentMention(null)));
+		expect(w.discord.calls).toEqual([]);
+		expect(w.plane.activities).toEqual([{ runId: ID(300), body: NEUTRAL }]);
+		expect(w.logs).toEqual([skipEntry('agent_run:r1')]);
+	});
+
+	test('метка появилась между двумя чтениями: комментарий — ни DM, ни сообщения в тред', async () => {
+		const w = world();
+		w.store.putThread('initech', ITEM, FORUM, '140000000000000001', PROJECT);
+		labelAfterFirstRead(w);
+		await runAll(await w.notify(comment(mentionHtml(BOB))));
+		expect(w.discord.calls).toEqual([]);
+		expect(w.logs).toEqual([skipEntry('comment.created:c1')]);
+	});
+
+	const refuseRead = (w: World, error: Error) => {
+		w.plane.getWorkItem = async () => {
+			throw error;
+		};
+	};
+
+	test('Plane отказал в чтении метки (404, 403): один нейтральный ответ, в Discord ничего', async () => {
+		for (const status of [404, 403]) {
+			const w = world();
+			refuseRead(w, new PlaneApiError(status, 'GET', '/work-items/'));
+			await runAll(await w.notify(agentMention()));
+			expect(w.discord.calls).toEqual([]);
+			expect(w.plane.activities).toEqual([{ runId: ID(300), body: NEUTRAL }]);
+			expect(w.logs).toEqual([
+				{ ...skipEntry('agent_run:r1'), level: 'error', reason: 'label_unread' },
+			]);
+		}
+	});
+
+	test('чтение метки, которое очередь повторит или не разберёт, — ошибка без ответа', async () => {
+		for (const thrown of [
+			new PlaneApiError(429, 'GET', '/work-items/'),
+			new PlaneApiError(0, 'GET', '/work-items/'),
+			new Error('Plane response: no integer field "sequence_id"'),
+		]) {
+			const w = world();
+			refuseRead(w, thrown);
+			const error = await w.notify(agentMention()).then(
+				() => null,
+				(err: unknown) => err,
+			);
+			expect(error).toBe(thrown);
+			expect(w.plane.activities).toEqual([]);
+		}
 	});
 });
