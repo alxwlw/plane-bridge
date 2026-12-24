@@ -247,7 +247,7 @@ function incidentReporter(
 	if (tenant.incidents === null) {
 		return { report: () => Promise.resolve({ action: 'noop', workItemId: null }) };
 	}
-	const identifier = tenant.incidents.project;
+	const { project: identifier, labels } = tenant.incidents;
 	const projectId = ttl(
 		async () => {
 			try {
@@ -269,7 +269,7 @@ function incidentReporter(
 			const id = await projectId();
 			let reporter = reporters.get(id);
 			if (reporter === undefined) {
-				reporter = createIncidentReporter({ plane, projectId: id });
+				reporter = createIncidentReporter({ plane, projectId: id, labels });
 				reporters.set(id, reporter);
 			}
 			return reporter.report(signal);

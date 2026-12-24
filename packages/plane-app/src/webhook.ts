@@ -49,7 +49,7 @@ function toDelivery(tenant: string, headers: Headers, raw: string, body: unknown
 
 /**
  * Raw request → delivery, for the parser tests. planeWebhook builds its delivery by the same step, from the
- * body it has already parsed to pick the tenant.
+ * body it has already parsed to pick the tenants.
  */
 export function readDelivery(tenant: string, headers: Headers, raw: string): PlaneDelivery {
 	return toDelivery(tenant, headers, raw, parseJson(raw));
@@ -94,7 +94,8 @@ const ok = () => new Response('ok', { status: 200 });
  */
 export function planeWebhook<E extends { kind: string; eventKey: string }>(opts: {
 	/**
-	 * `workspaceId` is unique ignoring case, and the app's config checks it: of two equal ones the last wins.
+	 * Several tenants may name one `workspaceId`, compared ignoring case: a delivery goes to each of them whose
+	 * secret signed it. Whether an app allows that is up to its config, see `webhook()` of the config.
 	 */
 	tenants: Iterable<WebhookTenant>;
 	deliveries: Deliveries;
@@ -113,8 +114,13 @@ export function planeWebhook<E extends { kind: string; eventKey: string }>(opts:
 }): (req: Request) => Promise<Response> {
 	const { deliveries } = opts;
 	const now = opts.now ?? Date.now;
-	const byWorkspace = new Map<string, WebhookTenant>();
-	for (const tenant of opts.tenants) byWorkspace.set(tenant.workspaceId.toLowerCase(), tenant);
+	const byWorkspace = new Map<string, [WebhookTenant, ...WebhookTenant[]]>();
+	for (const tenant of opts.tenants) {
+		const key = tenant.workspaceId.toLowerCase();
+		const listed = byWorkspace.get(key);
+		if (listed) listed.push(tenant);
+		else byWorkspace.set(key, [tenant]);
+	}
 	// Logging is best-effort: a throwing sink (EPIPE on stdout) must not turn a delivery into a 5xx.
 	const log: Log = (entry) => {
 		try {
@@ -128,48 +134,64 @@ export function planeWebhook<E extends { kind: string; eventKey: string }>(opts:
 		return ok();
 	};
 
+	/** One tenant's share of a delivery: its own heartbeat, parse, dedup key and accept. */
+	function deliver(
+		tenant: string,
+		headers: Headers,
+		raw: string,
+		body: unknown,
+		started: number,
+	): void {
+		deliveries.touch(tenant, now());
+		let event: E | null;
+		try {
+			event = opts.parse(toDelivery(tenant, headers, raw, body));
+		} catch (error) {
+			if (!(error instanceof BadDelivery)) throw error;
+			rejected('bad_payload', { tenant, detail: error.message });
+			return;
+		}
+		if (event === null) {
+			log({ event: 'plane.ignored', tenant });
+			return;
+		}
+		if (!deliveries.claim(`plane:${tenant}:${event.eventKey}`, now())) {
+			log({ event: 'plane.duplicate', tenant, kind: event.kind, eventKey: event.eventKey });
+			return;
+		}
+		opts.accept(event);
+		log({
+			event: 'plane.accepted',
+			tenant,
+			kind: event.kind,
+			eventKey: event.eventKey,
+			ms: now() - started,
+		});
+	}
+
 	async function webhook(req: Request): Promise<Response> {
 		const started = now();
 		const bytes = await readBounded(req, MAX_PLANE_BODY);
 		if (bytes === null) return rejected('too_large');
 		const raw = new TextDecoder().decode(bytes);
-		// workspace_id is read before verification only to pick the tenant.
+		// workspace_id is read before verification only to pick the tenants.
 		const body = parseJson(raw);
 		const workspaceId =
 			isObj(body) && typeof body.workspace_id === 'string' ? body.workspace_id : null;
-		const tenant = workspaceId === null ? undefined : byWorkspace.get(workspaceId.toLowerCase());
-		if (!tenant) return rejected('unknown_workspace', { workspaceId: workspaceId?.slice(0, 64) });
-		if (!verifyPlaneSignature(tenant.webhookSecret, req.headers.get('x-plane-signature'), bytes))
-			return rejected('bad_signature', { tenant: tenant.id });
-		deliveries.touch(tenant.id, now());
-		let event: E | null;
-		try {
-			event = opts.parse(toDelivery(tenant.id, req.headers, raw, body));
-		} catch (error) {
-			if (!(error instanceof BadDelivery)) throw error;
-			return rejected('bad_payload', { tenant: tenant.id, detail: error.message });
+		const tenants = workspaceId === null ? undefined : byWorkspace.get(workspaceId.toLowerCase());
+		if (!tenants) return rejected('unknown_workspace', { workspaceId: workspaceId?.slice(0, 64) });
+		const signature = req.headers.get('x-plane-signature');
+		const signed = tenants.filter((t) => verifyPlaneSignature(t.webhookSecret, signature, bytes));
+		if (signed.length === 0) return rejected('bad_signature', { tenant: tenants[0].id });
+		for (const { id } of signed) {
+			// One tenant's failure must not cost the others theirs: the 200 means Plane will not send it again.
+			try {
+				deliver(id, req.headers, raw, body, started);
+			} catch {
+				// Never leak the error text: it may quote the delivery.
+				rejected('internal', { tenant: id });
+			}
 		}
-		if (event === null) {
-			log({ event: 'plane.ignored', tenant: tenant.id });
-			return ok();
-		}
-		if (!deliveries.claim(`plane:${tenant.id}:${event.eventKey}`, now())) {
-			log({
-				event: 'plane.duplicate',
-				tenant: tenant.id,
-				kind: event.kind,
-				eventKey: event.eventKey,
-			});
-			return ok();
-		}
-		opts.accept(event);
-		log({
-			event: 'plane.accepted',
-			tenant: tenant.id,
-			kind: event.kind,
-			eventKey: event.eventKey,
-			ms: now() - started,
-		});
 		return ok();
 	}
 

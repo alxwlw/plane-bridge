@@ -393,7 +393,7 @@ the real one before you run `/plane/setup`; `appInstallationId` may stay `"place
 ```
 
 Optional keys: `github` (without it no GitHub App is served), `delivery` (no status rules, no deploys),
-`incidents` (no incidents; required when the Grafana token is set), `dokploy`, `checks`, `silenceHours` and `locale`. The [full example with every key](https://github.com/alxwlw/plane-bridge/blob/main/apps/plane-hooks/tenants.example.json)
+`incidents` (no incidents; required when the Grafana token is set), `dokploy`, `checks`, `silenceHours` and `locale`. The [example tenants file](https://github.com/alxwlw/plane-bridge/blob/main/apps/plane-hooks/tenants.example.json)
 is in the repository. The file is read only at start: every change needs a restart.
 
 `locale` is `en` (the default) or `ru`. Every text the hub writes (Plane comments, incidents and the setup pages) is in the tenant's language; logs, startup errors and the operator scripts are English, except the titles in the `annotation: "incident"` lines and in the marks of failed deploys and builds, which follow the tenant's language. A request whose tenant is unknown is answered in English. A change takes effect after a restart.
@@ -408,7 +408,11 @@ This one is a fuller tenant:
 			"workspace": "example-ws",
 			"plane": { "clientId": "example-client-id", "appInstallationId": "<uuid>" },
 			"github": [{ "name": "acme", "appId": 1000001, "owner": "acme" }],
-			"incidents": { "project": "INC", "priority": { "warning": { "prod": "medium" } } },
+			"incidents": {
+				"project": "INC",
+				"priority": { "warning": { "prod": "medium" } },
+				"labels": ["team-acme"]
+			},
 			"delivery": {
 				"states": { "review": "In Review", "done": "Done" },
 				"hold": ["Blocked"],
@@ -462,6 +466,10 @@ This one is a fuller tenant:
   rules never touch it, and `delivery` never moves its work items either. So the incident project must differ from
   the projects whose work items the PRs should move: a workspace with a single project (Plane Cloud creates one by
   default) needs a second project for incidents. A tenant without `incidents` gets no incidents.
+  **`incidents.labels`** — label names put on every new incident work item of the tenant, after `alert` or
+  `deploy-failed`; a label the project does not have is created, and a name listed twice counts once. A repeated
+  firing leaves the labels of the work item as they are. When a label cannot be read or created, no work item is
+  created: the incident fails like any other Plane error.
   **`incidents.priority`** — severity (or `*`) → environment (or `*`) → `urgent`/`high`/`medium`, merged cell by cell over the default:
 
   | `severity`       | `env` other than `staging` | `env` = `staging` |

@@ -3,7 +3,7 @@ import type { LogEntry } from '@alxwlw/plane-kit/log';
 import { describe, expect, test } from 'bun:test';
 
 import { handleDeploy } from '../src/delivery/deploy.ts';
-import type { GitHubAppConfig, Tenant } from '../src/config.ts';
+import { DEFAULT_PRIORITY, type GitHubAppConfig, type Tenant } from '../src/config.ts';
 import type { GitHubApp } from '../src/github/app.ts';
 import { eventDeps } from '../src/jobs.ts';
 import { CACHE_TTL_MS, createRuntimes, type RuntimeDeps } from '../src/runtime.ts';
@@ -212,6 +212,32 @@ describe('runtime: кеши и предупреждения', () => {
 		const count = (method: string) => w.plane.calls.filter((call) => call === method).length;
 		expect([count('listProjects'), count('listLabels')]).toEqual([1, 1]);
 		expect(w.plane.workItems.filter((i) => i.project === 'p-inc')).toHaveLength(2);
+	});
+});
+
+describe('runtime: метки инцидентов', () => {
+	test('incidents.labels тенанта доходят до задачи инцидента', async () => {
+		const w = setup([
+			tenantOf({
+				incidents: { project: 'INC', priority: DEFAULT_PRIORITY, labels: ['team-a'] },
+			}),
+		]);
+		await w.runtimes.tenants.get('acme')?.incidents.report({
+			status: 'firing',
+			source: 'grafana',
+			key: 'fp-1',
+			occurrence: '2026-10-28T10:00:00Z',
+			at: '2026-10-28T10:00:00Z',
+			title: 'fp-1',
+			bodyHtml: '',
+			noteHtml: '<p>x</p>',
+			priority: 'high',
+			label: 'alert',
+		});
+		const names = w.plane.workItems[0]?.labels.map(
+			(id) => w.plane.labels.get('p-inc')?.find((label) => label.id === id)?.name,
+		);
+		expect(names).toStrictEqual(['alert', 'team-a']);
 	});
 });
 

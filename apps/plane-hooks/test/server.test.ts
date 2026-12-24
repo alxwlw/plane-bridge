@@ -273,6 +273,7 @@ describe('Grafana', () => {
 					incidents: {
 						project: 'INC',
 						priority: { ...tenant.incidents?.priority, warning: { '*': 'medium' } },
+						labels: [],
 					},
 				},
 			],
@@ -323,7 +324,9 @@ describe('Grafana', () => {
 	});
 
 	test('проекта инцидентов нет — 502 на каждый повтор, строка warn одна', async () => {
-		const w = world({ tenants: [tenantOf({ incidents: { project: 'NOPE', priority: {} } })] });
+		const w = world({
+			tenants: [tenantOf({ incidents: { project: 'NOPE', priority: {}, labels: [] } })],
+		});
 		const body = await fixtureBytes('grafana-firing.json');
 		for (let attempt = 0; attempt < 3; attempt++) {
 			expect((await w.handler(grafanaRequest('acme', body))).status).toBe(502);

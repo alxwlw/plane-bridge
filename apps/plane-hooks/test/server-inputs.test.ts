@@ -505,7 +505,9 @@ describe('Dokploy', () => {
 	});
 
 	test('проекта инцидентов нет: превью Vercel — 202, деплой Dokploy — 202, задачи выполнены, одна строка warn', async () => {
-		const w = world({ tenants: [tenantOf({ incidents: { project: 'NOPE', priority: {} } })] });
+		const w = world({
+			tenants: [tenantOf({ incidents: { project: 'NOPE', priority: {}, labels: [] } })],
+		});
 		const item = w.plane.addWorkItem('OPS-12', 'In Progress');
 		expect((await w.send(vercelRequest('acme', await preview()))).status).toBe(202);
 		expect(w.plane.commentsOf(item)).toHaveLength(1);

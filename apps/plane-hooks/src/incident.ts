@@ -75,16 +75,25 @@ const RESOLVED = ':resolved';
 export function createIncidentReporter(deps: {
 	plane: PlaneApi;
 	projectId: string;
+	/** The tenant's labels of a new work item, after the label of the signal. */
+	labels?: readonly string[];
 }): IncidentReporter {
-	const { plane, projectId } = deps;
+	const { plane, projectId, labels = [] } = deps;
 	const states = ttl(() => plane.listStates(projectId), META_TTL_MS);
-	const labelIds: Record<IncidentLabel, () => Promise<string>> = {
-		alert: ttl(() => ensureLabel('alert'), META_TTL_MS),
-		'deploy-failed': ttl(() => ensureLabel('deploy-failed'), META_TTL_MS),
-	};
+	// One cache per name: a tenant label that is also a signal label shares its lookup.
+	const labelIds = new Map<string, () => Promise<string>>();
 	const queues = new Map<string, Promise<unknown>>();
 
-	async function ensureLabel(name: IncidentLabel): Promise<string> {
+	function labelId(name: string): Promise<string> {
+		let load = labelIds.get(name);
+		if (load === undefined) {
+			load = ttl(() => ensureLabel(name), META_TTL_MS);
+			labelIds.set(name, load);
+		}
+		return load();
+	}
+
+	async function ensureLabel(name: string): Promise<string> {
 		const existing = (await plane.listLabels(projectId)).find((label) => label.name === name);
 		return existing ? existing.id : (await plane.createLabel(projectId, name)).id;
 	}
@@ -107,7 +116,8 @@ export function createIncidentReporter(deps: {
 			name: signal.title,
 			description_html: signal.bodyHtml,
 			priority: signal.priority,
-			labels: [await labelIds[signal.label]()],
+			// A label that cannot be read or created fails the signal: no work item goes in without it.
+			labels: await Promise.all([...new Set([signal.label, ...labels])].map(labelId)),
 			external_id: signal.key,
 			external_source: signal.source,
 		});

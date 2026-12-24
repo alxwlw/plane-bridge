@@ -1,9 +1,11 @@
 // Plane events → Discord topics and DMs (design §3 1a, 1b, §5 noise).
 // The notifier does not send anything itself: Plane lookups happen in the returned promise (the caller retries
 // the event as a whole when one fails), every Discord send is its own Delivery (the queue retries only that one).
+import { PlaneApiError, planeFailure } from '@alxwlw/plane-app/http';
 import { truncate } from '@alxwlw/plane-kit/html';
 import { workItemUrl } from '@alxwlw/plane-kit/links';
 import type { Log } from '@alxwlw/plane-kit/log';
+import { isRetryable } from '@alxwlw/plane-kit/queue';
 
 import type { ChannelRoute, EventKind, Tenant } from './config.ts';
 import {
@@ -20,6 +22,7 @@ import type { MemberSummary, PlaneApi, ProjectSummary, StateSummary } from './pl
 import type { PlaneEvent } from './plane/webhook.ts';
 import type { Store } from './store.ts';
 import { planeHtmlToDiscord, planeMentions, type UserMap, workItemKey } from './text.ts';
+import { isHidden, isItemHidden, isItemHiddenById, mentionOwner } from './visibility.ts';
 
 export type TenantRuntime = {
 	tenant: Tenant;
@@ -121,13 +124,14 @@ export function routesFor(
 
 /** Plane lookups happen here (retried as a whole); every Discord send is its own Delivery. */
 export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise<Delivery[]> {
-	const skip = (event: PlaneEvent, reason: string, level?: 'error') =>
+	const skip = (event: PlaneEvent, reason: string, level?: 'error', status?: number) =>
 		deps.log({
 			event: 'notify.skip',
 			level,
 			tenant: event.tenant,
 			reason,
 			eventKey: event.eventKey,
+			status,
 		});
 
 	/** Channels of the project (and of the item's modules) that take `kind`; modules are asked only if the map has some. */
@@ -545,6 +549,8 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 			return inThreads;
 		}
 		const item = await rt.plane.getWorkItem(event.projectId, event.workItemId);
+		// The label may have come since the check of the event: this answer of Plane decides, threads included.
+		if (isItemHidden(rt.tenant, item)) return (skip(event, 'hidden_label'), []);
 		return [
 			...(await assemble(rt, event, item, event.actorId, null, [], recipients)),
 			...inThreads,
@@ -561,9 +567,27 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 			label: `${event.eventKey}→run:${event.runId}`,
 			run: () => rt.plane.createRunActivity(event.runId, body),
 		});
-		// A hidden project is hidden entirely: nothing goes to Discord, the run still gets a short neutral answer.
-		if (rt.tenant.hiddenProjects.includes(event.projectId))
+		// Every tenant of the workspace gets the mention; the run takes one answer.
+		const owner = mentionOwner(
+			Array.from(deps.runtimes.values(), (r) => r.tenant),
+			rt.tenant.workspaceId,
+			event.projectId,
+		);
+		if (owner !== rt.tenant.id) return (skip(event, 'not_owner'), []);
+		// A hidden project or item is hidden entirely: nothing goes to Discord, the run still gets a short neutral answer.
+		if (isHidden(rt.tenant, event.projectId))
 			return (skip(event, 'hidden_project'), [answer(m.runHidden)]);
+		let labelled: boolean;
+		try {
+			labelled = await isItemHiddenById(rt, event.projectId, event.workItemId);
+		} catch (error) {
+			// The queue drops a job refused like this at once, and no other tenant answers the run.
+			if (!(error instanceof PlaneApiError) || isRetryable(error)) throw error;
+			// The status tells a removed item (404) from a lost permission (403).
+			const { status } = planeFailure(error);
+			return (skip(event, 'label_unread', 'error', status), [answer(m.runHidden)]);
+		}
+		if (labelled) return (skip(event, 'hidden_label'), [answer(m.runHidden)]);
 		// A channel where the item has a bound thread is covered by the thread sync: sending here would duplicate.
 		const threaded = new Set(
 			deps.store.threadsOfItem(rt.tenant.id, event.workItemId).map((t) => t.channelId),
@@ -575,6 +599,8 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 		const project = await findProject(rt, event.projectId);
 		if (!project) return (skip(event, 'unknown_project', 'error'), [answer(m.runNoProject)]);
 		const item = await rt.plane.getWorkItem(event.projectId, event.workItemId);
+		// As above: a label put on since the check hides the item here too.
+		if (isItemHidden(rt.tenant, item)) return (skip(event, 'hidden_label'), [answer(m.runHidden)]);
 		const key = workItemKey(project.identifier, item.sequenceId);
 		const url = workItemUrl(deps.planeWebUrl, rt.tenant.workspace, key);
 		const people = actors(rt, m);
@@ -613,10 +639,15 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 	return async (event) => {
 		const rt = deps.runtimes.get(event.tenant);
 		if (!rt) return (skip(event, 'unknown_tenant', 'error'), []);
-		// Hidden projects (the owner's decision 2026-10-23): no topics, no DMs, no mention forwarding.
-		const projectId = 'item' in event ? event.item.projectId : event.projectId;
-		if (event.kind !== 'agent.mention' && rt.tenant.hiddenProjects.includes(projectId))
-			return (skip(event, 'hidden_project'), []);
+		// Hidden projects (the owner's decision 2026-10-23), projects outside `projects` and items with a hidden label:
+		// no topics, no DMs, no comments. A mention is answered in `onMention`.
+		if (event.kind !== 'agent.mention') {
+			const projectId = 'item' in event ? event.item.projectId : event.projectId;
+			if (isHidden(rt.tenant, projectId)) return (skip(event, 'hidden_project'), []);
+			const workItemId = 'item' in event ? event.item.id : event.workItemId;
+			if (await isItemHiddenById(rt, projectId, workItemId))
+				return (skip(event, 'hidden_label'), []);
+		}
 		switch (event.kind) {
 			case 'workitem.created':
 				return onCreated(rt, event);

@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { loadServiceConfig, matchRepo, type RepoRule } from '../src/config.ts';
+import { DEFAULT_PRIORITY, loadServiceConfig, matchRepo, type RepoRule } from '../src/config.ts';
 import { TEST_KEY_PEM, tenantOf } from './config-fixture.ts';
 
 const EXAMPLE = readFileSync(new URL('../tenants.example.json', import.meta.url), 'utf8');
@@ -54,7 +54,12 @@ describe('loadServiceConfig', () => {
 			planeUrl: 'https://plane.example.com',
 			publicUrl: 'https://hooks.example.com',
 			dbPath: '/data/plane-hooks.sqlite',
-			tenants: [tenantOf({ locale: 'en' })],
+			tenants: [
+				tenantOf({
+					locale: 'en',
+					incidents: { project: 'INC', priority: DEFAULT_PRIORITY, labels: ['team-acme'] },
+				}),
+			],
 		});
 	});
 
@@ -154,6 +159,7 @@ describe('loadServiceConfig', () => {
 				checks: [],
 				silenceHours: {},
 				inputs: { grafana: TOKEN, vercel: null, dokploy: null },
+				incidents: { project: 'INC', priority: DEFAULT_PRIORITY, labels: ['team-acme'] },
 			}),
 		);
 	});

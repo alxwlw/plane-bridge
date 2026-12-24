@@ -43,6 +43,25 @@ Phases 1 to 3 (this version; a bound thread and its work item are synced both wa
 Hidden projects (`hiddenProjects`) are hidden completely: no channel topics, no DMs, no modal, no
 forwarded mentions.
 
+Two Discord servers can share one Plane workspace: two tenants with their own `guildId` and the same `workspaceId`.
+Each of them then has to name `projects`, the UUIDs of the projects its server sees. No project may be in two of
+these lists, and a channel may name only a project of its tenant's list. A project outside the list is treated as a
+hidden one. Tenants of one workspace are one Plane app: each has the same `plane.clientId` and
+`plane.appInstallationId` in the tenants file and the same client secret and webhook secret in its own variables, and a
+delivery goes to each of them. A single tenant may name `projects` too; without the key a server
+sees every project but the hidden ones. Of the tenants of one workspace one answers a mention of the agent: the first
+whose projects hold the work item, else the first in the file.
+
+`hiddenLabels`, a list of `{"projectId": "…", "labelId": "…"}`, hides single work items: one with such a label does not
+exist for that server. It gets no channel topics, DMs or relayed comments, `/plane`, `/plane-link`, "Add to work item"
+and "Create Plane work item" answer as for a missing item, a message in its old thread does not reach Plane, and a
+mention gets the neutral answer. The labels at the time an event is handled decide, not the ones the item was created
+with. The price is one more request to Plane for each event of a project named in `hiddenLabels`, and for each message
+written in a thread bound to an item of such a project. When that request fails, nothing is sent to Discord and no
+comment is written. The work is retried only after no answer, a 429 or a 5xx, three times (after 1, 5 and 30 seconds),
+and then dropped; any other failure drops it at once. A mention for which Plane refuses
+that request with a 4xx other than 429 (a 403, a 404) still gets the neutral answer.
+
 ## Compatibility
 
 plane-discord is a Plane App (OAuth, a bot token per workspace, signed webhooks). Plane Apps exist in Plane Cloud and in
@@ -83,8 +102,8 @@ that field waits until the service is up; and the Plane installation id exists o
    the Application ID of step 2 and `<GUILD>` is the id of your server: in Discord turn on **User Settings →
    Advanced → Developer Mode**, then right-click the server → **Copy Server ID**.
 4. **Write a first `tenants.json`** in `config/` (`mkdir config && $EDITOR config/tenants.json`). Replace every
-   value; `tenants.example.json` stays the full reference. `workspaceId` and `appInstallationId` are placeholders
-   until step 9:
+   value; `tenants.example.json` stays the reference for every key but three optional ones: `projects`, `hiddenLabels`
+   and a channel's `events` (without it the channel gets every kind of event). `workspaceId` and `appInstallationId` are placeholders until step 9:
 
    ```json
    {
@@ -252,9 +271,11 @@ Environment:
 listing every problem; the message names variables and JSON paths, never values. A tenants file that lists no tenant
 stops it too.
 
-Tenants: [`tenants.example.json`](tenants.example.json) shows every key (tenant id, Discord server,
+Tenants: [`tenants.example.json`](tenants.example.json) shows the keys of a tenant (tenant id, Discord server,
 Plane workspace and its UUID, the app's client id and installation id, the service channel, the channel
-map with optional module and event set, the user table, hidden projects, `locale`). The tenant id matches
+map with an optional module, the user table, hidden projects, `locale`) except three optional ones: `projects` and
+`hiddenLabels`, both described above, and a channel's `events`, a list of `created`, `closed` and `mention` (without
+the key the channel gets all three). The tenant id matches
 `^[a-z][a-z0-9]{0,15}$`. UUIDs may be written in any case: they are read in lower case, as Plane sends them.
 
 `locale` is `en` (the default) or `ru`. Every text the bot writes (channel posts, cards, notifications, DMs, replies and command names) is in the tenant's language; logs, startup errors and the operator scripts are English. A request whose tenant is unknown is answered in English. A change takes effect after a restart.

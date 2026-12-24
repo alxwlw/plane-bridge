@@ -237,7 +237,7 @@ describe('GitHub: деплой', () => {
 
 	test('проекта инцидентов нет: успешный деплой всё равно — Выкачено, переход, курсор; строка warn одна', async () => {
 		const { w, id, status } = deployWorld([
-			tenantOf({ incidents: { project: 'NOPE', priority: {} } }),
+			tenantOf({ incidents: { project: 'NOPE', priority: {}, labels: [] } }),
 		]);
 		expect((await w.send(githubRequest('deployment_status', status()))).status).toBe(202);
 		expect(stateOf(w, id)).toBe('eng-on-staging');
@@ -332,7 +332,9 @@ describe('GitHub: деплой', () => {
 	});
 
 	test('провал деплоя: проекта инцидентов нет — задача падает, как раньше (инцидент не потерян молча)', async () => {
-		const w = world({ tenants: [tenantOf({ incidents: { project: 'NOPE', priority: {} } })] });
+		const w = world({
+			tenants: [tenantOf({ incidents: { project: 'NOPE', priority: {}, labels: [] } })],
+		});
 		const deploymentId = w.gh.deploy('acme/api', 'staging', 'a1', 'failure');
 		await w.send(
 			githubRequest(

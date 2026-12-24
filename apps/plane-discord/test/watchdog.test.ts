@@ -21,6 +21,8 @@ const tenantOf = (id: string, over: Partial<Tenant> = {}): Tenant => ({
 	serviceChannelId: SERVICE,
 	silenceHours: 72,
 	hiddenProjects: [],
+	projects: null,
+	hiddenLabels: [],
 	channels: [],
 	users: [],
 	...over,

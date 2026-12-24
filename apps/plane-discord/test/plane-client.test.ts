@@ -56,6 +56,7 @@ const workItemRow = {
 	assignees: ['u1', 'u2'],
 	priority: 'high',
 	description_html: '<p>d</p>',
+	labels: [] as unknown[],
 };
 
 describe('PlaneClient: создание', () => {
@@ -111,6 +112,7 @@ describe('PlaneClient: чтение', () => {
 			name: 'Task',
 			stateId: 's1',
 			assignees: ['u1', 'u2'],
+			labels: [],
 			priority: 'high',
 			descriptionHtml: '<p>d</p>',
 		});
@@ -273,6 +275,34 @@ describe('PlaneClient: разбор строк', () => {
 		expect((await client.getWorkItem('p1', 'w1')).assignees).toEqual(['u1']);
 		expect(String(await failure(client.getWorkItem('p1', 'w1')))).toContain('Plane response: no');
 		expect(String(await failure(client.getWorkItem('p1', 'w1')))).toContain('Plane response: no');
+	});
+
+	test('getWorkItem и getWorkItemByKey отдают id меток из объектов и из строк', async () => {
+		const objects = [{ id: 'l1', name: 'one', color: '#000000' }, { id: 'l2' }];
+		const { client } = stub([
+			{ status: 200, body: { ...workItemRow, labels: objects } },
+			{ status: 200, body: { ...workItemRow, labels: objects } },
+			{ status: 200, body: { ...workItemRow, labels: ['l3', 'l4'] } },
+		]);
+		expect((await client.getWorkItem('p1', 'w1')).labels).toEqual(['l1', 'l2']);
+		expect((await client.getWorkItemByKey('LAB-40'))?.labels).toEqual(['l1', 'l2']);
+		expect((await client.getWorkItem('p1', 'w1')).labels).toEqual(['l3', 'l4']);
+	});
+
+	test('без поля labels или с элементом без id — null', async () => {
+		const unreadable = [
+			undefined,
+			null,
+			'l1',
+			[{ name: 'no id' }],
+			['l1', 5],
+			[{ id: '' }],
+			['l1', null],
+		];
+		const { client } = stub(
+			unreadable.map((labels) => ({ status: 200, body: { ...workItemRow, labels } })),
+		);
+		for (const _ of unreadable) expect((await client.getWorkItem('p1', 'w1')).labels).toBeNull();
 	});
 
 	test('getComment: пустой или не строковый external_id → null', async () => {

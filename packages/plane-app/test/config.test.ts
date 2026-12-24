@@ -8,54 +8,10 @@ import {
 	type TenantReader,
 	type Value,
 } from '../src/config.ts';
+import { ACME, BETA, errorOf, GOOD_ENV, load, LOWER, UPPER } from './config-helpers.ts';
 
-const GOOD_ENV: Env = {
-	PLANE_DEMO_PLANE_URL: 'https://plane.example.com/',
-	PLANE_DEMO_ACME_PLANE_SECRET: 'acme-secret',
-	PLANE_DEMO_BETA_PLANE_SECRET: 'beta-secret',
-};
-const ACME = {
-	id: 'acme',
-	workspace: 'example-ws',
-	plane: { clientId: 'cid', appInstallationId: 'placeholder' },
-};
-const BETA = { ...ACME, id: 'beta', workspace: 'example-ws-two' };
-const UPPER = 'ABCDEF00-0000-4000-8000-00000000000A';
-const LOWER = 'abcdef00-0000-4000-8000-00000000000a';
 const OTHER = 'abcdef00-0000-4000-8000-00000000000b';
 const DIGITS = { re: /^\d+$/, hint: 'digits only' };
-
-type Over = {
-	/** Laid over the good environment; `undefined` unsets a variable. */
-	env?: Env;
-	/** The value of the file's `tenants` key. */
-	tenants?: unknown;
-	readFile?: (path: string) => string;
-	keys?: { workspace: string; clientId: string; appInstallationId: string };
-	own?: (env: EnvReader) => object;
-	tenant?: (tenant: TenantReader, env: EnvReader) => object;
-};
-
-const load = (over: Over = {}) =>
-	planeConfig(
-		{
-			app: 'plane-demo',
-			env: { ...GOOD_ENV, ...over.env },
-			readFile: over.readFile ?? (() => JSON.stringify({ tenants: over.tenants ?? [ACME] })),
-			...(over.keys === undefined ? {} : { keys: over.keys }),
-		},
-		{ own: over.own ?? (() => ({})), tenant: over.tenant ?? (() => ({})) },
-	);
-
-/** The whole message of the refused config. */
-function errorOf(over: Over): string {
-	try {
-		load(over);
-	} catch (error) {
-		return error instanceof Error ? error.message : String(error);
-	}
-	return 'loaded';
-}
 
 /** What `reader` makes of `x`, a key of the one tenant; without a value the key is absent. */
 function read<T>(reader: (x: Value) => T, ...value: [unknown?]): T | undefined {
@@ -385,57 +341,6 @@ describe('common keys', () => {
 			expect(errorOf({ tenants: [{ ...ACME, locale }], tenant })).toBe(
 				'plane-demo: tenants[0].locale must be one of en, ru',
 			);
-	});
-
-	describe('webhook', () => {
-		const env = {
-			PLANE_DEMO_ACME_WEBHOOK_SECRET: 'acme-hook',
-			PLANE_DEMO_BETA_WEBHOOK_SECRET: 'b',
-		};
-		const tenant = (t: TenantReader) => t.webhook();
-		const hooked = { ...ACME, workspaceId: UPPER };
-
-		test('workspaceId in lower case, its own secret, 72 hours of silence', () => {
-			expect(load({ env, tenants: [hooked], tenant }).tenants[0]).toMatchObject({
-				workspaceId: LOWER,
-				webhookSecret: 'acme-hook',
-				silenceHours: 72,
-			});
-		});
-
-		test('workspaceId is a UUID', () => {
-			for (const workspaceId of ['placeholder', `${LOWER}0`, 5, undefined])
-				expect(errorOf({ env, tenants: [{ ...ACME, workspaceId }], tenant })).toBe(
-					'plane-demo: tenants[0].workspaceId must be a UUID',
-				);
-		});
-
-		test('silenceHours is an integer 1..720', () => {
-			for (const silenceHours of [1, 720])
-				expect(
-					load({ env, tenants: [{ ...hooked, silenceHours }], tenant }).tenants[0],
-				).toMatchObject({ silenceHours });
-			for (const silenceHours of [0, 721, 1.5, '5', null])
-				expect(errorOf({ env, tenants: [{ ...hooked, silenceHours }], tenant })).toBe(
-					'plane-demo: tenants[0].silenceHours must be an integer 1..720',
-				);
-		});
-
-		test('PLANE_SECRET does not stand in for WEBHOOK_SECRET', () => {
-			expect(errorOf({ tenants: [hooked], tenant })).toBe(
-				'plane-demo: missing env PLANE_DEMO_ACME_WEBHOOK_SECRET',
-			);
-		});
-
-		test('one workspaceId in two cases is a duplicate, within one call only', () => {
-			const twice = [hooked, { ...BETA, workspaceId: LOWER }];
-			expect(errorOf({ env, tenants: twice, tenant })).toBe(
-				'plane-demo: tenants[1].workspaceId is a duplicate',
-			);
-			// Both sets of seen values start empty in the next call.
-			expect(load({ env, tenants: [hooked], tenant }).tenants).toHaveLength(1);
-			expect(load({ env, tenants: [hooked], tenant }).tenants).toHaveLength(1);
-		});
 	});
 
 	test('hiddenProjects: none by default, a list of UUIDs in lower case', () => {

@@ -51,6 +51,17 @@ import {
 } from './notify-world.ts';
 
 describe('createNotifier: workitem.created', () => {
+	test('проект вне projects: ни канала, ни DM, notify.skip hidden_project', async () => {
+		const channels = [route(TEXT)];
+		const { notify, discord, logs } = setup(channels, {
+			...tenantOf(channels),
+			projects: [OTHER_PROJECT],
+		});
+		expect(await notify(created({ assignees: [BOB] }))).toEqual([]);
+		expect(discord.calls).toEqual([]);
+		expect(logs.map((l) => [l.event, l.reason])).toEqual([['notify.skip', 'hidden_project']]);
+	});
+
 	test('created, канал-форум → пост «LAB-41 Название», связь в store; следующее событие по задаче — в тот же пост', async () => {
 		const { notify, discord, store } = setup([route(FORUM)]);
 		await runAll(await notify(created()));

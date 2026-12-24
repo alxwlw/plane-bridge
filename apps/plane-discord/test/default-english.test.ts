@@ -157,6 +157,8 @@ describe('a tenant without locale sends no Cyrillic', () => {
 			serviceChannelId: SERVICE,
 			silenceHours: 72,
 			hiddenProjects: [],
+			projects: null,
+			hiddenLabels: [],
 			channels: [],
 			users: [],
 		};

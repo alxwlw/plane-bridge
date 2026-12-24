@@ -48,6 +48,8 @@ export const tenant = (): Tenant => ({
 	serviceChannelId: null,
 	silenceHours: 72,
 	hiddenProjects: [P_HIDDEN],
+	projects: null,
+	hiddenLabels: [],
 	channels: [
 		{ channelId: MAPPED, projectId: P_LAB, moduleId: null, events: ['created'] },
 		{ channelId: FORUM, projectId: P_ENG, moduleId: null, events: ['created'] },

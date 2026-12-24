@@ -33,6 +33,7 @@ describe('incidents.priority', () => {
 		expect(tenantWith({ project: 'INC' })?.incidents).toEqual({
 			project: 'INC',
 			priority: DEFAULT_PRIORITY,
+			labels: [],
 		});
 	});
 
@@ -117,6 +118,25 @@ describe('incidents.priority', () => {
 	test('умолчание не мутируется слиянием', () => {
 		tenantWith({ project: 'INC', priority: { warning: { prod: 'medium' } } });
 		expect(DEFAULT_PRIORITY.warning).toEqual({ '*': 'high', staging: 'medium' });
+	});
+});
+
+describe('incidents.labels', () => {
+	test('labels: нет ключа — пустой список', () => {
+		expect(tenantWith({ project: 'INC' })?.incidents?.labels).toStrictEqual([]);
+		expect(tenantWith({ project: 'INC', labels: null })?.incidents?.labels).toStrictEqual([]);
+	});
+
+	test('labels читаются по порядку, повтор убран', () => {
+		const labels = tenantWith({ project: 'INC', labels: ['team-b', 'team-a', 'team-b'] })?.incidents
+			?.labels;
+		expect(labels).toStrictEqual(['team-b', 'team-a']);
+	});
+
+	test('пустая строка в labels — ошибка с путём', () => {
+		expect(() => tenantWith({ project: 'INC', labels: [''] })).toThrow(
+			'tenants[0].incidents.labels[0] must be a non-empty string',
+		);
 	});
 });
 

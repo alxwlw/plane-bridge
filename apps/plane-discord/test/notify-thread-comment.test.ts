@@ -140,6 +140,15 @@ describe('createNotifier: comment.created → тред', () => {
 		expect(webhookCalls(w)[0]!.slice(0, 3)).toEqual(['wh-old', 'tok-old', THREAD]);
 	});
 
+	test('комментарий задачи со скрытой меткой в тред не уходит', async () => {
+		const w = bound();
+		w.tenant.hiddenLabels = [{ projectId: PROJECT, labelId: ID(40) }];
+		w.plane.items.get(ITEM)!.labels = [ID(40)];
+		expect(await w.notify(comment('<p>текст</p>'))).toEqual([]);
+		expect(w.discord.calls).toEqual([]);
+		expect(w.logs.map((l) => l.reason)).toEqual(['hidden_label']);
+	});
+
 	test('комментарий бота → ничего', async () => {
 		const w = bound();
 		expect(await w.notify(comment('<p>эхо</p>', BOT))).toEqual([]);

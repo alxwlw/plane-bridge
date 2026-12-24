@@ -56,6 +56,8 @@ export const tenantOf = (channels: ChannelRoute[], id = 'initech'): Tenant => ({
 	serviceChannelId: null,
 	silenceHours: 72,
 	hiddenProjects: [],
+	projects: null,
+	hiddenLabels: [],
 	channels,
 	users: [
 		{ plane: ALICE, discord: D_ALICE },

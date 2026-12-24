@@ -166,6 +166,13 @@ describe('createInteractionHandler: модалка «создать задачу
 		expect(w.planeCalls).toEqual([]);
 	});
 
+	test('в выборе проекта только projects', async () => {
+		const w = await setup();
+		w.rt.tenant.projects = [P_ENG];
+		const { body } = await open(w, { channel: { id: UNMAPPED, type: 0 } });
+		expect(field(body, 'project').options.map((o: any) => o.value)).toEqual([P_ENG]);
+	});
+
 	test('подпись варианта «<identifier> — <name>» режется до 100', async () => {
 		const long: ProjectSummary = { id: P_LAB, identifier: 'LAB', name: 'я'.repeat(300) };
 		const w = await setup({ cached: [long] });

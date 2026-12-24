@@ -6,11 +6,12 @@ import { esc, truncate } from '@alxwlw/plane-kit/html';
 import type { Log } from '@alxwlw/plane-kit/log';
 
 import type { GatewayMessage } from './discord/gateway.ts';
-import { attachmentsHtml, isHidden, messageLinkHtml } from './discord/ix-common.ts';
+import { attachmentsHtml, messageLinkHtml } from './discord/ix-common.ts';
 import { messages } from './i18n.ts';
 import type { TenantRuntime } from './notify.ts';
 import type { Store } from './store.ts';
 import { discordToPlaneHtml, planeMentionHtml } from './text.ts';
+import { isHidden, isItemHiddenById } from './visibility.ts';
 
 const SOURCE = 'discord';
 /** Message types worth a comment: DEFAULT and REPLY. */
@@ -71,8 +72,11 @@ export function createThreadSync(deps: {
 			// Only the missing column: a /plane-link that rebound the thread while Plane was asked must survive.
 			store.setThreadProject(message.channelId, projectId);
 		}
-		if (isHidden(rt, projectId)) {
-			// Discord text must not reach Plane (and so the AI side) from a hidden project.
+		if (
+			isHidden(rt.tenant, projectId) ||
+			(await isItemHiddenById(rt, projectId, link.workItemId))
+		) {
+			// Discord text must not reach Plane (and so the AI side) from a hidden project or item.
 			log({ event: 'sync.skipped', ...ids, reason: 'hidden' });
 			return;
 		}

@@ -15,12 +15,16 @@ export type ChannelRoute = {
 	events: readonly EventKind[];
 };
 export type UserLink = { plane: string; discord: string };
+export type HiddenLabel = { projectId: string; labelId: string };
 export type Tenant = PlaneTenant &
 	WebhookKeys & {
 		guildId: string;
 		locale: Locale;
 		serviceChannelId: string | null;
 		hiddenProjects: readonly string[];
+		/** The only projects this server sees; null: every project but the hidden ones. */
+		projects: readonly string[] | null;
+		hiddenLabels: readonly HiddenLabel[];
 		channels: readonly ChannelRoute[];
 		users: readonly UserLink[];
 	};
@@ -46,12 +50,57 @@ const eventsOf = (value: Value): EventKind[] => {
 	return [...new Set(events)];
 };
 
-/** A channel id and a user are unique within their tenant: two tenants may name the same ones. */
-const channelsOf = (value: Value): ChannelRoute[] => {
+const projectsOf = (value: Value): string[] => {
+	const projects = value.list((id) => id.uuid());
+	if (projects.length === 0) value.fail('must be a non-empty array');
+	return projects;
+};
+
+const hiddenLabelsOf = (value: Value): HiddenLabel[] =>
+	value.list((label) => ({
+		projectId: label.key('projectId').uuid(),
+		labelId: label.key('labelId').uuid(),
+	}));
+
+type SharedTenant = { projects: Value; listed: readonly string[] | null };
+
+/**
+ * The rules between the tenants of one workspace: each names its `projects`, and no project is named twice.
+ * An empty string is the stub of a value that did not read, so it names no workspace and no project.
+ */
+const sharedWorkspaces = () => {
+	const workspaces = new Map<string, SharedTenant[]>();
+	const required = 'is required: another tenant names this workspace';
+	return (workspaceId: string, tenant: SharedTenant): void => {
+		if (workspaceId === '') return;
+		const earlier = workspaces.get(workspaceId) ?? [];
+		workspaces.set(workspaceId, [...earlier, tenant]);
+		const [first] = earlier;
+		if (first === undefined) return;
+		// The first tenant learns that it shares the workspace when the second one comes.
+		if (earlier.length === 1 && first.listed === null) first.projects.fail(required);
+		if (tenant.listed === null) tenant.projects.fail(required);
+		else if (
+			tenant.listed.some((id) => id !== '' && earlier.some((other) => other.listed?.includes(id)))
+		)
+			tenant.projects.fail('names a project of another tenant');
+	};
+};
+
+/**
+ * A channel id and a user are unique within their tenant: two tenants may name the same ones.
+ * `projects` is null when there is no list to hold a channel to: no key, or one that did not read.
+ */
+const channelsOf = (value: Value, projects: readonly string[] | null): ChannelRoute[] => {
 	const channelIds = new Set<unknown>();
+	const listedProject = (key: Value): string => {
+		const id = key.uuid();
+		if (projects !== null && !projects.includes(id)) key.fail('is not in projects');
+		return id;
+	};
 	return value.list((channel) => ({
 		channelId: channel.key('channelId').unique(channelIds, (id) => id.str(SNOWFLAKE)),
-		projectId: channel.key('projectId').uuid(),
+		projectId: listedProject(channel.key('projectId')),
 		moduleId: channel.key('moduleId').or(null, (id) => id.nullable((v) => v.uuid())),
 		events: channel.key('events').or([...EVENT_KINDS], eventsOf),
 	}));
@@ -69,6 +118,7 @@ const usersOf = (value: Value): UserLink[] => {
 /** Throws one Error listing every problem; messages name env vars and JSON paths, never values. */
 export const loadConfig = (env: Env, readFile: (path: string) => string): Config => {
 	const guilds = new Set<unknown>();
+	const shareWorkspace = sharedWorkspaces();
 	return planeConfig(
 		{ app: 'plane-discord', env, readFile },
 		{
@@ -82,17 +132,26 @@ export const loadConfig = (env: Env, readFile: (path: string) => string): Config
 					botToken: vars.text('DISCORD_BOT_TOKEN'),
 				},
 			}),
-			tenant: (t) => ({
-				...t.webhook(),
-				locale: t.locale(),
-				hiddenProjects: t.hiddenProjects(),
-				guildId: t.key('guildId').unique(guilds, (v) => v.str(SNOWFLAKE)),
-				serviceChannelId: t
-					.key('serviceChannelId')
-					.or(null, (id) => id.nullable((v) => v.str(SERVICE_CHANNEL))),
-				channels: channelsOf(t.key('channels')),
-				users: usersOf(t.key('users')),
-			}),
+			tenant: (t) => {
+				const webhook = t.webhook({ sharedWorkspace: true });
+				const projects = t.key('projects').or(null, projectsOf);
+				shareWorkspace(webhook.workspaceId, { projects: t.key('projects'), listed: projects });
+				// An empty or partly unread list is already reported: the channels are not held to it.
+				const whole = projects !== null && projects.length > 0 && !projects.includes('');
+				return {
+					...webhook,
+					locale: t.locale(),
+					hiddenProjects: t.hiddenProjects(),
+					projects,
+					hiddenLabels: t.key('hiddenLabels').or([], hiddenLabelsOf),
+					guildId: t.key('guildId').unique(guilds, (v) => v.str(SNOWFLAKE)),
+					serviceChannelId: t
+						.key('serviceChannelId')
+						.or(null, (id) => id.nullable((v) => v.str(SERVICE_CHANNEL))),
+					channels: channelsOf(t.key('channels'), whole ? projects : null),
+					users: usersOf(t.key('users')),
+				};
+			},
 		},
 	);
 };

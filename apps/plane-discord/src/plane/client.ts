@@ -13,6 +13,8 @@ export type WorkItem = {
 	assignees: string[];
 	priority: string;
 	descriptionHtml: string | null;
+	/** Label ids. null: Plane sent none that can be read, so the labels are unknown (not «no labels»). */
+	labels: readonly string[] | null;
 };
 export type CommentDetail = {
 	id: string;
@@ -205,6 +207,13 @@ export class PlaneClient implements PlaneApi {
 	}
 }
 
+/** A single item carries label objects with an `id`, a list carries ids; both are read. */
+function labelIds(value: unknown): string[] | null {
+	if (!Array.isArray(value)) return null;
+	const ids = value.map((label: unknown) => (isRow(label) ? label.id : label));
+	return ids.every((id): id is string => typeof id === 'string' && id !== '') ? ids : null;
+}
+
 function workItem(value: unknown): WorkItem {
 	const assignees = isRow(value) ? value.assignees : undefined;
 	return {
@@ -218,5 +227,6 @@ function workItem(value: unknown): WorkItem {
 			: [],
 		priority: str(value, 'priority'),
 		descriptionHtml: optStr(value, 'description_html'),
+		labels: labelIds(isRow(value) ? value.labels : undefined),
 	};
 }

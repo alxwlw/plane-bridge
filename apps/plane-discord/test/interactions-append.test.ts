@@ -8,6 +8,7 @@ import { CYRILLIC } from '@alxwlw/plane-kit/testing';
 import { DiscordApiError } from '../src/discord/rest.ts';
 import { createHandler } from '../src/server.ts';
 import { configOf } from './config-fixture.ts';
+import { submitPayload } from './discord-harness.ts';
 import {
 	field,
 	GUILD,
@@ -299,6 +300,26 @@ describe('createInteractionHandler: «добавить в задачу»', () =>
 		expect(w.plane.createdComments).toEqual([]);
 		expect(w.planeCalls).not.toContain('findCommentByExternalId');
 		expect(w.planeCalls).not.toContain('createComment');
+	});
+
+	test('«Добавить в задачу» на задачу со скрытой меткой отвечает как на несуществующую', async () => {
+		const w = await setup();
+		seed(w);
+		const labelId = '00000000-0000-4000-8000-0000000000f1';
+		w.rt.tenant = { ...w.rt.tenant, hiddenLabels: [{ projectId: P_LAB, labelId }] };
+		w.plane.items.get('w40')!.labels = [labelId];
+		const { customId } = await open(w, { name: messages('ru').appendCommand });
+		await w.ask(
+			submitPayload({
+				id: w.ids.next(),
+				guildId: GUILD,
+				customId,
+				texts: { key: 'LAB-40', text: 'добавка' },
+			}),
+		);
+		await w.settle();
+		expect(edits(w)).toEqual(['Задача LAB-40 не найдена.']);
+		expect(w.plane.createdComments).toEqual([]);
 	});
 
 	test('Plane упал на комментарии → «Не получилось: Plane ответил 500»', async () => {
