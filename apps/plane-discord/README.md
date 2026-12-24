@@ -43,6 +43,14 @@ Phases 1 to 3 (this version; a bound thread and its work item are synced both wa
 Hidden projects (`hiddenProjects`) are hidden completely: no channel topics, no DMs, no modal, no
 forwarded mentions.
 
+Two Discord servers can share one Plane workspace: two tenants with their own `guildId` and the same `workspaceId`.
+Each of them then has to name `projects`, the UUIDs of the projects its server sees. No project may be in two of
+these lists, and a channel may name only a project of its tenant's list. A project outside the list is treated as a
+hidden one. Tenants of one workspace are one Plane app: one installation and one webhook secret, set in the variables
+of each tenant, and a delivery goes to each of them. A single tenant may name `projects` too; without the key a server
+sees every project but the hidden ones. `hiddenLabels`, a list of `{"projectId": "…", "labelId": "…"}`, is read and
+checked, but hides nothing yet.
+
 ## Compatibility
 
 plane-discord is a Plane App (OAuth, a bot token per workspace, signed webhooks). Plane Apps exist in Plane Cloud and in

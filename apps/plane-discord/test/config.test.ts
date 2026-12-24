@@ -85,6 +85,8 @@ describe('loadConfig', () => {
 					serviceChannelId: '222222222222222222',
 					silenceHours: 24,
 					hiddenProjects: ['00000000-0000-4000-8000-0000000000aa'],
+					projects: null,
+					hiddenLabels: [],
 					channels: [
 						{
 							channelId: '333333333333333333',
@@ -314,5 +316,138 @@ describe('loadConfig', () => {
 			'leak-app',
 		])
 			expect(message).not.toContain(value);
+	});
+});
+
+describe('loadConfig: несколько тенантов одного workspace', () => {
+	const WS = '0000000a-0000-4000-8000-00000000000a';
+	const OTHER_WS = '0000000a-0000-4000-8000-00000000000b';
+	const P1 = '0000000b-0000-4000-8000-000000000001';
+	const P2 = '0000000b-0000-4000-8000-000000000002';
+	const L1 = '0000000c-0000-4000-8000-000000000001';
+	const GUILDS = ['111111111111111111', '666666666666666666', '777777777777777777'];
+	const THREE_ENV = {
+		...TWO_ENV,
+		PLANE_DISCORD_GAMMA_PLANE_SECRET: 'gamma-client-secret',
+		PLANE_DISCORD_GAMMA_WEBHOOK_SECRET: 'gamma-webhook-secret',
+	};
+	/** Tenants acme, beta, gamma of the workspace WS without channels, each with the keys given. */
+	const fileOf = (...overs: TenantJson[]) => ({
+		tenants: overs.map((over, i) => ({
+			...example().tenants[0]!,
+			id: ['acme', 'beta', 'gamma'][i],
+			guildId: GUILDS[i],
+			workspaceId: WS,
+			channels: [],
+			...over,
+		})),
+	});
+	const loadThree = (file: unknown) => load(file, THREE_ENV);
+	const failing = (file: unknown) => errorOf(() => loadThree(file));
+
+	test('два тенанта с одним workspaceId и непересекающимися projects читаются', () => {
+		const { tenants } = loadThree(fileOf({ projects: [P1] }, { projects: [P2] }));
+		expect(tenants.map((t) => [t.id, t.workspaceId, t.projects])).toEqual([
+			['acme', WS, [P1]],
+			['beta', WS, [P2]],
+		]);
+	});
+
+	test('общий workspaceId без projects у любого из двух — ошибка с путём', () => {
+		const required = (i: number) =>
+			`tenants[${i}].projects is required: another tenant names this workspace`;
+		expect(failing(fileOf({ projects: [P1] }, {}))).toBe(`plane-discord: ${required(1)}`);
+		expect(failing(fileOf({}, { projects: [P1] }))).toBe(`plane-discord: ${required(0)}`);
+		expect(failing(fileOf({}, {}))).toBe(`plane-discord: ${required(0)}; ${required(1)}`);
+		// Said once per tenant, however many others name the workspace.
+		expect(failing(fileOf({}, { projects: [P1] }, { projects: [P2] }))).toBe(
+			`plane-discord: ${required(0)}`,
+		);
+	});
+
+	test('workspaceId, различающийся регистром, — тот же workspace', () => {
+		const file = fileOf({ projects: [P1] }, { workspaceId: WS.toUpperCase() });
+		expect(failing(file)).toBe(
+			'plane-discord: tenants[1].projects is required: another tenant names this workspace',
+		);
+	});
+
+	test('проект в списках двух тенантов одного workspace — ошибка с путём', () => {
+		const taken = (i: number) => `tenants[${i}].projects names a project of another tenant`;
+		expect(failing(fileOf({ projects: [P1] }, { projects: [P2, P1.toUpperCase()] }))).toBe(
+			`plane-discord: ${taken(1)}`,
+		);
+		// Against every earlier tenant, not the last one only.
+		expect(failing(fileOf({ projects: [P1] }, { projects: [P2] }, { projects: [P1] }))).toBe(
+			`plane-discord: ${taken(2)}`,
+		);
+	});
+
+	test('один и тот же проект у тенантов разных workspace — не ошибка', () => {
+		const file = fileOf({ projects: [P1] }, { projects: [P1], workspaceId: OTHER_WS });
+		expect(loadThree(file).tenants.map((t) => t.projects)).toEqual([[P1], [P1]]);
+	});
+
+	test('пустой projects — ошибка', () => {
+		const file = fileOf({ projects: [] });
+		file.tenants[0]!.channels = example().tenants[0]!.channels;
+		expect(failing(file)).toBe('plane-discord: tenants[0].projects must be a non-empty array');
+	});
+
+	test('channels называет проект вне projects — ошибка с путём', () => {
+		const channel = { channelId: '333333333333333333', projectId: P2 };
+		expect(failing(fileOf({ projects: [P1], channels: [channel] }))).toBe(
+			'plane-discord: tenants[0].channels[0].projectId is not in projects',
+		);
+		const listed = fileOf({ projects: [P1, P2], channels: [channel] });
+		expect(loadThree(listed).tenants[0]?.channels[0]?.projectId).toBe(P2);
+	});
+
+	test('неверное значение сообщается один раз и не участвует в правилах', () => {
+		const channel = { channelId: '333333333333333333', projectId: P2 };
+		for (const [projects, problem] of [
+			['x', 'projects must be an array'],
+			[[P1, 'x'], 'projects[1] must be a UUID'],
+		] as const)
+			expect(failing(fileOf({ projects, channels: [channel] }))).toBe(
+				`plane-discord: tenants[0].${problem}`,
+			);
+		expect(failing(fileOf({ projects: [P1], channels: [{ ...channel, projectId: 'x' }] }))).toBe(
+			'plane-discord: tenants[0].channels[0].projectId must be a UUID',
+		);
+		// Two invalid elements are not one project of two tenants.
+		expect(failing(fileOf({ projects: ['x'] }, { projects: ['y'] }))).toBe(
+			'plane-discord: tenants[0].projects[0] must be a UUID; tenants[1].projects[0] must be a UUID',
+		);
+		// Two invalid ids are not one workspace.
+		expect(failing(fileOf({ workspaceId: 'x' }, { workspaceId: 'x' }))).toBe(
+			'plane-discord: tenants[0].workspaceId must be a UUID; tenants[1].workspaceId must be a UUID',
+		);
+	});
+
+	test('UUID заглавными в projects и hiddenLabels читаются строчными', () => {
+		const file = fileOf({
+			projects: [P1.toUpperCase()],
+			hiddenLabels: [{ projectId: P1.toUpperCase(), labelId: L1.toUpperCase() }],
+		});
+		const [tenant] = loadThree(file).tenants;
+		expect(tenant?.projects).toEqual([P1]);
+		expect(tenant?.hiddenLabels).toEqual([{ projectId: P1, labelId: L1 }]);
+	});
+
+	test('без projects и hiddenLabels — null и []', () => {
+		const [tenant] = load(EXAMPLE).tenants;
+		expect(tenant?.projects).toBeNull();
+		expect(tenant?.hiddenLabels).toEqual([]);
+	});
+
+	test('hiddenLabels: неверная форма — ошибка с путём', () => {
+		for (const [hiddenLabels, problem] of [
+			[{}, 'hiddenLabels must be an array'],
+			[[{ labelId: L1 }], 'hiddenLabels[0].projectId must be a UUID'],
+			[[{ projectId: P1, labelId: 'x' }], 'hiddenLabels[0].labelId must be a UUID'],
+			[[{ projectId: P1, labelId: L1, name: 'x' }], 'hiddenLabels[0].name is not a known key'],
+		] as const)
+			expect(failing(fileOf({ hiddenLabels }))).toBe(`plane-discord: tenants[0].${problem}`);
 	});
 });

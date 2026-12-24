@@ -33,6 +33,8 @@ const tenant: Tenant = {
 	serviceChannelId: null,
 	silenceHours: 72,
 	hiddenProjects: [],
+	projects: null,
+	hiddenLabels: [],
 	channels: [
 		{
 			channelId: TEXT,

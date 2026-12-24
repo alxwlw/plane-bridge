@@ -15,6 +15,7 @@ import type { TenantRuntime } from '../notify.ts';
 import { type ProjectSummary, type WorkItem } from '../plane/client.ts';
 import type { Store } from '../store.ts';
 import { discordToPlaneHtml, planeMentionHtml, titleFrom } from '../text.ts';
+import { isHidden } from '../visibility.ts';
 import { messageCommandKind, PLANE_COMMAND, PLANE_LINK_COMMAND } from './commands.ts';
 import {
 	attachmentsHtml,
@@ -23,7 +24,6 @@ import {
 	failedEntry,
 	FILENAME_MAX,
 	FLAG_EPHEMERAL,
-	isHidden,
 	isThreadType,
 	itemLink as linkTo,
 	json,
@@ -216,7 +216,8 @@ export function createInteractionHandler(
 		if (projectId === null) {
 			const chosen = fields.chosen('project');
 			if (chosen === undefined) return edit(token, m.noProjectChosen);
-			if (!ctx.offered.has(chosen) || isHidden(rt, chosen)) return edit(token, m.projectNotOffered);
+			if (!ctx.offered.has(chosen) || isHidden(rt.tenant, chosen))
+				return edit(token, m.projectNotOffered);
 			projectId = chosen;
 		}
 
@@ -225,7 +226,7 @@ export function createInteractionHandler(
 		const known = deps.store.getDiscordItem(tenant.id, ctx.messageId);
 		// A project hidden after the item was made answers like a missing item: no key, link or name,
 		// and no second item in another project.
-		if (known && isHidden(rt, known.projectId)) return edit(token, m.itemMissing);
+		if (known && isHidden(rt.tenant, known.projectId)) return edit(token, m.itemMissing);
 		if (known) {
 			try {
 				item = await rt.plane.getWorkItem(known.projectId, known.workItemId);
@@ -311,7 +312,8 @@ export function createInteractionHandler(
 		if (key.length > KEY_MAX || !KEY_RE.test(key)) return edit(token, m.keyFormat);
 		const item = await rt.plane.getWorkItemByKey(key);
 		// A hidden project answers like a missing one: its keys are not confirmed from Discord.
-		if (item === null || isHidden(rt, item.projectId)) return edit(token, `${m.keyNotFound(key)}.`);
+		if (item === null || isHidden(rt.tenant, item.projectId))
+			return edit(token, `${m.keyNotFound(key)}.`);
 		const where = itemLink(rt, key);
 		const { externalId, known } = commentIds(item.id, ctx.messageId);
 		const dup = await rt.plane.findCommentByExternalId(item.projectId, item.id, SOURCE, known);
@@ -393,13 +395,13 @@ export function createInteractionHandler(
 
 		let offered: ProjectSummary[] = [];
 		if (mapped) {
-			if (kind === 'create' && isHidden(rt, mapped.projectId))
+			if (kind === 'create' && isHidden(rt.tenant, mapped.projectId))
 				return refuse(tenant.id, id, 'hidden_project', m.creationHidden);
 		} else if (kind === 'create') {
 			const cached = deps.projectsCached(tenant.id);
 			if (cached === null) return refuse(tenant.id, id, 'cold_cache', m.coldCache);
 			offered = cached
-				.filter((p) => !isHidden(rt, p.id))
+				.filter((p) => !isHidden(rt.tenant, p.id))
 				.sort((a, b) => a.identifier.localeCompare(b.identifier, 'en'))
 				.slice(0, SELECT_MAX);
 			if (offered.length === 0) return refuse(tenant.id, id, 'no_projects', m.noProjects);

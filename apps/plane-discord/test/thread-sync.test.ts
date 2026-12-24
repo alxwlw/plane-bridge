@@ -37,6 +37,8 @@ const tenant = (): Tenant => ({
 	serviceChannelId: null,
 	silenceHours: 72,
 	hiddenProjects: [P_HIDDEN],
+	projects: null,
+	hiddenLabels: [],
 	channels: [],
 	users: [{ plane: PLANE_USER, discord: LINKED }],
 });

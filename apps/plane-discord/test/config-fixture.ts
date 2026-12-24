@@ -19,6 +19,8 @@ export const configOf = (): Config => ({
 			serviceChannelId: null,
 			silenceHours: 72,
 			hiddenProjects: [],
+			projects: null,
+			hiddenLabels: [],
 			channels: [],
 			users: [],
 		},

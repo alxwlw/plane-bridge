@@ -80,9 +80,6 @@ export function failedEntry(
 	};
 }
 
-export const isHidden = (rt: TenantRuntime, projectId: string): boolean =>
-	rt.tenant.hiddenProjects.includes(projectId);
-
 export async function keyOf(
 	rt: TenantRuntime,
 	projectId: string,

@@ -20,6 +20,7 @@ import type { MemberSummary, PlaneApi, ProjectSummary, StateSummary } from './pl
 import type { PlaneEvent } from './plane/webhook.ts';
 import type { Store } from './store.ts';
 import { planeHtmlToDiscord, planeMentions, type UserMap, workItemKey } from './text.ts';
+import { isHidden } from './visibility.ts';
 
 export type TenantRuntime = {
 	tenant: Tenant;
@@ -562,7 +563,7 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 			run: () => rt.plane.createRunActivity(event.runId, body),
 		});
 		// A hidden project is hidden entirely: nothing goes to Discord, the run still gets a short neutral answer.
-		if (rt.tenant.hiddenProjects.includes(event.projectId))
+		if (isHidden(rt.tenant, event.projectId))
 			return (skip(event, 'hidden_project'), [answer(m.runHidden)]);
 		// A channel where the item has a bound thread is covered by the thread sync: sending here would duplicate.
 		const threaded = new Set(
@@ -613,9 +614,10 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 	return async (event) => {
 		const rt = deps.runtimes.get(event.tenant);
 		if (!rt) return (skip(event, 'unknown_tenant', 'error'), []);
-		// Hidden projects (the owner's decision 2026-10-23): no topics, no DMs, no mention forwarding.
+		// Hidden projects (the owner's decision 2026-10-23) and projects outside `projects`: no topics, no DMs, no
+		// mention forwarding.
 		const projectId = 'item' in event ? event.item.projectId : event.projectId;
-		if (event.kind !== 'agent.mention' && rt.tenant.hiddenProjects.includes(projectId))
+		if (event.kind !== 'agent.mention' && isHidden(rt.tenant, projectId))
 			return (skip(event, 'hidden_project'), []);
 		switch (event.kind) {
 			case 'workitem.created':
