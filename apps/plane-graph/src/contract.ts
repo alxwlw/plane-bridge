@@ -72,6 +72,8 @@ export interface SnapshotJson {
 		parentId: string | null;
 		modules: string[];
 		labels: string[];
+		/** The start date in Plane, "YYYY-MM-DD"; null when it is not set, and until the first sync after an upgrade from a version that did not store it. */
+		startDate: string | null;
 		createdAt: string;
 		updatedAt: string;
 		/**
@@ -143,6 +145,7 @@ export interface ItemRow {
 	stateId: string;
 	parentId: string | null;
 	labelIds: string[];
+	startDate: string | null;
 	createdAt: string;
 	updatedAt: string;
 }

@@ -184,6 +184,7 @@
 			"stateId": "state:ABC:started",
 			"parentId": null,
 			"labelIds": ["label:ABC:area:api"],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -196,6 +197,7 @@
 			"stateId": "state:ABC:started",
 			"parentId": null,
 			"labelIds": ["label:ABC:area:api"],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -208,6 +210,7 @@
 			"stateId": "state:ABC:started",
 			"parentId": null,
 			"labelIds": ["label:ABC:area:web"],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -220,6 +223,7 @@
 			"stateId": "state:ABC:started",
 			"parentId": null,
 			"labelIds": ["label:ABC:area:web"],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -232,6 +236,7 @@
 			"stateId": "state:ABC:started",
 			"parentId": null,
 			"labelIds": ["label:ABC:area:api"],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -244,6 +249,7 @@
 			"stateId": "state:ABC:started",
 			"parentId": null,
 			"labelIds": ["label:ABC:area:db"],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -256,6 +262,7 @@
 			"stateId": "state:ABC:started",
 			"parentId": null,
 			"labelIds": ["label:ABC:area:db"],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -268,6 +275,7 @@
 			"stateId": "state:ABC:started",
 			"parentId": null,
 			"labelIds": ["label:ABC:area:web"],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -280,6 +288,7 @@
 			"stateId": "state:ABC:completed",
 			"parentId": null,
 			"labelIds": [],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -292,6 +301,7 @@
 			"stateId": "state:ABC:started",
 			"parentId": null,
 			"labelIds": ["label:ABC:area:ci"],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -304,6 +314,7 @@
 			"stateId": "state:ABC:started",
 			"parentId": null,
 			"labelIds": [],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -316,6 +327,7 @@
 			"stateId": "state:ABC:started",
 			"parentId": "demo:ABC-11",
 			"labelIds": ["label:ABC:area:web"],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -328,6 +340,7 @@
 			"stateId": "state:ABC:started",
 			"parentId": "demo:ABC-11",
 			"labelIds": ["label:ABC:area:web"],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -340,6 +353,7 @@
 			"stateId": "state:ABC:started",
 			"parentId": null,
 			"labelIds": ["label:ABC:area:web"],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -352,6 +366,7 @@
 			"stateId": "state:ABC:started",
 			"parentId": null,
 			"labelIds": ["label:ABC:area:db"],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -364,6 +379,7 @@
 			"stateId": "state:ABC:started",
 			"parentId": null,
 			"labelIds": [],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -376,6 +392,7 @@
 			"stateId": "state:ABC:started",
 			"parentId": null,
 			"labelIds": [],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -388,6 +405,7 @@
 			"stateId": "state:ABC:completed",
 			"parentId": null,
 			"labelIds": [],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -400,6 +418,7 @@
 			"stateId": "state:PAY:started",
 			"parentId": null,
 			"labelIds": ["label:PAY:area:api"],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -412,6 +431,7 @@
 			"stateId": "state:PAY:started",
 			"parentId": null,
 			"labelIds": ["label:PAY:area:api"],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -424,6 +444,7 @@
 			"stateId": "state:PAY:started",
 			"parentId": null,
 			"labelIds": ["label:PAY:area:db"],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -436,6 +457,7 @@
 			"stateId": "state:PAY:started",
 			"parentId": null,
 			"labelIds": ["label:PAY:area:api"],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -448,6 +470,7 @@
 			"stateId": "state:PAY:started",
 			"parentId": null,
 			"labelIds": ["label:PAY:area:api"],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -460,6 +483,7 @@
 			"stateId": "state:PAY:started",
 			"parentId": null,
 			"labelIds": ["label:PAY:area:db"],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -472,6 +496,7 @@
 			"stateId": "state:PAY:started",
 			"parentId": null,
 			"labelIds": ["label:PAY:area:web"],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -484,6 +509,7 @@
 			"stateId": "state:PAY:started",
 			"parentId": null,
 			"labelIds": ["label:PAY:area:web"],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -496,6 +522,7 @@
 			"stateId": "state:PAY:started",
 			"parentId": null,
 			"labelIds": [],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -508,6 +535,7 @@
 			"stateId": "state:PAY:completed",
 			"parentId": null,
 			"labelIds": [],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -520,6 +548,7 @@
 			"stateId": "state:PAY:started",
 			"parentId": null,
 			"labelIds": [],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -532,6 +561,7 @@
 			"stateId": "state:PAY:started",
 			"parentId": null,
 			"labelIds": [],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -544,6 +574,7 @@
 			"stateId": "state:INF:started",
 			"parentId": null,
 			"labelIds": ["label:INF:area:db"],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -556,6 +587,7 @@
 			"stateId": "state:INF:started",
 			"parentId": null,
 			"labelIds": ["label:INF:area:db"],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -568,6 +600,7 @@
 			"stateId": "state:INF:started",
 			"parentId": null,
 			"labelIds": [],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -580,6 +613,7 @@
 			"stateId": "state:INF:started",
 			"parentId": null,
 			"labelIds": ["label:INF:area:ci"],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -592,6 +626,7 @@
 			"stateId": "state:INF:started",
 			"parentId": null,
 			"labelIds": ["label:INF:area:ci"],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -604,6 +639,7 @@
 			"stateId": "state:INF:started",
 			"parentId": null,
 			"labelIds": [],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -616,6 +652,7 @@
 			"stateId": "state:INF:started",
 			"parentId": null,
 			"labelIds": [],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -628,6 +665,7 @@
 			"stateId": "state:INF:started",
 			"parentId": null,
 			"labelIds": [],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -640,6 +678,7 @@
 			"stateId": "state:INF:started",
 			"parentId": null,
 			"labelIds": [],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -652,6 +691,7 @@
 			"stateId": "state:INF:completed",
 			"parentId": null,
 			"labelIds": [],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -664,6 +704,7 @@
 			"stateId": "state:INF:started",
 			"parentId": null,
 			"labelIds": [],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		},
@@ -676,6 +717,7 @@
 			"stateId": "state:INF:started",
 			"parentId": null,
 			"labelIds": [],
+			"startDate": null,
 			"createdAt": "2026-01-01T00:00:00.000Z",
 			"updatedAt": "2026-01-02T00:00:00.000Z"
 		}

@@ -38,6 +38,7 @@ type ItemDbRow = {
 	state_id: string;
 	parent_id: string | null;
 	label_ids: string;
+	start_date: string | null;
 	created_at: string;
 	updated_at: string;
 };
@@ -51,6 +52,7 @@ const toItem = (r: ItemDbRow): ItemRow => ({
 	stateId: r.state_id,
 	parentId: r.parent_id,
 	labelIds: JSON.parse(r.label_ids) as string[],
+	startDate: r.start_date,
 	createdAt: r.created_at,
 	updatedAt: r.updated_at,
 });
@@ -107,9 +109,7 @@ export class Store {
 			)`,
 		);
 		// a file made by a version that did not store state names
-		const columns = this.#db.query<{ name: string }, []>('PRAGMA table_info(states)').all();
-		if (!columns.some((c) => c.name === 'name'))
-			this.#db.run('ALTER TABLE states ADD COLUMN name TEXT');
+		this.#addColumn('states', 'name');
 		this.#db.run(
 			`CREATE TABLE IF NOT EXISTS labels (
 				tenant TEXT NOT NULL, id TEXT NOT NULL, project_id TEXT NOT NULL, name TEXT NOT NULL,
@@ -128,9 +128,12 @@ export class Store {
 				tenant TEXT NOT NULL, id TEXT NOT NULL, project_id TEXT NOT NULL, sequence_id INTEGER NOT NULL,
 				name TEXT NOT NULL, description TEXT NOT NULL, state_id TEXT NOT NULL, parent_id TEXT,
 				label_ids TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+				start_date TEXT,
 				PRIMARY KEY (tenant, id)
 			)`,
 		);
+		// a file made by a version that did not store start dates
+		this.#addColumn('items', 'start_date');
 		// parent edges are not stored: buildGraph derives them from items.parent_id
 		this.#db.run(
 			`CREATE TABLE IF NOT EXISTS edges (
@@ -159,6 +162,13 @@ export class Store {
 				PRIMARY KEY (tenant, kind, from_id, to_id, item_id, label)
 			)`,
 		);
+	}
+
+	/** Adds a nullable TEXT column to a table that does not have it yet. */
+	#addColumn(table: 'states' | 'items', column: string): void {
+		const columns = this.#db.query<{ name: string }, []>(`PRAGMA table_info(${table})`).all();
+		if (!columns.some((c) => c.name === column))
+			this.#db.run(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`);
 	}
 
 	/** Replaces one project's labels in the copy (an agent-made label the copy did not know yet). */
@@ -296,8 +306,8 @@ export class Store {
 		this.#db
 			.query(
 				`INSERT INTO items (tenant, id, project_id, sequence_id, name, description, state_id,
-					parent_id, label_ids, created_at, updated_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+					parent_id, label_ids, start_date, created_at, updated_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			)
 			.run(
 				tenant,
@@ -309,6 +319,7 @@ export class Store {
 				i.stateId,
 				i.parentId,
 				JSON.stringify(i.labelIds),
+				i.startDate,
 				i.createdAt,
 				i.updatedAt,
 			);
@@ -385,7 +396,7 @@ export class Store {
 			items: db
 				.query<ItemDbRow, [string]>(
 					`SELECT id, project_id, sequence_id, name, description, state_id, parent_id, label_ids,
-						created_at, updated_at FROM items WHERE tenant = ? ORDER BY id`,
+						start_date, created_at, updated_at FROM items WHERE tenant = ? ORDER BY id`,
 				)
 				.all(tenant)
 				.map(toItem),

@@ -1,4 +1,4 @@
-import { isRow, num, path, type PlaneHttp, type Row, str } from '@alxwlw/plane-app/http';
+import { isRow, num, optStr, path, type PlaneHttp, type Row, str } from '@alxwlw/plane-app/http';
 
 import type {
 	Edge,
@@ -186,6 +186,7 @@ function itemRow(value: unknown): ItemRow {
 		stateId: str(row, 'state'),
 		parentId: parent ?? null,
 		labelIds,
+		startDate: optStr(row, 'start_date'),
 		createdAt: str(row, 'created_at'),
 		updatedAt: str(row, 'updated_at'),
 	};

@@ -532,6 +532,7 @@ describe('buildSnapshot', () => {
 				task('ABC-1', {
 					name: 'One',
 					description: 'Desc one',
+					startDate: '2026-03-01',
 					modules: ['M2', 'M1'],
 					labels: ['код:x', 'bug'],
 				}),
@@ -577,6 +578,7 @@ describe('buildSnapshot', () => {
 			parentId: null,
 			modules: ['M1', 'M2'],
 			labels: ['bug', 'код:x'],
+			startDate: '2026-03-01',
 			createdAt: '2026-01-01T00:00:00.000Z',
 			updatedAt: '2026-01-02T00:00:00.000Z',
 			wave: 0,
@@ -584,6 +586,7 @@ describe('buildSnapshot', () => {
 		});
 		expect(s.items[1]).toMatchObject({
 			stateGroup: 'completed',
+			startDate: null,
 			parentId: idOf('ABC-1'),
 			modules: [],
 		});
@@ -613,6 +616,7 @@ describe('buildSnapshot', () => {
 		});
 		expect(g.items.map((i) => i.key)).toEqual(['ABC-1', 'ABC-2']);
 		expect(g.items[0]).not.toHaveProperty('stateName');
+		expect(g.items[0]).not.toHaveProperty('startDate');
 	});
 
 	test('волны и циклы — как в графе', () => {
