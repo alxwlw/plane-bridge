@@ -38,7 +38,7 @@ export function createThreadTables(db: Database): void {
 			PRIMARY KEY (tenant, work_item_id, channel_id)
 		)`,
 	);
-	// Phase 1-2 databases have no project_id; their rows keep NULL until a thread binding rewrites them.
+	// Phase 1-2 databases have no project_id; such a row keeps NULL until `projectOf` or a new binding fills it.
 	const columns = db.query<{ name: string }, []>('PRAGMA table_info(threads)').all();
 	if (!columns.some((c) => c.name === 'project_id'))
 		db.run('ALTER TABLE threads ADD COLUMN project_id TEXT');

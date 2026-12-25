@@ -161,6 +161,17 @@ describe('ThreadLinks.bindOpened', () => {
 		]);
 		expect(lines).toEqual([refused('thread-2', 'item-1')]);
 	});
+
+	test('the new thread is bound to another item and the item has none in the channel', () => {
+		const { links, lines } = setup();
+		links.bind({ ...BOUND, workItemId: 'item-2', threadId: 'thread-2' });
+		links.bindOpened({ ...BOUND, workItemId: 'item-3', threadId: 'thread-2' });
+		expect(links.ofItem('acme', 'item-3')).toEqual([]);
+		expect(links.ofItem('acme', 'item-2')).toEqual([
+			{ ...LINK, workItemId: 'item-2', threadId: 'thread-2' },
+		]);
+		expect(lines).toEqual([refused('thread-2', 'item-3')]);
+	});
 });
 
 describe('ThreadLinks.dropIfGone', () => {
