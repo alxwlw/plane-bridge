@@ -129,6 +129,23 @@ describe('startService: Gateway', () => {
 		}
 	});
 
+	test('канал неподдерживаемого типа: собранный сервис пишет notify.bad_channel', async () => {
+		const w = world();
+		const reached = w.options.fetch;
+		// a voice channel
+		w.options.fetch = async (url, init) =>
+			url.endsWith(`/channels/${CHANNEL}`)
+				? json({ id: CHANNEL, type: 2, guild_id: GUILD, name: 'voice' })
+				: reached(url, init);
+		const { service, url } = start(w);
+		await post(url(''), delivery('00000000-0000-4000-8000-0000000000a2'));
+		await service.idle();
+		expect(w.entries().filter((e) => e.event === 'notify.bad_channel')).toMatchObject([
+			{ tenant: 'acme', channel: CHANNEL, type: 2 },
+		]);
+		expect(w.entries().some((e) => e.event === 'job.dropped')).toBe(false);
+	});
+
 	test('gateway.fatal не останавливает HTTP-сервис', async () => {
 		const { w, url } = start();
 		w.gateways[0]!.opts.log({ event: 'gateway.fatal', level: 'error', code: 4014 });

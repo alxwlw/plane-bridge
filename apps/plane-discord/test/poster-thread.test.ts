@@ -486,6 +486,20 @@ describe('a repeat after the thread changed or could not be read', () => {
 		expect(boundThreads(w.links)).toEqual([[FORUM, THREAD]]);
 	});
 
+	test('a dropped thread takes its doubt along: a later run does not ask about it again', async () => {
+		const w = hooked();
+		const d = await w.toThread();
+		w.discord.failOnce.set('executeWebhook', new DiscordApiError(502, 'POST', '/x'));
+		await expect(d.run()).rejects.toBeInstanceOf(DiscordApiError);
+		w.thread(OTHER_THREAD, FORUM, { bind: true });
+		w.discord.failOnce.set('recentMessages', refusal(404, 10003));
+		w.discord.failOnce.set('executeWebhook', refusal(429));
+		await expect(d.run()).rejects.toMatchObject({ status: 429 });
+		await d.run();
+		expect(w.discord.callsOf('recentMessages')).toHaveLength(1);
+		expect(w.discord.posted.get(OTHER_THREAD)).toHaveLength(1);
+	});
+
 	test('an item without a thread is logged with the thread the delivery was built for', async () => {
 		const w = hooked();
 		const d = await w.toThread();
@@ -528,10 +542,19 @@ describe('the webhook refused for a thread', () => {
 	test('a new webhook is refused too: the error goes to the queue, the link stays', async () => {
 		const w = hooked({ alive: true });
 		w.discord.failures.set('executeWebhook', refusal(400, 10003));
-		await w.deliver(await w.toThread());
+		const d = await w.toThread();
+		await expect(d.run()).rejects.toMatchObject({ status: 400, code: 10003 });
 		expect(webhookCalls(w)).toHaveLength(2);
-		expect(w.queueLogs.map((l) => l.event)).toEqual(['job.dropped']);
 		expect(boundThreads(w.links)).toEqual([[FORUM, THREAD]]);
+	});
+
+	test('an error that is not from Discord is thrown as it is, whatever reason it names', async () => {
+		const w = hooked({ alive: true });
+		const foreign = Object.assign(new Error('boom'), { reason: 'no_webhook' });
+		w.discord.failOnce.set('executeWebhook', foreign as unknown as DiscordApiError);
+		const d = await w.toThread();
+		await expect(d.run()).rejects.toBe(foreign);
+		expect(w.discord.callsOf('createWebhook')).toEqual([]);
 	});
 
 	test('a moved webhook that cannot be replaced keeps the link', async () => {

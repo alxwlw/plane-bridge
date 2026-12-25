@@ -217,6 +217,14 @@ describe('errors not from Discord are not taken for 404 and 50007', () => {
 		await expect(dm.run()).rejects.toThrow('boom');
 		expect(w.logs.filter((e) => e.event === 'dm.closed')).toEqual([]);
 	});
+
+	test('an error naming the reason of a closed DM that is not a DiscordApiError is thrown', async () => {
+		const w = posterWorld([]);
+		const dm = await w.toPerson();
+		w.discord.failures.set('openDm', foreign({ reason: 'dm_closed' }));
+		await expect(dm.run()).rejects.toThrow('boom');
+		expect(w.logs.filter((e) => e.event === 'dm.closed')).toEqual([]);
+	});
 });
 
 describe('the thread of a forum post', () => {
@@ -463,6 +471,16 @@ describe('looking for the post of an earlier attempt', () => {
 		await expect(d.run()).rejects.toMatchObject({ status: 403 });
 		await d.run();
 		await (await w.toChannel(FORUM, 'issue.updated:x')).run();
+		expect(w.discord.callsOf('activeThreads')).toEqual([]);
+	});
+
+	test('an error that is not from Discord is no lost answer, whatever reason it names', async () => {
+		const w = forum();
+		const foreign = Object.assign(new Error('boom'), { reason: 'no_answer' });
+		w.discord.failOnce.set('createForumPost', foreign as unknown as DiscordApiError);
+		const d = await w.toChannel();
+		await expect(d.run()).rejects.toBe(foreign);
+		await d.run();
 		expect(w.discord.callsOf('activeThreads')).toEqual([]);
 	});
 });

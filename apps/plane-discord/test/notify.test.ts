@@ -1,6 +1,7 @@
 import { CYRILLIC } from '@alxwlw/plane-kit/testing';
 import { describe, expect, test } from 'bun:test';
 
+import { DiscordApiError } from '../src/discord/rest.ts';
 import { routesFor } from '../src/notify.ts';
 import {
 	ALICE,
@@ -378,6 +379,18 @@ describe('createNotifier: личка при создании', () => {
 		await runAll(deliveries);
 		expect(discord.callsOf('openDm')).toEqual([[D_BOB]]);
 		expect(sent(discord)[0]?.[1].content.split('\n')[1]).toBe(`Тебя назначили · <@${D_ALICE}>`);
+	});
+
+	test('закрытая личка пишется в лог с id тенанта', async () => {
+		const { notify, discord, logs } = setup([]);
+		discord.failures.set('openDm', new DiscordApiError(403, 'POST', '/x', 50007));
+		await runAll(await notify(created({ assignees: [BOB] }, ALICE)));
+		expect(logs).toContainEqual({
+			event: 'dm.closed',
+			level: 'warn',
+			tenant: 'initech',
+			user: D_BOB,
+		});
 	});
 
 	test('только упомянут в описании → «упомянули в описании»', async () => {
