@@ -23,6 +23,8 @@ export type TenantRuntime = {
 	offered(): ProjectSummary[] | null;
 	/** The project that holds an item known only by its id; null when no listed project has it. */
 	locate(workItemId: string): Promise<string | null>;
+	/** Whether Plane lists the project. */
+	lists(projectId: string): Promise<boolean>;
 	/** null: Plane does not list the project. */
 	keyOf(projectId: string, sequenceId: number): Promise<string | null>;
 	/** null: the project has no such state. */
@@ -70,6 +72,10 @@ export function createRuntime(
 	const projects = cached(() => plane.listProjects(), cache);
 	const states = cachedBy((projectId) => plane.listStates(projectId), cache);
 	const members = cached(() => plane.listMembers(), cache);
+	const listedProject = async (projectId: string) => {
+		const listed = (list: ProjectSummary[]) => list.find((p) => p.id === projectId);
+		return listed(await projects.get((list) => listed(list) !== undefined));
+	};
 	return {
 		tenant,
 		plane,
@@ -87,9 +93,9 @@ export function createRuntime(
 			}
 			return null;
 		},
+		lists: async (projectId) => (await listedProject(projectId)) !== undefined,
 		async keyOf(projectId, sequenceId) {
-			const listed = (list: ProjectSummary[]) => list.find((p) => p.id === projectId);
-			const project = listed(await projects.get((list) => listed(list) !== undefined));
+			const project = await listedProject(projectId);
 			return project === undefined ? null : workItemKey(project.identifier, sequenceId);
 		},
 		async state(projectId, stateId) {

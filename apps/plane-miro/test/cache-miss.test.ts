@@ -1,4 +1,4 @@
-// Lookups against a filled cache, after Plane has got something new. the runtime asks again.
+// Lookups against a filled cache, after Plane has got something new: the runtime asks again.
 import { describe, expect, test } from 'bun:test';
 
 import { cardFor, fieldsHash } from '../src/card.ts';

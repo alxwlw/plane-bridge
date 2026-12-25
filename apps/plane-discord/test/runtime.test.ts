@@ -66,6 +66,23 @@ describe('createRuntime: кэши', () => {
 		expect(w.count('/projects/')).toBe(3);
 	});
 
+	test('lists: проект новее кэша — Plane спрошен ещё раз; чужой id — не чаще раза в окно', async () => {
+		const w = world();
+		expect(await w.runtime.lists('a')).toBe(true);
+		await w.runtime.lists('a');
+		expect(w.count('/projects/')).toBe(1);
+		w.setProjects([row('a'), row('b')]);
+		expect(await w.runtime.lists('b')).toBe(true);
+		expect(w.count('/projects/')).toBe(2);
+		expect(await w.runtime.lists('nope')).toBe(false);
+		w.advance(MISS_REFRESH_MS - 1);
+		expect(await w.runtime.lists('nope')).toBe(false);
+		expect(w.count('/projects/')).toBe(2);
+		w.advance(1);
+		expect(await w.runtime.lists('nope')).toBe(false);
+		expect(w.count('/projects/')).toBe(3);
+	});
+
 	test('state: кэш по проекту; новое состояние спрошено ещё раз; чужой id — не чаще раза в окно', async () => {
 		const w = world();
 		expect((await w.runtime.state('p1', 's1'))?.name).toBe('Todo');

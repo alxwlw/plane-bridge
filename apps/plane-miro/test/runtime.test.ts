@@ -162,6 +162,15 @@ describe('createRuntime', () => {
 		expect(await w.rt.offers('p-arch')).toBe(false);
 	});
 
+	test('search: задача скрытого или архивного проекта не отдаётся и список не перечитывает', async () => {
+		const w = timed();
+		await w.rt.projects();
+		seedItem(w.plane, 'wh', { projectId: 'p-hidden', name: 'насос скрытый' });
+		seedItem(w.plane, 'wa', { projectId: 'p-arch', name: 'насос архивный' });
+		expect(await w.rt.search('насос')).toEqual([]);
+		expect(w.count('listProjects')).toBe(1);
+	});
+
 	test('search: проект новее списка — список спрошен ещё раз; чужой проект — не чаще окна', async () => {
 		const w = timed();
 		await w.rt.projects();

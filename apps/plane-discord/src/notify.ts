@@ -353,11 +353,18 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 		if (routed.length === 0) return [answer(m.runNoChannel)];
 		const channels = routed.filter((r) => !threaded.has(r.channelId));
 		if (channels.length === 0) return [answer(m.runInThread)];
+		const noProject = (): Delivery[] => (
+			skip(event, 'unknown_project', 'error'),
+			[answer(m.runNoProject)]
+		);
+		// Before the item is read: Plane may refuse that read for a project it no longer lists, and the run still
+		// needs its answer.
+		if (!(await rt.lists(event.projectId))) return noProject();
 		const item = await rt.plane.getWorkItem(event.projectId, event.workItemId);
 		// As above: a label put on since the check hides the item here too.
 		if (isItemHidden(rt.tenant, item)) return (skip(event, 'hidden_label'), [answer(m.runHidden)]);
 		const key = await rt.keyOf(event.projectId, item.sequenceId);
-		if (key === null) return (skip(event, 'unknown_project', 'error'), [answer(m.runNoProject)]);
+		if (key === null) return noProject();
 		const url = workItemUrl(deps.planeWebUrl, rt.tenant.workspace, key);
 		let who = m.someone;
 		let quote: string | null = null;
