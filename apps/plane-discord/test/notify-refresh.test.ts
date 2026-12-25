@@ -8,7 +8,7 @@ import { CHANNEL, type OutMessage } from '../src/discord/rest.ts';
 import { createNotifier } from '../src/notify.ts';
 import type { ProjectSummary, StateSummary } from '../src/plane/client.ts';
 import type { PlaneEvent } from '../src/plane/webhook.ts';
-import { createRuntime } from '../src/runtime.ts';
+import { createRuntime, type TenantRuntime } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
 import { userMap } from '../src/text.ts';
 import { FakeDiscord } from './fake-discord.ts';
@@ -110,6 +110,8 @@ function world(opts: { projects: ProjectSummary[]; states?: StateSummary[] }) {
 	});
 	return { notify, discord, plane, runtime, asked, logs };
 }
+/** A pass of the item; with no hidden labels it asks Plane nothing. */
+const pass = async (rt: TenantRuntime) => (await rt.item(rt.project(PROJECT)!, ITEM))!;
 const snapshot = (stateId = S_STARTED) => ({
 	id: ITEM,
 	projectId: PROJECT,
@@ -152,7 +154,7 @@ const texts = (discord: FakeDiscord) =>
 describe('кэш проектов и состояний: обновление при промахе', () => {
 	test('проект есть в кэше → в обход кэша не спрашиваем', async () => {
 		const { notify, discord, runtime, asked } = world({ projects: [project] });
-		await runtime.keyOf(PROJECT, 1);
+		await runtime.lists(runtime.project(PROJECT)!);
 		await runAll(await notify(created));
 		expect(asked.projects).toBe(1);
 		expect(texts(discord)).toHaveLength(1);
@@ -160,7 +162,7 @@ describe('кэш проектов и состояний: обновление п
 
 	test('проекта нет в кэше, но он появился в Plane → второй запрос в обход кэша, доставка есть', async () => {
 		const { notify, discord, plane, runtime, asked } = world({ projects: [other] });
-		await runtime.keyOf(other.id, 1);
+		await runtime.lists(runtime.project(other.id)!);
 		plane.projects = [project];
 		await runAll(await notify(created));
 		expect(asked.projects).toBe(2);
@@ -183,7 +185,7 @@ describe('кэш проектов и состояний: обновление п
 
 	test('упоминание бота: проект появился после загрузки кэша → ответ про Discord, а не «проект не найден»', async () => {
 		const { notify, plane, runtime, asked } = world({ projects: [other] });
-		await runtime.keyOf(other.id, 1);
+		await runtime.lists(runtime.project(other.id)!);
 		plane.projects = [project];
 		await runAll(await notify(mention));
 		expect(asked.projects).toBe(2);
@@ -195,7 +197,7 @@ describe('кэш проектов и состояний: обновление п
 			projects: [project],
 			states: [started],
 		});
-		await runtime.state(PROJECT, S_STARTED);
+		await runtime.state(await pass(runtime), S_STARTED);
 		plane.states.set(PROJECT, [started, done]);
 		await runAll(await notify(closed));
 		expect(asked.states).toBe(2);
@@ -204,7 +206,7 @@ describe('кэш проектов и состояний: обновление п
 
 	test('состояние есть в кэше → в обход кэша не спрашиваем', async () => {
 		const { notify, runtime, asked } = world({ projects: [project] });
-		await runtime.state(PROJECT, S_DONE);
+		await runtime.state(await pass(runtime), S_DONE);
 		await notify(closed);
 		expect(asked.states).toBe(1);
 	});

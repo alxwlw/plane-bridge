@@ -1,42 +1,97 @@
-import { PlaneApiError, planeHttp } from '@alxwlw/plane-app/http';
+import { PlaneApiError, planeHttp, type Upsert } from '@alxwlw/plane-app/http';
 import { cached, cachedBy } from '@alxwlw/plane-kit/cache';
 
 import type { Tenant } from './config.ts';
 import { botTokenAuth, type Fetch } from './plane/auth.ts';
 import {
+	type CommentDetail,
 	type MemberSummary,
+	type NewComment,
+	type NewWorkItem,
 	type PlaneApi,
 	PlaneClient,
 	type ProjectSummary,
 	type StateSummary,
+	type WorkItem,
 } from './plane/client.ts';
 import { type UserMap, userMap, workItemKey } from './text.ts';
+import { sightOf, type VisibleItem, type VisibleProject } from './visibility.ts';
 
 export const CACHE_TTL_MS = 10 * 60_000;
 
-/** A lookup that misses its cache asks Plane again (`plane-kit/cache`): the callers never refresh anything. */
+/** `PlaneApi` for what the server may see: a pass stands for the pair of ids. There is no read of a work item here. */
+export type SeenPlane = {
+	botUserId(): Promise<string>;
+	getWorkItemModules(item: VisibleItem, moduleIds: readonly string[]): Promise<string[]>;
+	getComment(item: VisibleItem, commentId: string): Promise<CommentDetail>;
+	findWorkItemByExternalId(
+		project: VisibleProject,
+		source: string,
+		externalId: string,
+	): Promise<{ id: string } | null>;
+	createWorkItem(project: VisibleProject, item: NewWorkItem): Promise<Upsert>;
+	findCommentByExternalId(
+		item: VisibleItem,
+		source: string,
+		externalIds: readonly string[],
+	): Promise<{ id: string } | null>;
+	createComment(item: VisibleItem, comment: NewComment): Promise<Upsert>;
+	createRunActivity(runId: string, body: string): Promise<void>;
+};
+
+export type SeenWorkItem = WorkItem & VisibleItem;
+
+/**
+ * `lists`, `keyOf`, `state` and `members` ask Plane again when their cache misses (`plane-kit/cache`), so callers
+ * never refresh anything; `locate` walks the cached projects as they are, and reads of work items are not cached.
+ */
 export type TenantRuntime = {
 	tenant: Tenant;
-	plane: PlaneApi;
 	users: UserMap;
-	/** Projects to choose from: not archived. null while cold. Synchronous: a Discord modal has 3 s. */
+	/** Plane for what this server may see. Reads of a work item are below: they check it. */
+	plane: SeenPlane;
+	/** null: hidden from this server. Asks Plane nothing. */
+	project(projectId: string): VisibleProject | null;
+	/** Projects to choose from: visible, not archived. null while cold. Synchronous: a Discord modal has 3 s. */
 	offered(): ProjectSummary[] | null;
-	/** The project that holds an item known only by its id; null when no listed project has it. */
+	/** null: a hidden label. Reads the item only when its project has hidden labels. */
+	item(project: VisibleProject, workItemId: string): Promise<VisibleItem | null>;
+	/** The item as Plane has it now. null: a hidden label; an item Plane does not have throws its 404. */
+	read(project: VisibleProject, workItemId: string): Promise<SeenWorkItem | null>;
+	/** null: no such key, or hidden: the two look the same. */
+	readByKey(key: string): Promise<SeenWorkItem | null>;
+	/** The project that holds an item known only by its id, hidden or not: ask `project` before using it. */
 	locate(workItemId: string): Promise<string | null>;
-	/** Whether Plane lists the project. */
-	lists(projectId: string): Promise<boolean>;
+	/** Whether Plane lists the project, asked before an item of it is read: Plane may refuse that read. */
+	lists(project: VisibleProject): Promise<boolean>;
 	/** null: Plane does not list the project. */
-	keyOf(projectId: string, sequenceId: number): Promise<string | null>;
+	keyOf(item: VisibleItem, sequenceId: number): Promise<string | null>;
 	/** null: the project has no such state. */
-	state(projectId: string, stateId: string): Promise<StateSummary | null>;
+	state(item: VisibleItem, stateId: string): Promise<StateSummary | null>;
 	/** By id; an id that is not a member is left out. No ids, no request. */
 	members(ids: readonly string[]): Promise<ReadonlyMap<string, MemberSummary>>;
 };
 
 export type Runtime = TenantRuntime & {
 	/** Loads projects and the bot user in the background-friendly way: one promise, rejects on the first failure. */
-	warm: () => Promise<void>;
+	warm(): Promise<void>;
 };
+
+function seenPlane(plane: PlaneApi): SeenPlane {
+	return {
+		botUserId: () => plane.botUserId(),
+		getWorkItemModules: (item, moduleIds) =>
+			plane.getWorkItemModules(item.projectId, item.id, moduleIds),
+		getComment: (item, commentId) => plane.getComment(item.projectId, item.id, commentId),
+		findCommentByExternalId: (item, source, externalIds) =>
+			plane.findCommentByExternalId(item.projectId, item.id, source, externalIds),
+		createComment: (item, comment) => plane.createComment(item.projectId, item.id, comment),
+		findWorkItemByExternalId: (project, source, externalId) =>
+			plane.findWorkItemByExternalId(project.projectId, source, externalId),
+		createWorkItem: (project, item) => plane.createWorkItem(project.projectId, item),
+		createRunActivity: (runId, body) => plane.createRunActivity(runId, body),
+	};
+}
 
 export function createRuntime(
 	tenant: Tenant,
@@ -76,11 +131,26 @@ export function createRuntime(
 		const listed = (list: ProjectSummary[]) => list.find((p) => p.id === projectId);
 		return listed(await projects.get((list) => listed(list) !== undefined));
 	};
-	return {
+	// The rule is asked at call time, of the tenant the runtime holds then.
+	const sight = () => sightOf(runtime.tenant);
+	const read = async (project: VisibleProject, workItemId: string) =>
+		sight().item(await plane.getWorkItem(project.projectId, workItemId));
+	const runtime: Runtime = {
 		tenant,
-		plane,
+		plane: seenPlane(plane),
 		users: userMap(tenant.users),
-		offered: () => projects.last()?.filter((p) => !p.archived) ?? null,
+		project: (projectId) => sight().project(projectId),
+		offered: () =>
+			projects.last()?.filter((p) => !p.archived && sight().project(p.id) !== null) ?? null,
+		async item(project, workItemId) {
+			if (sight().labelled(project)) return read(project, workItemId);
+			return sight().item({ id: workItemId, projectId: project.projectId, labels: null });
+		},
+		read,
+		async readByKey(key) {
+			const found = await plane.getWorkItemByKey(key);
+			return found === null ? null : sight().item(found);
+		},
 		async locate(workItemId) {
 			for (const project of await projects.get()) {
 				try {
@@ -93,14 +163,15 @@ export function createRuntime(
 			}
 			return null;
 		},
-		lists: async (projectId) => (await listedProject(projectId)) !== undefined,
-		async keyOf(projectId, sequenceId) {
-			const project = await listedProject(projectId);
+		lists: async (project) => (await listedProject(project.projectId)) !== undefined,
+		async keyOf(item, sequenceId) {
+			const project = await listedProject(item.projectId);
 			return project === undefined ? null : workItemKey(project.identifier, sequenceId);
 		},
-		async state(projectId, stateId) {
+		async state(item, stateId) {
 			const listed = (list: StateSummary[]) => list.find((s) => s.id === stateId);
-			return listed(await states(projectId).get((list) => listed(list) !== undefined)) ?? null;
+			const cache = states(item.projectId);
+			return listed(await cache.get((list) => listed(list) !== undefined)) ?? null;
 		},
 		async members(ids) {
 			if (ids.length === 0) return new Map();
@@ -111,4 +182,5 @@ export function createRuntime(
 			await Promise.all([plane.botUserId(), projects.reload()]);
 		},
 	};
+	return runtime;
 }

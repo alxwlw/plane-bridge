@@ -14,7 +14,7 @@ import type { PlaneEvent } from './plane/webhook.ts';
 import type { TenantRuntime } from './runtime.ts';
 import { planeHtmlToDiscord, planeMentions } from './text.ts';
 import type { ThreadLinks } from './thread-links.ts';
-import { isHidden, isItemHidden, isItemHiddenById, mentionOwner } from './visibility.ts';
+import { mentionOwner, type VisibleItem } from './visibility.ts';
 
 export type NotifyDeps = {
 	runtimes: ReadonlyMap<string, TenantRuntime>;
@@ -26,7 +26,7 @@ export type NotifyDeps = {
 	log: Log;
 };
 
-type Item = { id: string; projectId: string; sequenceId: number; name: string };
+type Item = VisibleItem & { sequenceId: number; name: string };
 
 const QUOTE_MAX = 1000;
 
@@ -80,22 +80,19 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 	/** Channels of the project (and of the item's modules) that take `kind`; modules are asked only if the map has some. */
 	async function channelsFor(
 		rt: TenantRuntime,
-		projectId: string,
-		workItemId: string,
+		item: VisibleItem,
 		kind: EventKind,
 	): Promise<ChannelRoute[]> {
 		const moduleIds = [
 			...new Set(
 				rt.tenant.channels.flatMap((r) =>
-					r.projectId === projectId && r.moduleId !== null ? [r.moduleId] : [],
+					r.projectId === item.projectId && r.moduleId !== null ? [r.moduleId] : [],
 				),
 			),
 		];
 		const inModules =
-			moduleIds.length > 0
-				? await rt.plane.getWorkItemModules(projectId, workItemId, moduleIds)
-				: [];
-		return routesFor(rt.tenant, projectId, inModules).filter((r) => r.events.includes(kind));
+			moduleIds.length > 0 ? await rt.plane.getWorkItemModules(item, moduleIds) : [];
+		return routesFor(rt.tenant, item.projectId, inModules).filter((r) => r.events.includes(kind));
 	}
 
 	/**
@@ -166,7 +163,7 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 			skip(event, 'no_effect');
 			return [];
 		}
-		const key = await rt.keyOf(item.projectId, item.sequenceId);
+		const key = await rt.keyOf(item, item.sequenceId);
 		if (key === null) {
 			skip(event, 'unknown_project', 'error');
 			return [];
@@ -195,6 +192,7 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 	async function onCreated(
 		rt: TenantRuntime,
 		event: Extract<PlaneEvent, { kind: 'workitem.created' }>,
+		pass: VisibleItem,
 	): Promise<Delivery[]> {
 		const bot = await rt.plane.botUserId();
 		const m = messages(rt.tenant.locale);
@@ -209,13 +207,15 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 			planeMentions(item.descriptionHtml ?? ''),
 			m.mentionedInDescription,
 		);
-		const channels = await channelsFor(rt, item.projectId, item.id, 'created');
-		return assemble(rt, event, item, event.actorId, m.itemCreated, channels, recipients);
+		const channels = await channelsFor(rt, pass, 'created');
+		const seen = { ...pass, sequenceId: item.sequenceId, name: item.name };
+		return assemble(rt, event, seen, event.actorId, m.itemCreated, channels, recipients);
 	}
 
 	async function onUpdated(
 		rt: TenantRuntime,
 		event: Extract<PlaneEvent, { kind: 'workitem.updated' }>,
+		pass: VisibleItem,
 	): Promise<Delivery[]> {
 		const bot = await rt.plane.botUserId();
 		const m = messages(rt.tenant.locale);
@@ -246,17 +246,18 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 		// The parser sets exactly one of the three `previous` keys; none of them means the state field changed
 		// (old_value null → no previous state). Only a state change can close the item.
 		if (previous.assignees === undefined && previous.descriptionHtml === undefined) {
-			const now = await rt.state(item.projectId, item.stateId);
+			const now = await rt.state(pass, item.stateId);
 			if (!now) return (skip(event, 'unknown_state', 'error'), []);
 			if (now.group === 'completed' || now.group === 'cancelled') {
 				const before =
-					previous.stateId === undefined ? null : await rt.state(item.projectId, previous.stateId);
+					previous.stateId === undefined ? null : await rt.state(pass, previous.stateId);
 				if (before?.group !== now.group)
 					what = now.group === 'completed' ? m.itemClosed : m.itemCancelled;
 			}
 		}
-		const channels = what === null ? [] : await channelsFor(rt, item.projectId, item.id, 'closed');
-		return assemble(rt, event, item, event.actorId, what, channels, recipients);
+		const channels = what === null ? [] : await channelsFor(rt, pass, 'closed');
+		const seen = { ...pass, sequenceId: item.sequenceId, name: item.name };
+		return assemble(rt, event, seen, event.actorId, what, channels, recipients);
 	}
 
 	/** Comment → every bound thread of the item; empty text after the translation means no message. */
@@ -285,11 +286,10 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 	async function onComment(
 		rt: TenantRuntime,
 		event: Extract<PlaneEvent, { kind: 'comment.created' }>,
+		pass: VisibleItem,
 	): Promise<Delivery[]> {
 		const bot = await rt.plane.botUserId();
-		const html =
-			event.commentHtml ??
-			(await rt.plane.getComment(event.projectId, event.workItemId, event.commentId)).html;
+		const html = event.commentHtml ?? (await rt.plane.getComment(pass, event.commentId)).html;
 		const recipients = new Map<string, string>();
 		addRecipients(
 			rt,
@@ -304,9 +304,9 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 			if (inThreads.length === 0) skip(event, 'no_effect');
 			return inThreads;
 		}
-		const item = await rt.plane.getWorkItem(event.projectId, event.workItemId);
 		// The label may have come since the check of the event: this answer of Plane decides, threads included.
-		if (isItemHidden(rt.tenant, item)) return (skip(event, 'hidden_label'), []);
+		const item = await rt.read(pass, event.workItemId);
+		if (item === null) return (skip(event, 'hidden_label'), []);
 		return [
 			...(await assemble(rt, event, item, event.actorId, null, [], recipients)),
 			...inThreads,
@@ -331,11 +331,11 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 		);
 		if (owner !== rt.tenant.id) return (skip(event, 'not_owner'), []);
 		// A hidden project or item is hidden entirely: nothing goes to Discord, the run still gets a short neutral answer.
-		if (isHidden(rt.tenant, event.projectId))
-			return (skip(event, 'hidden_project'), [answer(m.runHidden)]);
-		let labelled: boolean;
+		const project = rt.project(event.projectId);
+		if (project === null) return (skip(event, 'hidden_project'), [answer(m.runHidden)]);
+		let pass: VisibleItem | null;
 		try {
-			labelled = await isItemHiddenById(rt, event.projectId, event.workItemId);
+			pass = await rt.item(project, event.workItemId);
 		} catch (error) {
 			// The queue drops a job refused like this at once, and no other tenant answers the run.
 			if (!(error instanceof PlaneApiError) || isRetryable(error)) throw error;
@@ -343,13 +343,13 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 			const { status } = planeFailure(error);
 			return (skip(event, 'label_unread', 'error', status), [answer(m.runHidden)]);
 		}
-		if (labelled) return (skip(event, 'hidden_label'), [answer(m.runHidden)]);
+		if (pass === null) return (skip(event, 'hidden_label'), [answer(m.runHidden)]);
 		// A bound thread repeats the comment through the thread sync, so sending a mention made in a comment to its
 		// channel would duplicate it. A mention made elsewhere is repeated by nobody.
 		const inThreads =
 			event.commentId === null ? [] : deps.links.ofItem(rt.tenant.id, event.workItemId);
 		const threaded = new Set(inThreads.map((t) => t.channelId));
-		const routed = await channelsFor(rt, event.projectId, event.workItemId, 'mention');
+		const routed = await channelsFor(rt, pass, 'mention');
 		if (routed.length === 0) return [answer(m.runNoChannel)];
 		const channels = routed.filter((r) => !threaded.has(r.channelId));
 		if (channels.length === 0) return [answer(m.runInThread)];
@@ -359,17 +359,17 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 		);
 		// Before the item is read: Plane may refuse that read for a project it no longer lists, and the run still
 		// needs its answer.
-		if (!(await rt.lists(event.projectId))) return noProject();
-		const item = await rt.plane.getWorkItem(event.projectId, event.workItemId);
+		if (!(await rt.lists(project))) return noProject();
 		// As above: a label put on since the check hides the item here too.
-		if (isItemHidden(rt.tenant, item)) return (skip(event, 'hidden_label'), [answer(m.runHidden)]);
-		const key = await rt.keyOf(event.projectId, item.sequenceId);
+		const item = await rt.read(project, event.workItemId);
+		if (item === null) return (skip(event, 'hidden_label'), [answer(m.runHidden)]);
+		const key = await rt.keyOf(item, item.sequenceId);
 		if (key === null) return noProject();
 		const url = workItemUrl(deps.planeWebUrl, rt.tenant.workspace, key);
 		let who = m.someone;
 		let quote: string | null = null;
 		if (event.commentId !== null) {
-			const found = await rt.plane.getComment(event.projectId, event.workItemId, event.commentId);
+			const found = await rt.plane.getComment(item, event.commentId);
 			const named = await people(rt, m, [found.actorId, ...planeMentions(found.html)]);
 			who = named.who(found.actorId);
 			const markdown = planeHtmlToDiscord(found.html, named.mention).trim();
@@ -397,26 +397,22 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 	return async (event) => {
 		const rt = deps.runtimes.get(event.tenant);
 		if (!rt) return (skip(event, 'unknown_tenant', 'error'), []);
+		if (event.kind === 'agent.mention') return onMention(rt, event);
 		// Hidden projects (the owner's decision 2026-10-23), projects outside `projects` and items with a hidden label:
 		// no topics, no DMs, no comments. A mention is answered in `onMention`.
-		if (event.kind !== 'agent.mention') {
-			const projectId = 'item' in event ? event.item.projectId : event.projectId;
-			if (isHidden(rt.tenant, projectId)) return (skip(event, 'hidden_project'), []);
-			// Before the labels are read: our own change needs nothing from Plane about the item.
-			if (await deps.links.isOwnActor(rt, event.actorId)) return (skip(event, 'own'), []);
-			const workItemId = 'item' in event ? event.item.id : event.workItemId;
-			if (await isItemHiddenById(rt, projectId, workItemId))
-				return (skip(event, 'hidden_label'), []);
-		}
+		const project = rt.project('item' in event ? event.item.projectId : event.projectId);
+		if (project === null) return (skip(event, 'hidden_project'), []);
+		// Before the labels are read: our own change needs nothing from Plane about the item.
+		if (await deps.links.isOwnActor(rt, event.actorId)) return (skip(event, 'own'), []);
+		const pass = await rt.item(project, 'item' in event ? event.item.id : event.workItemId);
+		if (pass === null) return (skip(event, 'hidden_label'), []);
 		switch (event.kind) {
 			case 'workitem.created':
-				return onCreated(rt, event);
+				return onCreated(rt, event, pass);
 			case 'workitem.updated':
-				return onUpdated(rt, event);
+				return onUpdated(rt, event, pass);
 			case 'comment.created':
-				return onComment(rt, event);
-			case 'agent.mention':
-				return onMention(rt, event);
+				return onComment(rt, event, pass);
 		}
 	};
 }

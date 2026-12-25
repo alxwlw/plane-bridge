@@ -7,6 +7,7 @@ import type { Log } from '@alxwlw/plane-kit/log';
 import { type Messages, messages } from '../i18n.ts';
 import { PlaneAuthError } from '../plane/auth.ts';
 import type { TenantRuntime } from '../runtime.ts';
+import type { VisibleItem } from '../visibility.ts';
 import { CHANNEL, DiscordApiError } from './rest.ts';
 
 export const REPLY = { PONG: 1, MESSAGE: 4, DEFERRED: 5, MODAL: 9 } as const;
@@ -81,10 +82,10 @@ export function failedEntry(
 
 export async function keyOf(
 	rt: TenantRuntime,
-	projectId: string,
+	item: VisibleItem,
 	sequenceId: number,
 ): Promise<string> {
-	const key = await rt.keyOf(projectId, sequenceId);
+	const key = await rt.keyOf(item, sequenceId);
 	if (key === null) throw new Failure(messages(rt.tenant.locale).projectNotInPlane);
 	return key;
 }

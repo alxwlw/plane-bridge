@@ -6,7 +6,6 @@ import { workItemCard } from '../card.ts';
 import { messages } from '../i18n.ts';
 import type { TenantRuntime } from '../runtime.ts';
 import type { ThreadLink } from '../thread-links.ts';
-import { isHidden, isItemHidden } from '../visibility.ts';
 import { PLANE_KEY_OPTION } from './commands.ts';
 import type { InteractionDeps } from './interactions.ts';
 import {
@@ -52,11 +51,10 @@ export function createSlashCommands(env: SlashEnv): {
 	/** `/plane KEY`: the public card, or a private note after the public placeholder is withdrawn. */
 	async function runCard(rt: TenantRuntime, key: string, token: string): Promise<void> {
 		const m = messages(rt.tenant.locale);
-		const item = await rt.plane.getWorkItemByKey(key);
 		// A hidden project or item answers like a missing one: a public card must not confirm its keys.
-		if (item === null || isHidden(rt.tenant, item.projectId) || isItemHidden(rt.tenant, item))
-			throw new Failure(m.keyNotFound(key));
-		const state = await rt.state(item.projectId, item.stateId);
+		const item = await rt.readByKey(key);
+		if (item === null) throw new Failure(m.keyNotFound(key));
+		const state = await rt.state(item, item.stateId);
 		// Names are fetched only for those who are not in the user table.
 		const members = await rt.members(
 			item.assignees.filter((id) => rt.users.toDiscord(id) === null),
@@ -130,10 +128,10 @@ export function createSlashCommands(env: SlashEnv): {
 		try {
 			const projectId = await deps.links.projectOf(rt, holder);
 			// The key of a hidden project or item is not shown, even in a private reply.
-			if (projectId === null || isHidden(rt.tenant, projectId)) return null;
-			const other = await rt.plane.getWorkItem(projectId, holder.workItemId);
-			if (isItemHidden(rt.tenant, other)) return null;
-			return await rt.keyOf(other.projectId, other.sequenceId);
+			const project = projectId === null ? null : rt.project(projectId);
+			if (project === null) return null;
+			const other = await rt.read(project, holder.workItemId);
+			return other === null ? null : await rt.keyOf(other, other.sequenceId);
 		} catch {
 			return null;
 		}
@@ -148,9 +146,9 @@ export function createSlashCommands(env: SlashEnv): {
 		base: Record<string, string>,
 	): Promise<string> {
 		const m = messages(rt.tenant.locale);
-		const item = await rt.plane.getWorkItemByKey(key);
 		// A hidden project or item answers like a missing one: its keys are not confirmed from Discord.
-		if (item === null || isHidden(rt.tenant, item.projectId) || isItemHidden(rt.tenant, item)) {
+		const item = await rt.readByKey(key);
+		if (item === null) {
 			await withdraw(token, base, `${m.keyNotFound(key)}.`);
 			return 'not_found';
 		}

@@ -260,6 +260,16 @@ describe('createInteractionHandler: ветви, которые легко пот
 		expect(edits(w)).toEqual(['Этого проекта нет в списке, вызови команду ещё раз.']);
 	});
 
+	test('проект канала скрыли между открытием формы и отправкой → отказ, задачи нет', async () => {
+		const w = await setup();
+		const { customId } = await open(w);
+		w.rt.tenant.hiddenProjects = [P_LAB];
+		await submitCreate(w, customId, { title: 'T' });
+		await w.settle();
+		expect(w.plane.createdItems).toEqual([]);
+		expect(edits(w)).toEqual(['Для этого проекта создание задач из Discord отключено.']);
+	});
+
 	test('«добавить в задачу» в канале скрытого проекта открывает модалку: решает ключ, а не канал', async () => {
 		const w = await setup();
 		w.rt.tenant.hiddenProjects = [P_LAB];

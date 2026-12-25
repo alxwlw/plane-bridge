@@ -4,7 +4,7 @@ import type { Database } from 'bun:sqlite';
 
 import type { GatewayMessage } from './discord/gateway.ts';
 import { DiscordApiError } from './discord/rest.ts';
-import type { TenantRuntime } from './runtime.ts';
+import type { SeenPlane, TenantRuntime } from './runtime.ts';
 
 export type ThreadLink = {
 	tenant: string;
@@ -159,7 +159,7 @@ export class ThreadLinks {
 	}
 
 	/** True when our own bot made the change in Plane. */
-	async isOwnActor(rt: TenantRuntime, actorId: string): Promise<boolean> {
+	async isOwnActor(rt: { plane: Pick<SeenPlane, 'botUserId'> }, actorId: string): Promise<boolean> {
 		return (await rt.plane.botUserId()) === actorId;
 	}
 
