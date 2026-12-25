@@ -392,8 +392,9 @@ docker exec <container> bun scripts/list-channels.ts       # id, type, parent an
   lost.
 - **Queue** is in memory: a restart drops the deliveries not sent within the 8 s of the stop. A send that gets no
   answer, a 429 that outlasts the waits Discord asks for, or a 5xx is tried three more times (after 1, 5 and
-  30 seconds) and then dropped with `job.dropped`: a Discord outage longer than that loses the message. Any other
-  refusal drops it at once. A Discord form open in a modal is also in memory; after a restart it answers "The form has expired, run the command again.", and the command is run again.
+  30 seconds) and then dropped with `job.dropped`: a Discord outage longer than that loses the message. Any
+  refusal not described here or under thread sync drops it at once. A Discord form open in a modal is also in memory;
+  after a restart it answers "The form has expired, run the command again.", and the command is run again.
 - **Retries do not post twice.** Discord may have done the work of an attempt whose answer was lost. A DM, a message
   into a text channel and a message into an existing forum post carry a nonce, by which Discord drops a repeat for a
   few minutes. A new forum post takes no nonce: the retry looks for it among the server's active threads (made by the
