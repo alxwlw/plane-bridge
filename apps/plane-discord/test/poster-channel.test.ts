@@ -483,3 +483,31 @@ describe('the type of a channel', () => {
 		expect(sentTo(w.discord)).toEqual([TEXT]);
 	});
 });
+
+describe('the clock', () => {
+	test('a poster built without one dates its attempts by the system clock', async () => {
+		const w = forum();
+		// the post gets its id from the same system clock the poster must read on its own
+		w.discord.now = Date.now;
+		w.discord.lostResponse.set('createForumPost', lost());
+		const poster = createPoster({
+			discord: w.discord,
+			applicationId: w.discord.applicationId,
+			links: w.links,
+			log: (e) => w.logs.push(e),
+		});
+		await w.deliver(
+			poster.toChannel(
+				'issue.created:x',
+				{
+					tenant: { id: 'initech', guildId: GUILD },
+					channelId: FORUM,
+					item: { id: ITEM, projectId: PROJECT, key: 'LAB-41', name: 'Название' },
+				},
+				{ content: CHANNEL_TEXT },
+			),
+		);
+		expect(w.discord.callsOf('createForumPost')).toHaveLength(1);
+		expect(boundThreads(w.links)).toHaveLength(1);
+	});
+});
