@@ -16,13 +16,14 @@ const GROUP_RANK: Readonly<Record<string, number>> = {
 	started: 2,
 	completed: 3,
 };
-/** `cancelled` and anything unknown sort after `completed`; none of them is ever a target. */
-const OTHER_RANK = 4;
 const MOVABLE_GROUPS = new Set(['backlog', 'unstarted', 'started']);
 
-/** Order of states by `[group rank, sequence]`; negative — `a` comes first. */
+/**
+ * Order of states by `[group rank, sequence]`; negative — `a` comes first. Only targets and movable states are
+ * compared, and each of their groups has a rank: `cancelled` and unknown groups never get here.
+ */
 function compareStates(a: StateSummary, b: StateSummary): number {
-	const rank = (s: StateSummary) => GROUP_RANK[s.group] ?? OTHER_RANK;
+	const rank = (s: StateSummary) => GROUP_RANK[s.group] as number;
 	return rank(a) - rank(b) || a.sequence - b.sequence;
 }
 

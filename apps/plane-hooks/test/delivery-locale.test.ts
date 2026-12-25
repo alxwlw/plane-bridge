@@ -61,6 +61,19 @@ describe('delivery notes by locale', () => {
 		);
 	});
 
+	test('a PR whose url is no web address is left out of the note', async () => {
+		const w = deliveryWorld({ tenant: tenantOf({ locale: 'en' }) });
+		w.gh.commit('a0', [], 'init').commit('a1', ['a0'], 'ENG-1 change (#1)');
+		const url = 'ssh://git.example.com/acme/api/1';
+		w.gh.pull({ repo: REPO, number: 1, title: 'ENG-1 change', url }).mergePull(REPO, 1, 'a1');
+		const id = w.item('ENG-1', 'In Review');
+		w.cursor.set(REPO, 'staging', 'a0');
+		await w.delivery.deploy(fact('a1'));
+		expect(noteOf(w, id, 'deployed', 'a1')).toBe(
+			'<p>Deployed: <code>acme/api</code> → staging · <code>a1</code> · <a href="https://github.com/acme/api/actions/runs/1">run</a></p>',
+		);
+	});
+
 	test('notes escape interpolated values the same way in both languages', async () => {
 		for (const l of LOCALES) {
 			const { deployed, rolledBack } = await deployAndRollBack(l, 'a<b&"c');
