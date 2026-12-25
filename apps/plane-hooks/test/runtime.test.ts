@@ -71,8 +71,10 @@ function setup(tenants: Tenant[], installed: Record<string, string[]> = {}) {
 	};
 }
 
-/** A delivery of the PR `acme/api#1`, which names ENG-1. */
-function pullEvent(over: { merged?: boolean; mergeSha?: string | null } = {}): PullEvent {
+/** A delivery of the PR `acme/api#1`, which names ENG-1 unless the title says otherwise. */
+function pullEvent(
+	over: { title?: string; merged?: boolean; mergeSha?: string | null } = {},
+): PullEvent {
 	return {
 		kind: 'pull_request',
 		appId: 1_000_001,
@@ -170,6 +172,16 @@ describe('runtime: кеши и предупреждения', () => {
 		expect([count('listProjects'), count('listStates')]).toEqual([2, 2]);
 	});
 
+	test('states are cached per project: each work item moves within its own', async () => {
+		const w = setup([tenantOf()], { acme: ['acme/api'] });
+		const eng = w.plane.addWorkItem('ENG-1', 'In Progress');
+		const qa = w.plane.addWorkItem('QA-2', 'In Progress');
+		await acme(w).delivery.pullRequest(pullEvent({ title: 'ENG-1 QA-2 change' }));
+		expect(w.plane.calls.filter((call) => call === 'listStates')).toHaveLength(2);
+		const stateOf = (id: string) => w.plane.workItems.find((item) => item.id === id)?.state;
+		expect([stateOf(eng), stateOf(qa)]).toEqual(['eng-in-review', 'qa-in-review']);
+	});
+
 	test('a warning of delivery reaches the log of the runtime', async () => {
 		// The App of the owner is installed nowhere.
 		const w = setup([tenantOf()]);
@@ -222,8 +234,9 @@ describe('runtime: кеши и предупреждения', () => {
 		const { delivery } = acme(w);
 		const hub = w.hub('acme') as FakeGitHub;
 		w.plane.addWorkItem('ENG-1', 'In Progress');
-		hub.commit('s0', [], 'ENG-1 change');
-		const merged = pullEvent({ merged: true, mergeSha: 's0' });
+		w.plane.addWorkItem('ENG-2', 'In Progress');
+		hub.commit('s0', [], 'ENG-1 ENG-2 change');
+		const merged = pullEvent({ title: 'ENG-1 ENG-2 change', merged: true, mergeSha: 's0' });
 		const listed = () =>
 			hub.calls.filter((call) => call === 'listDeployments acme/api production 20').length;
 		await delivery.pullRequest(merged);
