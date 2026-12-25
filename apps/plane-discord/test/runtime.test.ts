@@ -9,7 +9,7 @@ const row = (id: string) => ({ id, identifier: id.toUpperCase(), name: id });
 function world() {
 	let clock = 1_000_000;
 	const hits: string[] = [];
-	let projects = [row('a')];
+	let projects: Array<ReturnType<typeof row> & { archived_at?: string }> = [row('a')];
 	let failProjects = false;
 	let states = [{ id: 's1', name: 'Todo', group: 'backlog' }];
 	const fetch = async (url: string, init: RequestInit): Promise<Response> => {
@@ -163,5 +163,12 @@ describe('createRuntime: projectsCached и warm', () => {
 		await w.runtime.warm();
 		expect(w.runtime.projectsCached()?.map((p) => p.id)).toEqual(['a', 'b']);
 		expect((await w.runtime.projects()).map((p) => p.id)).toEqual(['a', 'b']);
+	});
+
+	test.failing('архивный проект не предлагается', async () => {
+		const w = world();
+		w.setProjects([row('a'), { ...row('b'), archived_at: '2026-01-01T00:00:00Z' }]);
+		await w.runtime.warm();
+		expect(w.runtime.projectsCached()?.map((p) => p.id)).toEqual(['a']);
 	});
 });

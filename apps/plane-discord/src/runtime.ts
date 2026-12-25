@@ -6,6 +6,7 @@ import type { TenantRuntime } from './notify.ts';
 import { botTokenAuth, type Fetch } from './plane/auth.ts';
 import {
 	type MemberSummary,
+	type PlaneApi,
 	PlaneClient,
 	type ProjectSummary,
 	type StateSummary,
@@ -48,26 +49,35 @@ export type Runtime = TenantRuntime & {
 
 export function createRuntime(
 	tenant: Tenant,
-	options: { planeUrl: string; fetch?: Fetch; now?: () => number; minGapMs?: number },
+	options: {
+		planeUrl: string;
+		fetch?: Fetch;
+		now?: () => number;
+		minGapMs?: number;
+		/** A ready client, used instead of the one built from the tenant. */
+		plane?: PlaneApi;
+	},
 ): Runtime {
 	const now = options.now ?? (() => Date.now());
 	const minGapMs = options.minGapMs ?? MISS_REFRESH_MS;
-	const plane = new PlaneClient(
-		planeHttp({
-			planeUrl: options.planeUrl,
-			workspace: tenant.workspace,
-			fetch: options.fetch,
-			auth: botTokenAuth({
+	const plane =
+		options.plane ??
+		new PlaneClient(
+			planeHttp({
 				planeUrl: options.planeUrl,
-				clientId: tenant.auth.clientId,
-				clientSecret: tenant.auth.clientSecret,
-				appInstallationId: tenant.auth.appInstallationId,
+				workspace: tenant.workspace,
 				fetch: options.fetch,
-				now,
+				auth: botTokenAuth({
+					planeUrl: options.planeUrl,
+					clientId: tenant.auth.clientId,
+					clientSecret: tenant.auth.clientSecret,
+					appInstallationId: tenant.auth.appInstallationId,
+					fetch: options.fetch,
+					now,
+				}),
 			}),
-		}),
-		tenant.auth.appInstallationId,
-	);
+			tenant.auth.appInstallationId,
+		);
 	let lastProjects: ProjectSummary[] | null = null;
 	const projects = refreshable(
 		() => plane.listProjects(),

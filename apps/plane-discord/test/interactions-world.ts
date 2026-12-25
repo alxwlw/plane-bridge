@@ -6,8 +6,8 @@ import { messages } from '../src/i18n.ts';
 import { createInteractionHandler } from '../src/discord/interactions.ts';
 import type { TenantRuntime } from '../src/notify.ts';
 import { type PlaneApi, type ProjectSummary } from '../src/plane/client.ts';
+import { createRuntime } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
-import { userMap } from '../src/text.ts';
 import type { ThreadLink } from '../src/thread-links.ts';
 import {
 	commandPayload,
@@ -85,7 +85,8 @@ export async function setup(
 ) {
 	const signer = await makeSigner();
 	const plane = new FakePlane();
-	plane.projects = [LAB, ENG, HIDDEN];
+	// What Plane lists is what the runtimes are warmed with; `cached: null` leaves them cold.
+	plane.projects = opts.cached ?? [LAB, ENG, HIDDEN];
 	const planeCalls: string[] = [];
 	// Every PlaneApi method is counted, so "no Plane call" is a claim about the real call surface.
 	const countedPlane = new Proxy(plane, {
@@ -102,18 +103,19 @@ export async function setup(
 	const store = opts.store ?? new Store(':memory:');
 	const logs: LogEntry[] = [];
 	const t = { ...tenant(), locale: opts.locale ?? 'ru' };
-	const rt: TenantRuntime = {
-		tenant: t,
-		plane: countedPlane,
-		users: userMap(t.users),
-		projects: async () => plane.projects,
-		states: async (projectId) => plane.states.get(projectId) ?? [],
-		members: async () => plane.members,
-	};
-	const rt2: TenantRuntime = {
-		...rt,
-		tenant: { ...tenant(), id: 'umbrella', guildId: OTHER_GUILD, channels: [], users: [] },
-	};
+	let clock = 1_000_000;
+	const runtimeOf = (of: Tenant) =>
+		createRuntime(of, { planeUrl: PLANE_URL, plane: countedPlane, now: () => clock });
+	const rt = runtimeOf(t);
+	const rt2 = runtimeOf({
+		...tenant(),
+		id: 'umbrella',
+		guildId: OTHER_GUILD,
+		channels: [],
+		users: [],
+	});
+	if (opts.cached !== null) await Promise.all([rt.warm(), rt2.warm()]);
+	planeCalls.length = 0;
 	const pending: Promise<void>[] = [];
 	const log = opts.throwingLog
 		? jsonLog((line) => {
@@ -147,7 +149,6 @@ export async function setup(
 		} as unknown as TenantRuntime;
 		return links.projectOf(noLookup, link);
 	};
-	let clock = 1_000_000;
 	let nonces = 0;
 	const handler = createInteractionHandler({
 		publicKey: signer.publicKey,
@@ -159,7 +160,7 @@ export async function setup(
 		store,
 		links,
 		planeWebUrl: opts.planeWebUrl ?? PLANE_URL,
-		projectsCached: () => (opts.cached === undefined ? [LAB, ENG, HIDDEN] : opts.cached),
+		projectsCached: (tenantId) => (tenantId === rt.tenant.id ? rt : rt2).projectsCached(),
 		log,
 		...(opts.realClockAndNonce === true ? {} : { now: () => clock, nonce: () => `n${++nonces}` }),
 		defer: (work) => void pending.push(work()),

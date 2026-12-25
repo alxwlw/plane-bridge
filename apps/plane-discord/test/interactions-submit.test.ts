@@ -367,7 +367,8 @@ describe('createInteractionHandler: отправка формы «создать
 	});
 
 	test('проект исчез из Plane между формой и отправкой → «проект не найден в Plane»', async () => {
-		const w = await setup();
+		// Cold: the list is loaded on submit, after Plane has changed.
+		const w = await setup({ cached: null });
 		const { customId } = await open(w);
 		w.plane.projects = [ENG];
 		await submitCreate(w, customId, { title: 'X' });
@@ -596,7 +597,7 @@ describe('createInteractionHandler: create replies in English', () => {
 		await boom.settle();
 		expect(edited(boom)).toEqual(['Failed: internal error.']);
 
-		const gone = await setup({ locale: 'en' });
+		const gone = await setup({ locale: 'en', cached: null });
 		const fifth = await open(gone);
 		gone.plane.projects = [];
 		await submitCreate(gone, fifth.customId, { title: 'Fix login' });

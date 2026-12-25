@@ -3,10 +3,10 @@ import type { LogEntry } from '@alxwlw/plane-kit/log';
 import type { ChannelRoute, Tenant } from '../src/config.ts';
 import { createPoster, type Delivery } from '../src/discord/poster.ts';
 import { CHANNEL, type OutMessage } from '../src/discord/rest.ts';
-import { createNotifier, type TenantRuntime } from '../src/notify.ts';
+import { createNotifier } from '../src/notify.ts';
 import type { PlaneEvent, WorkItemSnapshot } from '../src/plane/webhook.ts';
+import { createRuntime } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
-import { userMap } from '../src/text.ts';
 import type { ThreadLinks } from '../src/thread-links.ts';
 import { FakeDiscord } from './fake-discord.ts';
 import { FakePlane } from './fake-plane.ts';
@@ -151,14 +151,8 @@ export function build(
 		applicationId: discord.applicationId,
 		log: (e) => logs.push(e),
 	});
-	const runtimeOf = (t: Tenant): TenantRuntime => ({
-		tenant: t,
-		plane,
-		users: userMap(t.users),
-		projects: () => plane.listProjects(),
-		states: (projectId) => plane.listStates(projectId),
-		members: () => plane.listMembers(),
-	});
+	const runtimeOf = (t: Tenant) =>
+		createRuntime(t, { planeUrl: urls.planeUrl ?? PLANE_URL, plane, now: () => clock.t });
 	const poster = createPoster({
 		discord,
 		applicationId: discord.applicationId,
