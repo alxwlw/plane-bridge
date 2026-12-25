@@ -11,13 +11,16 @@ import {
 	type World,
 } from './interactions-world.ts';
 import {
+	agentMention,
 	bindThread,
 	CAROL,
 	comment,
 	created,
 	FORUM,
 	ID,
+	ITEM,
 	mentionTag,
+	PROJECT,
 	runAll,
 	sent,
 	setup as notifier,
@@ -100,6 +103,23 @@ describe('what appeared in Plane after the cache was filled', () => {
 			content: '@Eve',
 			username: 'Dave',
 		});
+	});
+
+	test('a new member who mentions the bot in a comment is named', async () => {
+		const w = notifier([route(TEXT)]);
+		await runAll(await w.notify(created({}, CAROL)));
+		w.plane.members = [...w.plane.members, member(DAVE, 'Dave')];
+		w.plane.comments.push({
+			id: ID(200),
+			html: '<p>Привет</p>',
+			actorId: DAVE,
+			externalSource: null,
+			externalId: null,
+			projectId: PROJECT,
+			workItemId: ITEM,
+		});
+		await runAll(await w.notify(agentMention()));
+		expect(sent(w.discord)[1]?.[1].content).toContain('Упомянули бота · Dave\n');
 	});
 
 	test('/plane names a new assignee', async () => {
