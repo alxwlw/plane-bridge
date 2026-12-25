@@ -195,6 +195,30 @@ describe('/plane-link', () => {
 		]);
 	});
 
+	for (const [label, itemId] of [
+		['той же задачей', 'w40'],
+		['другой задачей', 'w41'],
+	] as const)
+		test.failing(
+			`/plane-link: тред записан под прежним id тенанта с ${label} → привязан заново`,
+			async () => {
+				const w = await setup();
+				seed(w, { id: 'w40', seq: 40 });
+				seed(w, { id: 'w41', seq: 41, name: 'Другое' });
+				w.store.putThread('renamed', itemId, MAPPED, THREAD, P_LAB);
+				await link(w, 'LAB-40');
+				await w.settle();
+				expect(w.store.findByThread(THREAD)).toEqual({
+					tenant: 'initech',
+					projectId: P_LAB,
+					workItemId: 'w40',
+					channelId: MAPPED,
+				});
+				expect(w.discord.callsOf('editOriginal')).toHaveLength(1);
+				expect(w.discord.callsOf('followup')).toEqual([]);
+			},
+		);
+
 	test('/plane-link → бот входит в тред перед привязкой (в приватном треде тоже)', async () => {
 		const w = await setup();
 		seed(w, { id: 'w40', seq: 40 });
