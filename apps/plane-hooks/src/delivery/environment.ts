@@ -12,16 +12,17 @@ export function recentDeployments(
 	return github.listDeployments(repo, environment, RECENT_DEPLOYMENTS);
 }
 
-/** The newest of them that succeeded, among those `accept` lets through; null — none. */
+/** The newest of them that succeeded, among those `accept` lets through; `at` — when it succeeded. null — none. */
 export async function lastSuccess(
 	github: GitHubApi,
 	repo: string,
 	environment: string,
 	accept: (deployment: Deployment) => boolean = () => true,
-): Promise<Deployment | null> {
+): Promise<(Deployment & { at: string }) | null> {
 	for (const deployment of await recentDeployments(github, repo, environment)) {
 		if (!accept(deployment)) continue;
-		if ((await github.latestState(repo, deployment.id)) === 'success') return deployment;
+		const status = await github.latestStatus(repo, deployment.id);
+		if (status?.state === 'success') return { ...deployment, at: status.at };
 	}
 	return null;
 }
@@ -30,6 +31,8 @@ export async function lastSuccess(
 export type Environments = {
 	/** Does the environment run a commit that contains `sha`? Nothing known of the environment — false. */
 	contains(repo: string, environment: string, sha: string): Promise<boolean>;
+	/** This event is a deploy: from here on the environment runs `sha`, whatever the cursor and GitHub say. */
+	arrived(repo: string, environment: string, sha: string): void;
 };
 
 /** `ask` once per key; a failed lookup is not an answer, so the next ask repeats it. */
@@ -47,18 +50,39 @@ function kept<T>(): (key: readonly string[], ask: () => Promise<T>) => Promise<T
 	};
 }
 
-export function environmentsOf(deps: Pick<EventDeps, 'github'>): Environments {
-	/** The deployment an environment runs. */
-	const standing = kept<Deployment | null>();
+/**
+ * The commit an environment runs: that of the later of the last deploy the hub handled (the cursor) and the last
+ * successful one GitHub records, GitHub's when both carry one time. The cursor alone knows of a promote, GitHub
+ * alone of a deploy whose delivery was lost. Neither — null.
+ */
+async function runningSha(
+	github: GitHubApi,
+	cursors: EventDeps['cursor'],
+	repo: string,
+	environment: string,
+): Promise<string | null> {
+	const recorded = await lastSuccess(github, repo, environment);
+	const cursor = cursors.get(repo, environment);
+	if (recorded === null) return cursor?.sha ?? null;
+	if (cursor === null || Date.parse(recorded.at) >= Date.parse(cursor.at)) return recorded.sha;
+	return cursor.sha;
+}
+
+export function environmentsOf(deps: Pick<EventDeps, 'github' | 'cursor'>): Environments {
+	/** The deploy of the event itself: its cursor is written only when the event is done. */
+	const arrivals = new Map<string, string>();
+	const standing = kept<string | null>();
 	const contained = kept<boolean>();
 	const check = async (repo: string, environment: string, sha: string): Promise<boolean> => {
 		const github = await deps.github(repo);
 		if (!github) return false;
-		const running = await standing([repo, environment], () =>
-			lastSuccess(github, repo, environment),
-		);
+		const running =
+			arrivals.get(JSON.stringify([repo, environment])) ??
+			(await standing([repo, environment], () =>
+				runningSha(github, deps.cursor, repo, environment),
+			));
 		if (running === null) return false;
-		const comparison = await github.compare(repo, sha, running.sha);
+		const comparison = await github.compare(repo, sha, running);
 		return (
 			comparison !== null && (comparison.status === 'ahead' || comparison.status === 'identical')
 		);
@@ -66,5 +90,8 @@ export function environmentsOf(deps: Pick<EventDeps, 'github'>): Environments {
 	return {
 		contains: (repo, environment, sha) =>
 			contained([repo, environment, sha], () => check(repo, environment, sha)),
+		arrived: (repo, environment, sha) => {
+			arrivals.set(JSON.stringify([repo, environment]), sha);
+		},
 	};
 }

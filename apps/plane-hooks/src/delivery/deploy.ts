@@ -183,6 +183,8 @@ export async function handleDeploy(deps: EventDeps, fact: DeployFact): Promise<D
 		deps.cursor.set(fact.repo, fact.environment, fact.sha, fact.at);
 		return result('identical');
 	}
+	// The cursor still names the previous commit; before the first move the environment is known to run this one.
+	deps.environments.arrived(fact.repo, fact.environment, fact.sha);
 
 	const out = result(range.action);
 	const m = deps.messages;

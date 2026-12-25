@@ -129,7 +129,7 @@ describe('what an environment runs decides where a merged PR stands', () => {
 			'listDeployments acme/api production 20',
 			'listDeployments acme/api staging 20',
 		]);
-		expect(calls('latestState')).toEqual([`latestState acme/api ${deploymentId}`]);
+		expect(calls('latestStatus')).toEqual([`latestStatus acme/api ${deploymentId}`]);
 		// Each merge commit is still compared with what runs.
 		expect(calls('compare')).toEqual(['compare acme/api c1...c2', 'compare acme/api c2...c2']);
 	});
@@ -237,7 +237,7 @@ describe('a promote GitHub has no record of', () => {
 		/** A deploy GitHub records: a successful deployment, then its event. */
 		const deploy = (name: 'api' | 'web', sha: string, h: number) => {
 			const repo = `acme/${name}`;
-			const deploymentId = w.gh.deploy(repo, 'production', sha, 'success');
+			const deploymentId = w.gh.deploy(repo, 'production', sha, 'success', undefined, hour(h));
 			return handle({ repo, sha, at: hour(h), deploymentId });
 		};
 		/** A promote: the event alone, GitHub has no deployment for it. */
@@ -258,12 +258,9 @@ describe('a promote GitHub has no record of', () => {
 		return w.stateOf(w.id);
 	}
 
-	test.failing(
-		'a task whose PR was promoted away does not reach Done with the other repository',
-		async () => {
-			expect(await apiTakenBack('promote')).toBe('eng-in-review');
-		},
-	);
+	test('a task whose PR was promoted away does not reach Done with the other repository', async () => {
+		expect(await apiTakenBack('promote')).toBe('eng-in-review');
+	});
 
 	test('the same way back through a new GitHub deployment holds it', async () => {
 		expect(await apiTakenBack('deploy')).toBe('eng-in-review');
@@ -283,8 +280,36 @@ describe('a promote GitHub has no record of', () => {
 		const w = production(true);
 		await w.deploy('api', 'a0', 0);
 		await w.deploy('web', 'b0', 1);
-		w.gh.deploy('acme/api', 'production', 'a1', 'success');
+		w.gh.deploy('acme/api', 'production', 'a1', 'success', undefined, hour(2));
+		await w.deploy('web', 'b1', 3);
+		expect(w.stateOf(w.id)).toBe('eng-done');
+	});
+
+	test("at the same time GitHub's record wins", async () => {
+		const w = production(true);
+		w.cursor.set('acme/api', 'production', 'a0', hour(1));
+		w.gh.deploy('acme/api', 'production', 'a1', 'success', undefined, hour(1));
 		await w.deploy('web', 'b1', 2);
 		expect(w.stateOf(w.id)).toBe('eng-done');
+	});
+
+	test('with every recorded deployment failed the cursor still knows', async () => {
+		const w = production(true);
+		w.cursor.set('acme/api', 'production', 'a1');
+		for (let i = 0; i < 20; i++) w.gh.deploy('acme/api', 'production', 'a0', 'failure');
+		await w.deploy('web', 'b1', 2);
+		expect(w.stateOf(w.id)).toBe('eng-done');
+	});
+
+	test('a deploy counts for its own environment before the cursor is written', async () => {
+		const w = production(false);
+		await w.deploy('api', 'a0', 0);
+		await w.deploy('api', 'a1', 1);
+		await w.plane.setWorkItemState('p-eng', w.id, 'eng-in-review');
+		await w.promote('a0', 2);
+		const before = w.gh.calls.length;
+		await w.promote('a1', 3);
+		expect(w.stateOf(w.id)).toBe('eng-done');
+		expect(w.gh.calls.slice(before)).not.toContain('listDeployments acme/api production 20');
 	});
 });

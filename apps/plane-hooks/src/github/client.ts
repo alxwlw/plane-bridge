@@ -54,7 +54,11 @@ export interface GitHubApi {
 	compare(repo: string, base: string, head: string): Promise<Comparison | null>;
 	/** Newest first, at most `limit` (pages of 100). */
 	listDeployments(repo: string, environment: string, limit: number): Promise<Deployment[]>;
-	latestState(repo: string, deploymentId: number): Promise<DeploymentState | null>;
+	/** The newest status of a deployment and when it was set (ISO); none yet — null. */
+	latestStatus(
+		repo: string,
+		deploymentId: number,
+	): Promise<{ state: DeploymentState; at: string } | null>;
 	createDeployment(
 		repo: string,
 		input: { sha: string; environment: string; description: string },
@@ -337,14 +341,18 @@ export function createGitHubClient(options: GitHubClientOptions): GitHubApi {
 			return out.slice(0, limit);
 		},
 
-		async latestState(repo, deploymentId) {
+		async latestStatus(repo, deploymentId) {
 			const path = `${repoPath(repo)}/deployments/${deploymentId}/statuses?per_page=1`;
 			const res = await call('GET', path);
 			const [first] = list(res.body, 'statuses');
 			if (first === undefined) return null;
-			const state = str(recordAt(first, 'status'), 'state', 'status');
+			const status = recordAt(first, 'status');
+			const state = str(status, 'state', 'status');
 			if (!DEPLOYMENT_STATES.includes(state)) throw shape('GET', 'statuses', 'state');
-			return state as DeploymentState;
+			const created = status.created_at;
+			const at = typeof created === 'string' ? Date.parse(created) : Number.NaN;
+			if (Number.isNaN(at)) throw shape('GET', 'statuses', 'created_at');
+			return { state: state as DeploymentState, at: new Date(at).toISOString() };
 		},
 
 		async createDeployment(repo, input) {

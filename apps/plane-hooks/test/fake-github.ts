@@ -10,7 +10,7 @@ import type {
 
 const COMPARE_MAX_COMMITS = 250;
 
-type StoredDeployment = Deployment & { states: DeploymentState[] };
+type StoredDeployment = Deployment & { states: Array<{ state: DeploymentState; at: string }> };
 
 /** One status written with `createDeploymentStatus`: what GitHub would send back as `deployment_status`. */
 export type SentStatus = {
@@ -30,6 +30,8 @@ export class FakeGitHub implements GitHubApi {
 	readonly calls: string[] = [];
 	/** Called at the end of `createDeploymentStatus`, and awaited. */
 	onStatus: ((status: SentStatus) => Promise<void>) | null = null;
+	/** The time new deployments and statuses get; the default is the `at` of the tests' facts. */
+	now: () => number = () => Date.parse('2026-10-28T10:00:00.000Z');
 	readonly #commits = new Map<string, { parents: string[]; message: string }>();
 	readonly #pulls = new Map<string, Pull>();
 	/** Branch commits of merged PRs: GitHub reports the PR for them too, not only for the merge commit. */
@@ -93,6 +95,7 @@ export class FakeGitHub implements GitHubApi {
 		sha: string,
 		state: DeploymentState,
 		creator = 'github-actions[bot]',
+		at = this.#time(),
 	): number {
 		const id = this.#nextDeploymentId++;
 		this.#deployments.push({
@@ -102,7 +105,7 @@ export class FakeGitHub implements GitHubApi {
 			environment,
 			creator,
 			description: null,
-			states: [state],
+			states: [{ state, at }],
 		});
 		return id;
 	}
@@ -180,9 +183,13 @@ export class FakeGitHub implements GitHubApi {
 			.map(({ states: _states, ...deployment }) => deployment);
 	}
 
-	async latestState(repo: string, deploymentId: number): Promise<DeploymentState | null> {
-		this.calls.push(`latestState ${repo} ${deploymentId}`);
-		return this.#find(repo, deploymentId).states.at(-1) ?? null;
+	async latestStatus(
+		repo: string,
+		deploymentId: number,
+	): Promise<{ state: DeploymentState; at: string } | null> {
+		this.calls.push(`latestStatus ${repo} ${deploymentId}`);
+		const last = this.#find(repo, deploymentId).states.at(-1);
+		return last === undefined ? null : { ...last };
 	}
 
 	async createDeployment(
@@ -211,9 +218,13 @@ export class FakeGitHub implements GitHubApi {
 	): Promise<void> {
 		this.calls.push(`createDeploymentStatus ${repo} ${deploymentId} ${state} ${logUrl ?? '-'}`);
 		const deployment = this.#find(repo, deploymentId);
-		deployment.states.push(state);
+		deployment.states.push({ state, at: this.#time() });
 		const { sha, environment } = deployment;
 		await this.onStatus?.({ repo, deploymentId, sha, environment, state, logUrl });
+	}
+
+	#time(): string {
+		return new Date(this.now()).toISOString();
 	}
 
 	#find(repo: string, id: number): StoredDeployment {

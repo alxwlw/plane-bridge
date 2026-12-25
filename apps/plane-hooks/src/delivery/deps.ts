@@ -65,7 +65,7 @@ export function eventsOf(ports: DeliveryPorts): () => EventDeps {
 			store.journalAdd({ tenant: tenant.id, ...move, at: new Date(now()).toISOString() }),
 	};
 	// What an environment runs is remembered as long as one event, never as long as the tenant.
-	return () => ({ ...shared, environments: environmentsOf({ github }) });
+	return () => ({ ...shared, environments: environmentsOf({ github, cursor: shared.cursor }) });
 }
 
 /**

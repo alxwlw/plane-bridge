@@ -456,9 +456,11 @@ This one is a fuller tenant:
   order; with no environments it is `review` → `done` (the merge is the end of the road). Environments not listed
   change nothing. `release: true` asks for a Plane release of every deploy there; Plane does not let an App create one (see [Releases](#behaviour)).
 - **Position of a work item.** For each PR it belongs to: draft (no move at all), review, the furthest environment
-  whose last successful deploy contains the PR's merge commit, or the end of the road. The work item goes to the
+  that stands on a commit containing the PR's merge commit, or the end of the road. The work item goes to the
   position of its least advanced PR, and only forward: by state group (backlog, unstarted, started, completed),
   then by the state's order within the project. A work item in `hold`, completed or cancelled is never moved.
+  An environment stands on the commit of the last deploy the hub handled there or the last successful one on
+  GitHub, whichever is later.
 - **`delivery.projects`** — per project identifier, the name a target state has there; `null` — that state is
   never set in that project (the position falls back to the previous step). A state missing from a project or a
   project Plane does not know logs one `warn` line and the rest works.
@@ -521,7 +523,9 @@ silently, and a wrong state name appears only as a later `warning` line:
   environment (the cursor), so a lost event is caught up by the next one; the first deploy asks GitHub for the
   one before. A deploy whose status time is older than the cursor's (a late redelivery) is ignored.
 - **Rollback.** A deploy of a commit behind the previous one writes "Rolled back" on the work items of the PRs that
-  left the environment; their status does not go back. A Vercel instant rollback carries no commit in Vercel's
+  left the environment; their status does not go back. A PR that left an environment does not count as deployed
+  there until a later deploy brings it back, also when it was taken out by a Vercel promote of an older deploy. A
+  Vercel instant rollback carries no commit in Vercel's
   documented payload (only `fromDeploymentId` / `toDeploymentId`; not captured live) and the hub holds no Vercel API
   key to resolve it, so it logs one `vercel.rollback.unresolved` warn line (tenant, project, target deployment id)
   and changes nothing in Plane: the work items get "Rolled back" only with the next deploy.

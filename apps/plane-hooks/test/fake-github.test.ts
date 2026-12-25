@@ -180,25 +180,47 @@ describe('FakeGitHub deployments', () => {
 			},
 		]);
 		expect(await gh.listDeployments('acme/api', 'production', 1)).toHaveLength(1);
-		expect(await gh.latestState('acme/api', first)).toBe('success');
-		expect(await gh.latestState('acme/api', second)).toBe('failure');
+		expect((await gh.latestStatus('acme/api', first))?.state).toBe('success');
+		expect((await gh.latestStatus('acme/api', second))?.state).toBe('failure');
 	});
 
-	test('createDeployment без статуса — latestState null; статус дописывается', async () => {
+	test('createDeployment без статуса — latestStatus null; статус дописывается', async () => {
 		const gh = new FakeGitHub();
 		const id = await gh.createDeployment('acme/api', {
 			sha: 's1',
 			environment: 'production',
 			description: 'hub',
 		});
-		expect(await gh.latestState('acme/api', id)).toBeNull();
+		expect(await gh.latestStatus('acme/api', id)).toBeNull();
 		await gh.createDeploymentStatus('acme/api', id, 'success', 'https://example.com/l');
-		expect(await gh.latestState('acme/api', id)).toBe('success');
+		expect(await gh.latestStatus('acme/api', id)).toEqual({
+			state: 'success',
+			at: '2026-10-28T10:00:00.000Z',
+		});
 		expect((await gh.listDeployments('acme/api', 'production', 5))[0]).toMatchObject({
 			id,
 			creator: 'plane-hooks[bot]',
 			description: 'hub',
 		});
+	});
+
+	test('время статуса: at деплоя, иначе часы фейка', async () => {
+		const gh = new FakeGitHub();
+		const given = gh.deploy(
+			'acme/api',
+			'production',
+			's1',
+			'success',
+			'octocat',
+			'2026-10-28T08:00:00.000Z',
+		);
+		gh.now = () => Date.parse('2026-10-28T11:00:00.000Z');
+		const clocked = gh.deploy('acme/api', 'production', 's2', 'success');
+		expect((await gh.latestStatus('acme/api', given))?.at).toBe('2026-10-28T08:00:00.000Z');
+		expect((await gh.latestStatus('acme/api', clocked))?.at).toBe('2026-10-28T11:00:00.000Z');
+		gh.now = () => Date.parse('2026-10-28T12:00:00.000Z');
+		await gh.createDeploymentStatus('acme/api', clocked, 'failure', null);
+		expect((await gh.latestStatus('acme/api', clocked))?.at).toBe('2026-10-28T12:00:00.000Z');
 	});
 
 	test('calls — журнал вызовов по порядку', async () => {
@@ -214,7 +236,7 @@ describe('FakeGitHub deployments', () => {
 	});
 
 	test('статус неизвестного деплоя — ошибка', async () => {
-		await expect(new FakeGitHub().latestState('acme/api', 5)).rejects.toThrow('no deployment');
+		await expect(new FakeGitHub().latestStatus('acme/api', 5)).rejects.toThrow('no deployment');
 	});
 });
 

@@ -98,7 +98,7 @@ describe('recordCheckDeploy', () => {
 			environment: 'production',
 			description: 'Workers Builds: api',
 		});
-		expect(await gh.latestState('acme/api', 1)).toBe('success');
+		expect((await gh.latestStatus('acme/api', 1))?.state).toBe('success');
 	});
 
 	test.each(['failure', 'timed_out'])(
@@ -114,7 +114,7 @@ describe('recordCheckDeploy', () => {
 				`createDeployment acme/api production ${SHA}`,
 				`createDeploymentStatus acme/api 1 failure ${DETAILS}`,
 			]);
-			expect(await gh.latestState('acme/api', 1)).toBe('failure');
+			expect((await gh.latestStatus('acme/api', 1))?.state).toBe('failure');
 		},
 	);
 
