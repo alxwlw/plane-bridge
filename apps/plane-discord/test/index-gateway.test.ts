@@ -6,7 +6,18 @@ import { SerialQueue } from '@alxwlw/plane-kit/queue';
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 
 import { Store } from '../src/store.ts';
-import { CHANNEL, ENV, GUILD, PROJECT, running, start, world } from './index-world.ts';
+import {
+	CHANNEL,
+	ENV,
+	GUILD,
+	json,
+	post,
+	PROJECT,
+	running,
+	signed,
+	start,
+	world,
+} from './index-world.ts';
 
 afterEach(async () => {
 	for (const service of running.splice(0)) await service.stop();
@@ -68,6 +79,43 @@ describe('startService: Gateway', () => {
 				external_id: 'w1:888888888888888881',
 			});
 			expect(w.entries().some((e) => e.event === 'sync.done')).toBe(true);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test('комментарий в удалённый тред: собранный сервис пишет notify.thread_gone, задание не падает', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'idx-'));
+		try {
+			const db = join(dir, 'state.sqlite');
+			const seed = new Store(db);
+			seed.threadLinks({ applicationId: '123456789012345678', log: () => {} }).bind({
+				tenant: 'acme',
+				workItemId: 'w1',
+				channelId: CHANNEL,
+				threadId: '777777777777777771',
+				projectId: PROJECT,
+			});
+			seed.close();
+			const w = world();
+			const reached = w.options.fetch;
+			w.options.fetch = async (url, init) =>
+				url.includes('?') && url.includes('thread_id=777777777777777771')
+					? json({ code: 10003, message: 'Unknown Channel' }, 404)
+					: reached(url, init);
+			const { service, url } = start(w, { ...ENV, PLANE_DISCORD_DB: db });
+			await post(
+				url(''),
+				signed('plane-app-comment-mentions', (b) => {
+					b.data.issue = 'w1';
+					b.data.comment_html = '<p>в пустоту</p>';
+				}),
+			);
+			await service.idle();
+			expect(w.entries().filter((e) => e.event === 'notify.thread_gone')).toMatchObject([
+				{ tenant: 'acme', channel: CHANNEL, thread: '777777777777777771' },
+			]);
+			expect(w.entries().some((e) => e.event === 'job.dropped')).toBe(false);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
