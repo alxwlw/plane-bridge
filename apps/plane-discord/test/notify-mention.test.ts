@@ -159,7 +159,7 @@ describe('createNotifier: agent.mention', () => {
 	};
 	const UNKNOWN_PROJECT = {
 		event: 'notify.skip',
-		level: 'error',
+		level: 'error' as const,
 		tenant: 'initech',
 		reason: 'unknown_project',
 		eventKey: 'agent_run:r1',
