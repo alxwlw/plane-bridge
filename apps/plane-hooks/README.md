@@ -460,7 +460,8 @@ This one is a fuller tenant:
   position of its least advanced PR, and only forward: by state group (backlog, unstarted, started, completed),
   then by the state's order within the project. A work item in `hold`, completed or cancelled is never moved.
   An environment stands on the commit of the last deploy the hub handled there or the last successful one on
-  GitHub, whichever is later.
+  GitHub, whichever is later. So a deploy the hub has handled keeps counting when GitHub later marks the same
+  deployment failed or inactive, until the next deploy of that environment.
 - **`delivery.projects`** — per project identifier, the name a target state has there; `null` — that state is
   never set in that project (the position falls back to the previous step). A state missing from a project or a
   project Plane does not know logs one `warn` line and the rest works.
@@ -572,7 +573,8 @@ One SQLite file (`PLANE_HOOKS_DB`, `/data` on a named volume — the image hands
 - **Journal** of status transitions (work item, from, to, cause, time), kept 180 days.
 
 Losing the file costs the cursor (the next deploy asks GitHub for the previous one), the journal and unfinished
-deliveries; nothing in Plane or GitHub is lost.
+deliveries; nothing in Plane or GitHub is lost. The cursor is also the only record of a Vercel promote, so after a
+loss a PR that was promoted away counts as deployed again until the next deploy of that environment.
 
 ```bash
 docker exec <container> bun scripts/inbox.ts failed        # failed deliveries: id, tenant, kind, time, error

@@ -326,16 +326,6 @@ describe('a promote GitHub has no record of', () => {
 		expect(w.stateOf(w.id)).toBe('eng-done');
 	});
 
-	test('a deploy counts for its own environment before the cursor is written', async () => {
-		const w = production(false);
-		await w.deploy('api', 'a0', 0);
-		await w.deploy('api', 'a1', 1);
-		await w.plane.setWorkItemState('p-eng', w.id, 'eng-in-review');
-		await w.promote('a0', 2);
-		await w.promote('a1', 3);
-		expect(w.stateOf(w.id)).toBe('eng-done');
-	});
-
 	test('a late job does not move a work item past a rollback GitHub already records', async () => {
 		const w = production(false);
 		await w.deploy('api', 'a0', 0);

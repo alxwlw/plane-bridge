@@ -255,7 +255,7 @@ async function checkJob(
 
 /**
  * One `delivery.synced` line per result of the attempt that finished the job. The journal row of a move is
- * written by `EventDeps.moved` when the move lands, so a move made by an earlier, failed attempt is kept too.
+ * written as soon as the state is set, so a move made by an earlier, failed attempt is kept too.
  */
 function logSynced(runtime: TenantRuntime, results: readonly SyncResult[], deps: JobDeps): void {
 	const tenant = runtime.tenant.id;
