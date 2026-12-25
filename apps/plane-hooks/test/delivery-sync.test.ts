@@ -6,6 +6,7 @@ import type { Pull } from '../src/github/client.ts';
 import { tenantOf } from './config-fixture.ts';
 import { BASE_PULL, tenantProjects, world } from './delivery-sync-world.ts';
 import { FakeGitHub } from './fake-github.ts';
+import { FakePlane, type StateRow } from './fake-plane.ts';
 
 describe('syncTask: цепочка PR', () => {
 	test('PR готов к ревью — In Progress → In Review, комментарий со ссылкой на PR', async () => {
@@ -680,5 +681,50 @@ describe('syncTask: позиция PR и состояния проекта', () 
 			reason: 'hold',
 		});
 		expect(w.stateOf(id)).toBe('eng-in-progress');
+	});
+
+	const ENG_ROWS: StateRow[] = [
+		// A new work item of FakePlane starts in Backlog: a set without it cannot seed one.
+		['Backlog', 'backlog', 15000],
+		['In Progress', 'started', 35000],
+		['In Review', 'started', 37000],
+		['On staging', 'started', 40000],
+		['Done', 'completed', 45000],
+	];
+	/** The world with `rows` as the states of ENG, and ENG-1 in `state` with its merged PR deployed to `environment`. */
+	async function syncDeployed(rows: StateRow[], state: string, environment: string) {
+		const w = world(tenantOf(), FakePlane.delivery({ ENG: rows }));
+		const id = mergedIn(w, state);
+		w.gh.deploy('acme/api', environment, 'm1', 'success');
+		const result = await syncTask(w.deps, 'ENG-1', w.pr());
+		return { ...w, id, result };
+	}
+
+	test('группа состояния важнее sequence: Done с меньшим sequence, чем у In Progress, — Done', async () => {
+		const rows = ENG_ROWS.map((row): StateRow =>
+			row[0] === 'Done' ? ['Done', 'completed', 30000] : row,
+		);
+		const w = await syncDeployed(rows, 'In Progress', 'production');
+		expect(w.stateOf(w.id)).toBe('eng-done');
+	});
+
+	test('из завершённого состояния не двигается, даже вперёд по sequence', async () => {
+		const w = await syncDeployed(
+			[...ENG_ROWS, ['Shipped', 'completed', 43000]],
+			'Shipped',
+			'production',
+		);
+		expect(w.result).toMatchObject({ action: 'noop', reason: 'hold' });
+		expect(w.stateOf(w.id)).toBe('eng-shipped');
+	});
+
+	test('нет и пройденного шага In Review — On staging и warn о нём', async () => {
+		const rows = ENG_ROWS.filter(([name]) => name !== 'In Review');
+		const w = await syncDeployed(rows, 'In Progress', 'staging');
+		expect(w.stateOf(w.id)).toBe('eng-on-staging');
+		expect(w.warns).toContainEqual({
+			reason: 'state_missing:ENG:In Review',
+			entry: { project: 'ENG', state: 'In Review' },
+		});
 	});
 });

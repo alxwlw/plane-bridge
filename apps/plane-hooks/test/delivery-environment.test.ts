@@ -89,6 +89,29 @@ describe('what an environment runs decides where a merged PR stands', () => {
 		expect(w.stateOf(id)).toBe('eng-in-review');
 	});
 
+	test('one deployed merge commit says nothing about another of the same repository', async () => {
+		const w = merged('c1');
+		w.gh
+			.pull({ repo: 'acme/api', number: 2, title: 'ENG-1 api, again' })
+			.mergePull('acme/api', 2, 'c3');
+		w.plane.links.push({
+			id: 'l-2',
+			project: 'p-eng',
+			workItemId: w.id,
+			url: 'https://github.com/acme/api/pull/2',
+			title: 'GitHub: acme/api#2',
+		});
+		w.gh.deploy('acme/api', 'staging', 'c2', 'success');
+		expect(await w.state()).toBe('eng-in-review');
+	});
+
+	test('a deploy from a side branch does not carry it', async () => {
+		const w = merged('c2');
+		w.gh.commit('d1', ['c1'], 'side');
+		w.gh.deploy('acme/api', 'staging', 'd1', 'success');
+		expect(await w.state()).toBe('eng-in-review');
+	});
+
 	test("one repository's deploy says nothing about another", async () => {
 		const environments = [{ name: 'staging', state: 'On staging', release: false }];
 		const w = world(

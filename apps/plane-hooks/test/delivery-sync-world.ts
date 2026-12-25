@@ -25,8 +25,7 @@ const PROJECT_IDS: Record<string, string> = {
 	INC: 'p-inc',
 };
 
-export function world(tenant: Tenant = tenantOf()) {
-	const plane = FakePlane.delivery();
+export function world(tenant: Tenant = tenantOf(), plane: FakePlane = FakePlane.delivery()) {
 	const gh = new FakeGitHub();
 	const warns: Array<{ reason: string; entry: Record<string, string> }> = [];
 	const github = async (repo: string) => (repo.startsWith('other/') ? null : gh);
