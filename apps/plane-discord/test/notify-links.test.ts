@@ -9,6 +9,7 @@ import {
 	comment,
 	created,
 	FORUM,
+	FORUM_2,
 	ID,
 	ITEM,
 	mentionHtml,
@@ -163,4 +164,24 @@ describe('createNotifier: thread links', () => {
 			await expect(runAll(deliveries)).rejects.toMatchObject({ status: 404 });
 			expect(boundThreads(w.links)).toEqual([[FORUM, 't1']]);
 		});
+
+	test('each forum gets a post of its own and keeps its own thread', async () => {
+		const w = setup([route(FORUM), route(FORUM_2)]);
+		await runAll(await w.notify(created()));
+		expect(w.discord.callsOf('createForumPost')).toHaveLength(2);
+		expect(boundThreads(w.links)).toEqual([
+			[FORUM, 'd1'],
+			[FORUM_2, 'd2'],
+		]);
+	});
+
+	test('a delivery built before the post existed still writes into it', async () => {
+		const w = setup([route(FORUM)]);
+		const opening = await w.notify(created());
+		const closing = await w.notify(updated({ stateId: S_STARTED }, { stateId: S_DONE }));
+		await runAll(opening);
+		await runAll(closing);
+		expect(w.discord.callsOf('createForumPost')).toHaveLength(1);
+		expect(sent(w.discord).map(([channel]) => channel)).toEqual(['d1']);
+	});
 });
