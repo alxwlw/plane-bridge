@@ -1,6 +1,6 @@
 // A project or state created after the cache was loaded: the lookup reads Plane once more, then gives up.
 import type { LogEntry } from '@alxwlw/plane-kit/log';
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 
 import type { Tenant } from '../src/config.ts';
 import { createPoster, type Delivery } from '../src/discord/poster.ts';
@@ -10,6 +10,7 @@ import type { ProjectSummary, StateSummary } from '../src/plane/client.ts';
 import type { PlaneEvent } from '../src/plane/webhook.ts';
 import { createRuntime } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
+import { userMap } from '../src/text.ts';
 import { FakeDiscord } from './fake-discord.ts';
 import { FakePlane } from './fake-plane.ts';
 
@@ -214,5 +215,16 @@ describe('кэш проектов и состояний: обновление п
 			reason: 'unknown_state',
 			eventKey: 'issue.updated:x',
 		});
+	});
+});
+
+describe('участники: спрашиваются только те, кого нет в таблице пользователей', () => {
+	test('автор из таблицы → сообщение с упоминанием, участники не спрошены', async () => {
+		const { notify, discord, plane, runtime } = world({ projects: [project] });
+		runtime.users = userMap([{ plane: ID(12), discord: '150000000000000012' }]);
+		const asked = spyOn(plane, 'listMembers');
+		await runAll(await notify(created));
+		expect(texts(discord)[0]).toContain('Задача создана · <@150000000000000012>');
+		expect(asked).not.toHaveBeenCalled();
 	});
 });
