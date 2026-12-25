@@ -635,6 +635,24 @@ describe('syncTask: позиция PR и состояния проекта', () 
 		expect(asked(w)).toEqual([]);
 	});
 
+	test('черновой PR или только закрытый без merge — состояния проекта не спрашиваются', async () => {
+		const cases = [
+			['draft', { draft: true }],
+			['no pulls', { state: 'closed' }],
+		] as const;
+		for (const [reason, pull] of cases) {
+			const w = deliveryWorld();
+			w.item('ENG-1', 'In Progress', [['acme/api', 1]]);
+			w.gh.pull({ repo: 'acme/api', number: 1, title: 'ENG-1 api', ...pull });
+			w.plane.failNext('listStates');
+			expect(await syncTask(w.event(), 'ENG-1', w.pr())).toEqual({
+				key: 'ENG-1',
+				action: 'noop',
+				reason,
+			});
+		}
+	});
+
 	test('смёрджен без известного merge-коммита (mergeSha null) — In Review, о выкатах не спрашивают', async () => {
 		const w = deliveryWorld();
 		const id = w.item('ENG-1', 'In Progress', [['acme/api', 1]]);
