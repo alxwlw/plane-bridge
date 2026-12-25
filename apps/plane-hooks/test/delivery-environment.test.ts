@@ -276,6 +276,15 @@ describe('a promote GitHub has no record of', () => {
 		expect(w.stateOf(w.id)).toBe('eng-done');
 	});
 
+	test('a promote forward counts for the next deploy of another repository', async () => {
+		const w = production(true);
+		await w.deploy('api', 'a0', 0);
+		await w.deploy('web', 'b0', 1);
+		await w.promote('a1', 2);
+		await w.deploy('web', 'b1', 3);
+		expect(w.stateOf(w.id)).toBe('eng-done');
+	});
+
 	test('a deploy whose delivery was lost counts through GitHub', async () => {
 		const w = production(true);
 		await w.deploy('api', 'a0', 0);
