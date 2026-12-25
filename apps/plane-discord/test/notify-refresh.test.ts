@@ -84,7 +84,12 @@ function world(opts: { projects: ProjectSummary[]; states?: StateSummary[] }) {
 		guildId: GUILD,
 		name: 'c',
 	});
-	const runtime = createRuntime(tenant, { planeUrl: 'https://plane.example.com', plane });
+	// No gap between reloads: a lookup that reloads when it need not is then seen in `asked`.
+	const runtime = createRuntime(tenant, {
+		planeUrl: 'https://plane.example.com',
+		plane,
+		minGapMs: 0,
+	});
 	const logs: LogEntry[] = [];
 	const links = new Store(':memory:').threadLinks({
 		applicationId: discord.applicationId,
