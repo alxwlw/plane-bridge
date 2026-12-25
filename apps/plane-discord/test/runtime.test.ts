@@ -301,6 +301,13 @@ describe('what the server may not see', () => {
 		expect(calls).toEqual(['getWorkItem']);
 	});
 
+	test('скрывает только пара «проект, метка»: та же метка в другом проекте задачу не прячет', async () => {
+		const { rt, plane } = seen({ hiddenProjects: [] });
+		plane.items.get('secret')!.labels = [L];
+		expect(await rt.read(rt.project(B)!, 'secret')).toMatchObject({ id: 'secret' });
+		expect(await rt.readByKey('BBB-4')).toMatchObject({ id: 'secret' });
+	});
+
 	test('item в тенанте без hiddenLabels не читает задачу', async () => {
 		const { rt, calls } = seen({ hiddenLabels: [] });
 		expect(await rt.item(rt.project(A)!, 'labelled')).toMatchObject({
