@@ -132,6 +132,8 @@ describe('handlePreview', () => {
 		// The list was read before the other delivery's comment appeared.
 		unseen = true;
 		expect(await w.delivery.preview(next)).toEqual([{ key: 'ENG-1', action: 'updated' }]);
+		// The second create is the one Plane answered 409 to.
+		expect(w.plane.calls.filter((call) => call === 'createComment')).toHaveLength(2);
 		expect(w.plane.commentsOf(id)).toHaveLength(1);
 		expect(text(w, id)[0]).toContain('web-def-example');
 	});
