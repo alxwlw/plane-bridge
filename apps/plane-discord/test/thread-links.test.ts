@@ -296,6 +296,16 @@ describe('ThreadLinks.projectOf', () => {
 		expect(rows()[0]?.project_id).toBeNull();
 	});
 
+	test('a 404 that is not from Plane is thrown', async () => {
+		const { links, rt, plane, seedOld } = world();
+		seedOld(LINK);
+		const foreign = Object.assign(new Error('not plane'), { status: 404 });
+		plane.getWorkItem = async () => {
+			throw foreign;
+		};
+		await expect(links.projectOf(rt, LINK)).rejects.toBe(foreign);
+	});
+
 	test('a thread bound anew while Plane is asked keeps its new link: the item got another thread', async () => {
 		const { links, rt, seedOld, rows, meanwhile } = world();
 		seedOld(LINK);
