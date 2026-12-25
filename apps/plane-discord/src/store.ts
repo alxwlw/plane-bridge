@@ -1,6 +1,8 @@
 import { Deliveries } from '@alxwlw/plane-app/webhook';
 import { Database } from 'bun:sqlite';
 
+import { createThreadTables, ThreadLinks, type ThreadLinksOptions } from './thread-links.ts';
+
 /** SQLite state: thread and work item links; the delivery journal of plane-app lives on the same connection. */
 export class Store {
 	readonly #db: Database;
@@ -11,20 +13,7 @@ export class Store {
 		this.#db = new Database(path, { create: true });
 		this.#db.run('PRAGMA journal_mode = WAL');
 		this.deliveries = new Deliveries(this.#db);
-		this.#db.run(
-			`CREATE TABLE IF NOT EXISTS threads (
-				tenant TEXT NOT NULL,
-				work_item_id TEXT NOT NULL,
-				channel_id TEXT NOT NULL,
-				thread_id TEXT NOT NULL UNIQUE,
-				project_id TEXT,
-				PRIMARY KEY (tenant, work_item_id, channel_id)
-			)`,
-		);
-		// Phase 1-2 databases have no project_id; their rows keep NULL until a thread binding rewrites them.
-		const columns = this.#db.query<{ name: string }, []>('PRAGMA table_info(threads)').all();
-		if (!columns.some((c) => c.name === 'project_id'))
-			this.#db.run('ALTER TABLE threads ADD COLUMN project_id TEXT');
+		createThreadTables(this.#db);
 		this.#db.run(
 			`CREATE TABLE IF NOT EXISTS discord_items (
 				tenant TEXT NOT NULL,
@@ -34,13 +23,11 @@ export class Store {
 				PRIMARY KEY (tenant, message_id)
 			)`,
 		);
-		this.#db.run(
-			`CREATE TABLE IF NOT EXISTS webhooks (
-				channel_id TEXT PRIMARY KEY,
-				webhook_id TEXT NOT NULL UNIQUE,
-				token TEXT NOT NULL
-			)`,
-		);
+	}
+
+	/** The thread bindings, on the connection of the store. */
+	threadLinks(opts: ThreadLinksOptions): ThreadLinks {
+		return new ThreadLinks(this.#db, opts);
 	}
 
 	getThread(tenant: string, workItemId: string, channelId: string): string | null {
