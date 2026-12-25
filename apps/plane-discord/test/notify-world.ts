@@ -174,8 +174,7 @@ export function build(
 		log: (e) => logs.push(e),
 		now: () => clock.t,
 	});
-	// `store` is for `createThreadSync` in the echo test; `links` is built on the same connection.
-	return { plane, discord, store, links, logs, notify, tenant };
+	return { plane, discord, links, logs, notify, tenant };
 }
 
 /** Binds a thread the way `/plane-link` does. */

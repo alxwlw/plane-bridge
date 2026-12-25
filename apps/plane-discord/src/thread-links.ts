@@ -26,31 +26,6 @@ const toLink = (row: Row): ThreadLink => ({
 	threadId: row.thread_id,
 });
 
-/** Creates `threads` and `webhooks` if missing; adds `project_id` to a `threads` that has none. */
-export function createThreadTables(db: Database): void {
-	db.run(
-		`CREATE TABLE IF NOT EXISTS threads (
-			tenant TEXT NOT NULL,
-			work_item_id TEXT NOT NULL,
-			channel_id TEXT NOT NULL,
-			thread_id TEXT NOT NULL UNIQUE,
-			project_id TEXT,
-			PRIMARY KEY (tenant, work_item_id, channel_id)
-		)`,
-	);
-	// Phase 1-2 databases have no project_id; such a row keeps NULL until `projectOf` or a new binding fills it.
-	const columns = db.query<{ name: string }, []>('PRAGMA table_info(threads)').all();
-	if (!columns.some((c) => c.name === 'project_id'))
-		db.run('ALTER TABLE threads ADD COLUMN project_id TEXT');
-	db.run(
-		`CREATE TABLE IF NOT EXISTS webhooks (
-			channel_id TEXT PRIMARY KEY,
-			webhook_id TEXT NOT NULL UNIQUE,
-			token TEXT NOT NULL
-		)`,
-	);
-}
-
 /**
  * Decides whose a thread is, what its parent channel is and whether it is gone, and keeps the bindings.
  * It also decides what is our own echo, so the webhooks the service posts through are kept here.
@@ -60,12 +35,32 @@ export class ThreadLinks {
 	readonly #applicationId: string;
 	readonly #log: Log;
 
-	/** Creates its tables on the connection of the store. */
+	/** Creates `threads` and `webhooks` on the connection of the store if missing; adds `project_id` to a `threads` that has none. */
 	constructor(db: Database, opts: ThreadLinksOptions) {
 		this.#db = db;
 		this.#applicationId = opts.applicationId;
 		this.#log = opts.log;
-		createThreadTables(db);
+		db.run(
+			`CREATE TABLE IF NOT EXISTS threads (
+				tenant TEXT NOT NULL,
+				work_item_id TEXT NOT NULL,
+				channel_id TEXT NOT NULL,
+				thread_id TEXT NOT NULL UNIQUE,
+				project_id TEXT,
+				PRIMARY KEY (tenant, work_item_id, channel_id)
+			)`,
+		);
+		// Phase 1-2 databases have no project_id; such a row keeps NULL until `projectOf` or a new binding fills it.
+		const columns = db.query<{ name: string }, []>('PRAGMA table_info(threads)').all();
+		if (!columns.some((c) => c.name === 'project_id'))
+			db.run('ALTER TABLE threads ADD COLUMN project_id TEXT');
+		db.run(
+			`CREATE TABLE IF NOT EXISTS webhooks (
+				channel_id TEXT PRIMARY KEY,
+				webhook_id TEXT NOT NULL UNIQUE,
+				token TEXT NOT NULL
+			)`,
+		);
 	}
 
 	/** The threads of a work item, one per channel. */
@@ -172,7 +167,7 @@ export class ThreadLinks {
 		const ours =
 			message.applicationId === this.#applicationId ||
 			message.author.id === this.#applicationId ||
-			(message.webhookId !== null && this.#isOwnWebhook(message.webhookId));
+			(message.webhookId !== null && this.#isOurWebhook(message.webhookId));
 		return ours ? null : link;
 	}
 
@@ -209,7 +204,7 @@ export class ThreadLinks {
 		return row ? toLink(row) : null;
 	}
 
-	#isOwnWebhook(webhookId: string): boolean {
+	#isOurWebhook(webhookId: string): boolean {
 		return this.#db.query('SELECT 1 FROM webhooks WHERE webhook_id = ?').get(webhookId) !== null;
 	}
 }

@@ -515,10 +515,10 @@ function setupQueue(channels: ChannelRoute[]) {
 	const base = setup(channels);
 	const discord = new ScriptedDiscord();
 	discord.channels = base.discord.channels;
-	const { notify, store, logs } = build(base.plane, discord, base.tenant);
+	const { notify, logs } = build(base.plane, discord, base.tenant);
 	const queueLogs: unknown[] = [];
 	const queue = new SerialQueue({ log: (e) => queueLogs.push(e), sleep: async () => {} });
-	return { notify, discord, store, logs, queue, queueLogs };
+	return { notify, discord, logs, queue, queueLogs };
 }
 
 describe('доставки через очередь', () => {

@@ -1,8 +1,15 @@
-import { describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { CYRILLIC } from '@alxwlw/plane-kit/testing';
+import { describe, expect, test } from 'bun:test';
+import { Database } from 'bun:sqlite';
 
 import { DiscordApiError } from '../src/discord/rest.ts';
+import { messages } from '../src/i18n.ts';
+import { Store } from '../src/store.ts';
 import { chatInputPayload, commandPayload } from './discord-harness.ts';
 import {
 	field,
@@ -72,12 +79,10 @@ describe('тред из ответа бота (1c)', () => {
 			[MAPPED, reply, 'LAB-1 Починить вход'],
 		]);
 		const itemId = w.plane.createdItems[0]!.id;
-		expect(w.store.findByThread('d2')).toEqual({
-			tenant: 'initech',
-			projectId: P_LAB,
-			workItemId: itemId,
-			channelId: MAPPED,
-		});
+		expect(w.links.ofItem('initech', itemId)).toEqual([
+			{ tenant: 'initech', workItemId: itemId, channelId: MAPPED, threadId: 'd2' },
+		]);
+		expect(await w.projectOf('d2')).toBe(P_LAB);
 	});
 
 	test('create в канале объявлений (тип 5) → тред тоже открывается', async () => {
@@ -95,7 +100,7 @@ describe('тред из ответа бота (1c)', () => {
 		await w.settle();
 		expect(w.discord.callsOf('sendMessage')).toHaveLength(1);
 		expect(w.discord.callsOf('startThreadFromMessage')).toEqual([]);
-		expect(w.store.findByThread('d2')).toBeNull();
+		expect(w.linkOf('d2')).toBeNull();
 	});
 
 	test('create: ошибка startThread → лог ix.thread_failed, ответ на месте', async () => {
@@ -116,7 +121,7 @@ describe('тред из ответа бота (1c)', () => {
 		});
 		expect(w.discord.callsOf('sendMessage')).toHaveLength(1);
 		expect(w.discord.callsOf('deleteOriginal')).toHaveLength(1);
-		expect(w.store.findByThread('d2')).toBeNull();
+		expect(w.linkOf('d2')).toBeNull();
 		expect(w.logs.map((l) => l.event)).toContain('ix.done');
 	});
 
@@ -175,12 +180,10 @@ describe('/plane-link', () => {
 				},
 			],
 		]);
-		expect(w.store.findByThread(THREAD)).toEqual({
-			tenant: 'initech',
-			projectId: P_LAB,
-			workItemId: 'w40',
-			channelId: MAPPED,
-		});
+		expect(w.links.ofItem('initech', 'w40')).toEqual([
+			{ tenant: 'initech', workItemId: 'w40', channelId: MAPPED, threadId: THREAD },
+		]);
+		expect(await w.projectOf(THREAD)).toBe(P_LAB);
 
 		await link(w, 'LAB-41');
 		await w.settle();
@@ -188,7 +191,7 @@ describe('/plane-link', () => {
 		expect(w.discord.callsOf('followup')).toEqual([
 			['tok-900000000000000002', { content: 'Тред уже привязан к LAB-40.', ephemeral: true }],
 		]);
-		expect(w.store.findByThread(THREAD)?.workItemId).toBe('w40');
+		expect(w.linkOf(THREAD)?.workItemId).toBe('w40');
 		expect(w.logs.filter((l) => l.event === 'ix.done').map((l) => l.result)).toEqual([
 			'linked',
 			'already_linked',
@@ -199,25 +202,30 @@ describe('/plane-link', () => {
 		['той же задачей', 'w40'],
 		['другой задачей', 'w41'],
 	] as const)
-		test.failing(
-			`/plane-link: тред записан под прежним id тенанта с ${label} → привязан заново`,
-			async () => {
-				const w = await setup();
-				seed(w, { id: 'w40', seq: 40 });
-				seed(w, { id: 'w41', seq: 41, name: 'Другое' });
-				w.store.putThread('renamed', itemId, MAPPED, THREAD, P_LAB);
-				await link(w, 'LAB-40');
-				await w.settle();
-				expect(w.store.findByThread(THREAD)).toEqual({
-					tenant: 'initech',
-					projectId: P_LAB,
-					workItemId: 'w40',
-					channelId: MAPPED,
-				});
-				expect(w.discord.callsOf('editOriginal')).toHaveLength(1);
-				expect(w.discord.callsOf('followup')).toEqual([]);
-			},
-		);
+		test(`/plane-link: тред записан под прежним id тенанта с ${label} → привязан заново`, async () => {
+			const w = await setup();
+			seed(w, { id: 'w40', seq: 40 });
+			seed(w, { id: 'w41', seq: 41, name: 'Другое' });
+			w.links.bind({
+				tenant: 'renamed',
+				workItemId: itemId,
+				channelId: MAPPED,
+				threadId: THREAD,
+				projectId: P_LAB,
+			});
+			await link(w, 'LAB-40');
+			await w.settle();
+			expect(w.linkOf(THREAD)).toEqual({
+				tenant: 'initech',
+				workItemId: 'w40',
+				channelId: MAPPED,
+				threadId: THREAD,
+			});
+			expect(await w.projectOf(THREAD)).toBe(P_LAB);
+			expect(w.links.ofItem('renamed', itemId)).toEqual([]);
+			expect(w.discord.callsOf('editOriginal')).toHaveLength(1);
+			expect(w.discord.callsOf('followup')).toEqual([]);
+		});
 
 	test('/plane-link → бот входит в тред перед привязкой (в приватном треде тоже)', async () => {
 		const w = await setup();
@@ -225,14 +233,14 @@ describe('/plane-link', () => {
 		let boundAtJoin: unknown = 'not called';
 		const join = w.discord.joinThread.bind(w.discord);
 		w.discord.joinThread = async (id) => {
-			boundAtJoin = w.store.findByThread(id);
+			boundAtJoin = w.linkOf(id);
 			return join(id);
 		};
 		await link(w, 'LAB-40', threadChannel(THREAD, 12));
 		await w.settle();
 		expect(boundAtJoin).toBeNull();
 		expect(w.discord.callsOf('joinThread')).toEqual([[THREAD]]);
-		expect(w.store.findByThread(THREAD)?.workItemId).toBe('w40');
+		expect(w.linkOf(THREAD)?.workItemId).toBe('w40');
 	});
 
 	test('/plane-link: join отказан → связи нет, ephemeral с просьбой добавить бота', async () => {
@@ -241,7 +249,7 @@ describe('/plane-link', () => {
 		w.discord.failures.set('joinThread', new DiscordApiError(403, 'PUT', '/channels/:id', 50001));
 		await link(w, 'LAB-40', threadChannel(THREAD, 12));
 		await w.settle();
-		expect(w.store.findByThread(THREAD)).toBeNull();
+		expect(w.linkOf(THREAD)).toBeNull();
 		expect(w.discord.callsOf('editOriginal')).toEqual([]);
 		expect(w.discord.callsOf('deleteOriginal')).toEqual([['tok-900000000000000001']]);
 		expect(w.discord.callsOf('followup')).toEqual([
@@ -266,7 +274,7 @@ describe('/plane-link', () => {
 		w.discord.failures.set('joinThread', new DiscordApiError(503, 'PUT', '/channels/:id'));
 		await link(w, 'LAB-40');
 		await w.settle();
-		expect(w.store.findByThread(THREAD)).toBeNull();
+		expect(w.linkOf(THREAD)).toBeNull();
 		expect(w.discord.callsOf('followup')).toEqual([
 			[
 				'tok-900000000000000001',
@@ -324,7 +332,7 @@ describe('/plane-link', () => {
 		await both;
 		release();
 		await w.settle();
-		expect(w.store.findByThread(THREAD)?.workItemId).toBe('w40');
+		expect(w.linkOf(THREAD)?.workItemId).toBe('w40');
 		expect(w.discord.callsOf('followup')).toEqual([
 			['tok-900000000000000002', { content: 'Тред уже привязан к LAB-40.', ephemeral: true }],
 		]);
@@ -339,7 +347,7 @@ describe('/plane-link', () => {
 		};
 		await link(w, 'LAB-40');
 		await w.settle();
-		expect(w.store.findByThread(THREAD)).toBeNull();
+		expect(w.linkOf(THREAD)).toBeNull();
 		expect(w.logs.some((l) => l.event === 'ix.failed')).toBe(true);
 		expect(w.logs.some((l) => l.event === 'ix.join_failed')).toBe(false);
 	});
@@ -360,8 +368,8 @@ describe('/plane-link', () => {
 		await link(w, 'LAB-40');
 		await link(w, 'LAB-40', threadChannel(OTHER_THREAD));
 		await w.settle();
-		expect(w.store.findByThread(OTHER_THREAD)?.workItemId).toBe('w40');
-		expect(w.store.findByThread(THREAD)).toBeNull();
+		expect(w.linkOf(OTHER_THREAD)?.workItemId).toBe('w40');
+		expect(w.linkOf(THREAD)).toBeNull();
 	});
 
 	test('вне треда → ephemeral «Команда работает в треде.», без запросов в Plane', async () => {
@@ -375,7 +383,7 @@ describe('/plane-link', () => {
 		}
 		await w.settle();
 		expect(w.planeCalls).toEqual([]);
-		expect(w.store.findByThread(THREAD)).toBeNull();
+		expect(w.linkOf(THREAD)).toBeNull();
 		expect(refusals(w).map((r) => r.reason)).toEqual(['not_thread', 'not_thread', 'not_thread']);
 	});
 
@@ -420,7 +428,7 @@ describe('/plane-link', () => {
 			done('not_found', '900000000000000001'),
 			done('not_found', '900000000000000002'),
 		]);
-		expect(w.store.findByThread(THREAD)).toBeNull();
+		expect(w.linkOf(THREAD)).toBeNull();
 	});
 
 	test('/plane-link в треде канала объявлений (тип 10) → связь', async () => {
@@ -428,38 +436,83 @@ describe('/plane-link', () => {
 		seed(w, { id: 'w40', seq: 40 });
 		await link(w, 'LAB-40', threadChannel(OTHER_THREAD, 10, CHANNEL_ANNOUNCE));
 		await w.settle();
-		expect(w.store.findByThread(OTHER_THREAD)).toEqual({
-			tenant: 'initech',
-			projectId: P_LAB,
-			workItemId: 'w40',
-			channelId: CHANNEL_ANNOUNCE,
+		expect(w.links.ofItem('initech', 'w40')).toEqual([
+			{ tenant: 'initech', workItemId: 'w40', channelId: CHANNEL_ANNOUNCE, threadId: OTHER_THREAD },
+		]);
+		expect(await w.projectOf(OTHER_THREAD)).toBe(P_LAB);
+	});
+
+	/** A row written before projects were recorded: the interface cannot write one. */
+	async function withOldRow(run: (w: World) => Promise<void>): Promise<void> {
+		const dir = mkdtempSync(join(tmpdir(), 'plane-discord-ix-'));
+		try {
+			const path = join(dir, 'state.sqlite');
+			const w = await setup({ store: new Store(path) });
+			const db = new Database(path);
+			db.query(
+				'INSERT INTO threads (tenant, work_item_id, channel_id, thread_id) VALUES (?, ?, ?, ?)',
+			).run('initech', 'w41', MAPPED, THREAD);
+			db.close();
+			seed(w, { id: 'w40', seq: 40 });
+			seed(w, { id: 'w41', seq: 41 });
+			await run(w);
+			w.store.close();
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}
+
+	test('тред старой строки без проекта держит другая задача → её ключ назван', async () => {
+		await withOldRow(async (w) => {
+			await link(w, 'LAB-40');
+			await w.settle();
+			expect(w.discord.callsOf('followup')).toEqual([
+				[
+					'tok-900000000000000001',
+					{ content: messages('ru').threadLinkedTo('LAB-41'), ephemeral: true },
+				],
+			]);
 		});
 	});
 
-	test('тред привязан со строки фаз 1–2 (projectId null) к другой задаче → текст без ключа', async () => {
-		const w = await setup();
-		seed(w, { id: 'w40', seq: 40 });
-		seed(w, { id: 'w41', seq: 41 });
-		w.store.putThread('initech', 'w41', MAPPED, THREAD, null);
-		await link(w, 'LAB-40');
-		await w.settle();
-		expect(w.discord.callsOf('followup')).toEqual([
-			[
-				'tok-900000000000000001',
-				{ content: 'Тред уже привязан к другой задаче.', ephemeral: true },
-			],
-		]);
-		// a NULL project id is never sent to Plane
-		expect(w.planeCalls).not.toContain('getWorkItem');
+	test('Plane не отвечает о задаче старой строки → текст без ключа', async () => {
+		await withOldRow(async (w) => {
+			w.plane.getWorkItem = async () => {
+				throw new PlaneApiError(500, 'GET', '/x/');
+			};
+			await link(w, 'LAB-40');
+			await w.settle();
+			expect(w.discord.callsOf('followup')).toEqual([
+				[
+					'tok-900000000000000001',
+					{ content: 'Тред уже привязан к другой задаче.', ephemeral: true },
+				],
+			]);
+			expect(w.logs.filter((l) => l.event === 'ix.done').map((l) => l.result)).toEqual([
+				'already_linked',
+			]);
+		});
 	});
 
 	test('другая задача из скрытого проекта или недоступная → текст без ключа', async () => {
 		const w = await setup();
 		seed(w, { id: 'w40', seq: 40 });
 		seed(w, { id: 'wz', projectId: P_HIDDEN, seq: 7 });
-		w.store.putThread('initech', 'wz', MAPPED, THREAD, P_HIDDEN);
+		w.links.bind({
+			tenant: 'initech',
+			workItemId: 'wz',
+			channelId: MAPPED,
+			threadId: THREAD,
+			projectId: P_HIDDEN,
+		});
 		await link(w, 'LAB-40');
-		w.store.putThread('initech', 'gone', MAPPED, OTHER_THREAD, P_ENG);
+		w.links.bind({
+			tenant: 'initech',
+			workItemId: 'gone',
+			channelId: MAPPED,
+			threadId: OTHER_THREAD,
+			projectId: P_ENG,
+		});
 		await link(w, 'LAB-40', threadChannel(OTHER_THREAD));
 		await w.settle();
 		const texts = w.discord.callsOf('followup').map((c) => (c[1] as { content: string }).content);
@@ -474,7 +527,7 @@ describe('/plane-link', () => {
 		seed(w, { id: 'w40', seq: 40 });
 		await link(w, 'LAB-40', threadChannel(OTHER_THREAD, 12));
 		await w.settle();
-		expect(w.store.findByThread(OTHER_THREAD)?.channelId).toBe(MAPPED);
+		expect(w.linkOf(OTHER_THREAD)?.channelId).toBe(MAPPED);
 		const bare = chatInputPayload({
 			id: w.ids.next(),
 			guildId: GUILD,
@@ -485,8 +538,8 @@ describe('/plane-link', () => {
 		await w.ask({ ...bare, channel_id: THREAD });
 		await w.settle();
 		// the second thread took the link over: same item, same parent channel
-		expect(w.store.findByThread(THREAD)?.channelId).toBe(MAPPED);
-		expect(w.store.findByThread(OTHER_THREAD)).toBeNull();
+		expect(w.linkOf(THREAD)?.channelId).toBe(MAPPED);
+		expect(w.linkOf(OTHER_THREAD)).toBeNull();
 	});
 
 	test('тред без id или без parent_id → ephemeral «Не удалось определить канал.», Plane не тронут', async () => {
@@ -545,7 +598,7 @@ describe('/plane-link', () => {
 		);
 		await link(w, 'LAB-40');
 		await w.settle();
-		expect(w.store.findByThread(THREAD)?.workItemId).toBe('w40');
+		expect(w.linkOf(THREAD)?.workItemId).toBe('w40');
 		expect(w.discord.callsOf('followup')).toEqual([
 			[
 				'tok-900000000000000001',
@@ -596,7 +649,7 @@ describe('/plane-link', () => {
 		w.discord.failures.set('followup', new DiscordApiError(0, 'POST', '/x'));
 		await link(w, 'LAB-40');
 		await w.settle();
-		expect(w.store.findByThread(THREAD)?.workItemId).toBe('w40');
+		expect(w.linkOf(THREAD)?.workItemId).toBe('w40');
 		expect(w.logs.map((l) => l.event)).toEqual(
 			expect.arrayContaining(['ix.confirm_failed', 'ix.reply_failed', 'ix.done']),
 		);
@@ -624,7 +677,7 @@ describe('/plane-link', () => {
 			status: undefined,
 			ms: 0,
 		});
-		expect(w.store.findByThread(THREAD)).toBeNull();
+		expect(w.linkOf(THREAD)).toBeNull();
 	});
 });
 
@@ -679,7 +732,13 @@ describe('/plane-link in English', () => {
 	test('link replies in English: unknown other item, join refused, failures', async () => {
 		const w = await setup({ locale: 'en' });
 		seed(w, { id: 'w40', seq: 40, name: 'Fix login' });
-		w.store.putThread('initech', 'gone', MAPPED, THREAD, P_LAB);
+		w.links.bind({
+			tenant: 'initech',
+			workItemId: 'gone',
+			channelId: MAPPED,
+			threadId: THREAD,
+			projectId: P_LAB,
+		});
 		await link(w, 'LAB-40');
 		await w.settle();
 		expect(w.discord.callsOf('followup').at(-1)?.[1]).toEqual({

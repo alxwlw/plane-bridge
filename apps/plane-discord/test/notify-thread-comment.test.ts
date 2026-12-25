@@ -351,8 +351,7 @@ describe('createNotifier: comment.created → тред', () => {
 		};
 		const sync = createThreadSync({
 			runtimes: new Map([['initech', rt]]),
-			store: w.store,
-			applicationId: '999999999999999999',
+			links: w.links,
 			log: () => {},
 		});
 		await sync(webhookMessage(made.id));

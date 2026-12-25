@@ -502,7 +502,7 @@ describe('hiddenLabels: задача со скрытой меткой отвеч
 		await slashLink(w, 'LAB-40');
 		await w.settle();
 		expect(followups(w)).toEqual(['Задача LAB-40 не найдена.']);
-		expect(w.store.findByThread(THREAD)).toBeNull();
+		expect(w.linkOf(THREAD)).toBeNull();
 	});
 
 	test('/plane-link на тред, привязанный к скрытой меткой задаче: её ключ не называется', async () => {
@@ -513,11 +513,17 @@ describe('hiddenLabels: задача со скрытой меткой отвеч
 			sequenceId: 41,
 			labels: [],
 		});
-		w.store.putThread('initech', 'w40', MAPPED, THREAD, P_LAB);
+		w.links.bind({
+			tenant: 'initech',
+			workItemId: 'w40',
+			channelId: MAPPED,
+			threadId: THREAD,
+			projectId: P_LAB,
+		});
 		await slashLink(w, 'LAB-41');
 		await w.settle();
 		expect(followups(w)).toEqual([messages('ru').threadLinkedElsewhere]);
-		expect(w.store.findByThread(THREAD)?.workItemId).toBe('w40');
+		expect(w.linkOf(THREAD)?.workItemId).toBe('w40');
 	});
 
 	test('повтор «Создать задачу» на сообщение с уже скрытой задачей: «не найдена», треда нет', async () => {
@@ -542,5 +548,38 @@ describe('hiddenLabels: задача со скрытой меткой отвеч
 		expect(w.discord.callsOf('sendMessage')).toEqual([]);
 		expect(w.discord.callsOf('startThreadFromMessage')).toEqual([]);
 		expect(w.plane.createdItems).toEqual([]);
+	});
+});
+
+describe('тред из ответа бота: связь человека не перебивается', () => {
+	test('тред задачи привязан, пока бот открывал свой → остаётся он, thread.not_bound', async () => {
+		const w = await setup();
+		const startThread = w.discord.startThreadFromMessage.bind(w.discord);
+		w.discord.startThreadFromMessage = async (channelId, messageId, name) => {
+			const itemId = w.plane.createdItems[0]!.id;
+			w.links.bind({
+				tenant: 'initech',
+				workItemId: itemId,
+				channelId: MAPPED,
+				threadId: THREAD,
+				projectId: P_LAB,
+			});
+			return startThread(channelId, messageId, name);
+		};
+		const { customId } = await open(w, { channel: { id: MAPPED, type: 0 } });
+		await submitCreate(w, customId, { title: 'T' });
+		await w.settle();
+		const itemId = w.plane.createdItems[0]!.id;
+		expect(w.links.ofItem('initech', itemId).map((l) => l.threadId)).toEqual([THREAD]);
+		expect(w.logs.filter((l) => l.event === 'thread.not_bound')).toEqual([
+			{
+				event: 'thread.not_bound',
+				level: 'warn',
+				tenant: 'initech',
+				item: itemId,
+				channel: MAPPED,
+				thread: 'd2',
+			},
+		]);
 	});
 });

@@ -116,6 +116,7 @@ export function createApp(config: Config, deps: AppDeps): App {
 		runtimesByGuild,
 		discord,
 		store,
+		links,
 		planeWebUrl: config.planeWebUrl,
 		projectsCached: (tenantId) => runtimes.get(tenantId)?.projectsCached() ?? null,
 		log,
@@ -137,18 +138,14 @@ export function createApp(config: Config, deps: AppDeps): App {
 	});
 
 	// Thread sync is a side feature: a dead Gateway (gateway.fatal) never takes the HTTP service down.
-	const threadSync = createThreadSync({
-		runtimes,
-		store,
-		applicationId: config.discord.applicationId,
-		log,
-	});
+	const threadSync = createThreadSync({ runtimes, links, log });
 	const gateway = (deps.gateway ?? ((opts) => new Gateway(opts)))({
 		token: config.discord.botToken,
 		intents: INTENTS.GUILDS | INTENTS.GUILD_MESSAGES | INTENTS.MESSAGE_CONTENT,
 		onMessage: (message) => {
-			// Most guild messages are not in a bound thread: keep them out of the queue shared with Plane deliveries.
-			if (store.findByThread(message.channelId) === null) return;
+			// Most guild messages are not in a bound thread, and our own echo is nothing to sync: keep both out of the queue
+			// shared with Plane deliveries.
+			if (links.incoming(message) === null) return;
 			queue.push(`sync:${message.id}`, () => threadSync(message));
 		},
 		log,

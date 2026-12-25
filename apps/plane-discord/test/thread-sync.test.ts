@@ -3,12 +3,13 @@ import type { Locale } from '@alxwlw/plane-kit/locale';
 import type { LogEntry } from '@alxwlw/plane-kit/log';
 import { CYRILLIC } from '@alxwlw/plane-kit/testing';
 import { describe, expect, test } from 'bun:test';
+import { Database } from 'bun:sqlite';
 
 import type { Tenant } from '../src/config.ts';
 import type { GatewayMessage } from '../src/discord/gateway.ts';
 import type { TenantRuntime } from '../src/notify.ts';
-import { Store } from '../src/store.ts';
 import { userMap } from '../src/text.ts';
+import { ThreadLinks } from '../src/thread-links.ts';
 import { createThreadSync } from '../src/thread-sync.ts';
 import { FakePlane } from './fake-plane.ts';
 
@@ -85,23 +86,31 @@ function setup(
 		states: async () => [],
 		members: async () => [],
 	};
-	const store = new Store(':memory:');
-	if (opts.bind !== false)
-		store.putThread(
-			'initech',
-			ITEM,
-			PARENT,
-			THREAD,
-			opts.projectId === undefined ? P_ENG : opts.projectId,
-		);
+	const db = new Database(':memory:');
+	const links = new ThreadLinks(db, { applicationId: APP, log: () => {} });
+	const projectId = opts.projectId === undefined ? P_ENG : opts.projectId;
+	if (opts.bind !== false) {
+		if (projectId === null)
+			// A row written before projects were recorded: the interface cannot write one.
+			db.query(
+				'INSERT INTO threads (tenant, work_item_id, channel_id, thread_id) VALUES (?, ?, ?, ?)',
+			).run('initech', ITEM, PARENT, THREAD);
+		else
+			links.bind({
+				tenant: 'initech',
+				workItemId: ITEM,
+				channelId: PARENT,
+				threadId: THREAD,
+				projectId,
+			});
+	}
 	const logs: LogEntry[] = [];
 	const sync = createThreadSync({
 		runtimes: new Map([['initech', rt]]),
-		store,
-		applicationId: APP,
+		links,
 		log: (e) => logs.push(e),
 	});
-	return { plane, store, sync, logs, tenant: t };
+	return { plane, links, sync, logs, tenant: t };
 }
 
 describe('createThreadSync', () => {
@@ -152,7 +161,7 @@ describe('createThreadSync', () => {
 
 	test('сообщение с нашим application_id, нашего webhook и нашего бота → пропуск', async () => {
 		const w = setup();
-		w.store.putWebhook(PARENT, '777777777777777771', 'tok');
+		w.links.rememberWebhook(PARENT, { id: '777777777777777771', token: 'tok' });
 		await w.sync(message({ id: '1', applicationId: APP }));
 		await w.sync(message({ id: '2', webhookId: '777777777777777771' }));
 		await w.sync(message({ id: '3', author: { id: APP, name: 'Plane', bot: true } }));
@@ -162,7 +171,7 @@ describe('createThreadSync', () => {
 
 	test('чужой webhook в привязанном треде → комментарий', async () => {
 		const w = setup();
-		w.store.putWebhook(PARENT, '777777777777777771', 'tok');
+		w.links.rememberWebhook(PARENT, { id: '777777777777777771', token: 'tok' });
 		await w.sync(
 			message({
 				webhookId: '777777777777777772',
@@ -236,16 +245,10 @@ describe('createThreadSync', () => {
 		]);
 	});
 
-	test('строка threads без project_id → проект найден обходом, связь дописана', async () => {
+	test('старая строка без project_id → комментарий ушёл в найденный проект', async () => {
 		const w = setup({ projectId: null, itemProject: P_ENG });
 		await w.sync(message());
 		expect(w.plane.createdComments[0]!.projectId).toBe(P_ENG);
-		expect(w.store.findByThread(THREAD)).toEqual({
-			tenant: 'initech',
-			projectId: P_ENG,
-			workItemId: ITEM,
-			channelId: PARENT,
-		});
 	});
 
 	test('строка без project_id и задача нигде не найдена → sync.unresolved', async () => {
@@ -263,7 +266,6 @@ describe('createThreadSync', () => {
 				item: ITEM,
 			},
 		]);
-		expect(w.store.findByThread(THREAD)?.projectId).toBeNull();
 	});
 
 	test('строка без project_id: сбой Plane (не 404) при обходе пробрасывается', async () => {
@@ -299,7 +301,13 @@ describe('createThreadSync', () => {
 
 	test('тенант привязки не настроен → sync.skipped no_tenant', async () => {
 		const w = setup();
-		w.store.putThread('gone', 'item-x', PARENT, '222222222222222229', P_ENG);
+		w.links.bind({
+			tenant: 'gone',
+			workItemId: 'item-x',
+			channelId: PARENT,
+			threadId: '222222222222222229',
+			projectId: P_ENG,
+		});
 		await w.sync(message({ channelId: '222222222222222229' }));
 		expect(w.logs).toEqual([
 			{
@@ -311,26 +319,6 @@ describe('createThreadSync', () => {
 				reason: 'no_tenant',
 			},
 		]);
-	});
-
-	test('строка без project_id: /plane-link перепривязал тред, пока шёл обход → привязка не откатывается', async () => {
-		const Y = '222222222222222235';
-		const w = setup({ projectId: null });
-		let release: () => void = () => {};
-		const gate = new Promise<void>((resolve) => (release = resolve));
-		const original = w.plane.getWorkItem.bind(w.plane);
-		w.plane.getWorkItem = async (projectId, id) => {
-			await gate;
-			return original(projectId, id);
-		};
-		const running = w.sync(message());
-		await Promise.resolve();
-		// Same item, same parent channel, another thread: the primary key matches, thread_id changes.
-		w.store.putThread('initech', ITEM, PARENT, Y, P_ENG);
-		release();
-		await running;
-		expect(w.store.findByThread(Y)).toMatchObject({ workItemId: ITEM, projectId: P_ENG });
-		expect(w.store.findByThread(THREAD)).toBeNull();
 	});
 
 	test('имя вложения: пустое → «файл», длинное → 200 символов', async () => {

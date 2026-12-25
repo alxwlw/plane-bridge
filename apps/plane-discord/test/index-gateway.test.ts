@@ -41,7 +41,13 @@ describe('startService: Gateway', () => {
 		try {
 			const db = join(dir, 'state.sqlite');
 			const seed = new Store(db);
-			seed.putThread('acme', 'w1', CHANNEL, '777777777777777771', PROJECT);
+			seed.threadLinks({ applicationId: '123456789012345678', log: () => {} }).bind({
+				tenant: 'acme',
+				workItemId: 'w1',
+				channelId: CHANNEL,
+				threadId: '777777777777777771',
+				projectId: PROJECT,
+			});
 			seed.close();
 			const { w, service } = start(world(), { ...ENV, PLANE_DISCORD_DB: db });
 			w.gateways[0]!.opts.onMessage({
@@ -127,6 +133,50 @@ describe('startService: Gateway', () => {
 		const res = await fetch(url('/healthz'));
 		expect(res.status).toBe(200);
 		expect(await res.text()).toBe('ok');
+	});
+
+	test('эхо нашего webhook не попадает в очередь', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'idx-'));
+		const push = spyOn(SerialQueue.prototype, 'push');
+		try {
+			const db = join(dir, 'state.sqlite');
+			const seed = new Store(db);
+			const links = seed.threadLinks({ applicationId: '123456789012345678', log: () => {} });
+			links.bind({
+				tenant: 'acme',
+				workItemId: 'w1',
+				channelId: CHANNEL,
+				threadId: '777777777777777771',
+				projectId: PROJECT,
+			});
+			links.rememberWebhook(CHANNEL, { id: '666666666666666661', token: 'tok' });
+			seed.close();
+			const { w, service } = start(world(), { ...ENV, PLANE_DISCORD_DB: db });
+			const fromWebhook = (id: string, webhookId: string) =>
+				w.gateways[0]!.opts.onMessage({
+					id,
+					channelId: '777777777777777771',
+					guildId: GUILD,
+					type: 0,
+					content: 'из webhook',
+					author: { id: '555555555555555551', name: 'Мира', bot: true },
+					webhookId,
+					applicationId: null,
+					attachments: [],
+					mentions: [],
+				});
+			fromWebhook('888888888888888884', '666666666666666661');
+			// positive control: a message of somebody else's webhook is queued
+			fromWebhook('888888888888888885', '666666666666666662');
+			await service.idle();
+			const labels = push.mock.calls.map(([label]) => String(label));
+			expect(labels.filter((label) => label.startsWith('sync:'))).toEqual([
+				'sync:888888888888888885',
+			]);
+		} finally {
+			push.mockRestore();
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 
 	test('сообщение вне привязанного треда не попадает в очередь', async () => {
