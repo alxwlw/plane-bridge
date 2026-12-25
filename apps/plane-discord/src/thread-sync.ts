@@ -1,6 +1,5 @@
 // Messages of a thread bound to a work item become Plane comments (design §3 stage 3, Discord → Plane).
 // Edits and deletions are not synced (design §9). Logs carry ids and reasons, never message text.
-import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { commentIds } from '@alxwlw/plane-kit/comment-id';
 import { esc, truncate } from '@alxwlw/plane-kit/html';
 import type { Log } from '@alxwlw/plane-kit/log';
@@ -9,8 +8,8 @@ import type { GatewayMessage } from './discord/gateway.ts';
 import { attachmentsHtml, messageLinkHtml } from './discord/ix-common.ts';
 import { messages } from './i18n.ts';
 import type { TenantRuntime } from './notify.ts';
-import type { Store } from './store.ts';
 import { discordToPlaneHtml, planeMentionHtml } from './text.ts';
+import type { ThreadLinks } from './thread-links.ts';
 import { isHidden, isItemHiddenById } from './visibility.ts';
 
 const SOURCE = 'discord';
@@ -21,35 +20,15 @@ const NAME_MAX = 80;
 
 export function createThreadSync(deps: {
 	runtimes: ReadonlyMap<string, TenantRuntime>;
-	store: Store;
-	applicationId: string;
+	links: ThreadLinks;
 	log: Log;
 }): (message: GatewayMessage) => Promise<void> {
-	const { runtimes, store, applicationId, log } = deps;
-
-	/** Rows written before `project_id` existed: find the project by asking each for the item. */
-	async function resolveProject(rt: TenantRuntime, workItemId: string): Promise<string | null> {
-		for (const project of await rt.projects()) {
-			try {
-				await rt.plane.getWorkItem(project.id, workItemId);
-				return project.id;
-			} catch (error) {
-				if (!(error instanceof PlaneApiError && error.status === 404)) throw error;
-			}
-		}
-		return null;
-	}
+	const { runtimes, links, log } = deps;
 
 	return async (message) => {
-		const link = store.findByThread(message.channelId);
-		if (link === null) return;
-		if (
-			message.applicationId === applicationId ||
-			message.author.id === applicationId ||
-			(message.webhookId !== null && store.isOwnWebhook(message.webhookId)) ||
-			!COMMENTED_TYPES.has(message.type)
-		)
-			return;
+		// Read when the job runs: `/plane-link` may have moved the thread while the message was queued.
+		const link = links.incoming(message);
+		if (link === null || !COMMENTED_TYPES.has(message.type)) return;
 		const ids = { tenant: link.tenant, thread: message.channelId, message: message.id };
 		const rt = runtimes.get(link.tenant);
 		if (rt === undefined) {
@@ -62,15 +41,10 @@ export function createThreadSync(deps: {
 			return;
 		}
 
-		let projectId = link.projectId;
+		const projectId = await links.projectOf(rt, link);
 		if (projectId === null) {
-			projectId = await resolveProject(rt, link.workItemId);
-			if (projectId === null) {
-				log({ event: 'sync.unresolved', level: 'warn', ...ids, item: link.workItemId });
-				return;
-			}
-			// Only the missing column: a /plane-link that rebound the thread while Plane was asked must survive.
-			store.setThreadProject(message.channelId, projectId);
+			log({ event: 'sync.unresolved', level: 'warn', ...ids, item: link.workItemId });
+			return;
 		}
 		if (
 			isHidden(rt.tenant, projectId) ||

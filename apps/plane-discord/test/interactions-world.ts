@@ -8,6 +8,7 @@ import type { TenantRuntime } from '../src/notify.ts';
 import { type PlaneApi, type ProjectSummary } from '../src/plane/client.ts';
 import { Store } from '../src/store.ts';
 import { userMap } from '../src/text.ts';
+import type { ThreadLink } from '../src/thread-links.ts';
 import {
 	commandPayload,
 	type DiscordMessage,
@@ -114,6 +115,38 @@ export async function setup(
 		tenant: { ...tenant(), id: 'umbrella', guildId: OTHER_GUILD, channels: [], users: [] },
 	};
 	const pending: Promise<void>[] = [];
+	const log = opts.throwingLog
+		? jsonLog((line) => {
+				logs.push(JSON.parse(line) as LogEntry);
+				throw new Error('EPIPE');
+			})
+		: (e: LogEntry) => void logs.push(e);
+	const links = store.threadLinks({ applicationId: discord.applicationId, log });
+	/** The link of a thread, read as the Gateway reads it: for a message somebody wrote there. */
+	const linkOf = (threadId: string): ThreadLink | null =>
+		links.incoming({
+			id: 'm',
+			channelId: threadId,
+			guildId: GUILD,
+			type: 0,
+			content: 'x',
+			author: { id: AUTHOR, name: 'Мира', bot: false },
+			webhookId: null,
+			applicationId: null,
+			attachments: [],
+			mentions: [],
+		});
+	/** The project recorded on a link; throws when none is recorded, so nothing is looked up. */
+	const projectOf = (threadId: string): Promise<string | null> => {
+		const link = linkOf(threadId);
+		if (link === null) throw new Error('no link');
+		const noLookup = {
+			projects: async () => {
+				throw new Error('no project recorded');
+			},
+		} as unknown as TenantRuntime;
+		return links.projectOf(noLookup, link);
+	};
 	let clock = 1_000_000;
 	let nonces = 0;
 	const handler = createInteractionHandler({
@@ -124,14 +157,10 @@ export async function setup(
 		]),
 		discord,
 		store,
+		links,
 		planeWebUrl: opts.planeWebUrl ?? PLANE_URL,
 		projectsCached: () => (opts.cached === undefined ? [LAB, ENG, HIDDEN] : opts.cached),
-		log: opts.throwingLog
-			? jsonLog((line) => {
-					logs.push(JSON.parse(line) as LogEntry);
-					throw new Error('EPIPE');
-				})
-			: (e) => logs.push(e),
+		log,
 		...(opts.realClockAndNonce === true ? {} : { now: () => clock, nonce: () => `n${++nonces}` }),
 		defer: (work) => void pending.push(work()),
 	});
@@ -143,6 +172,9 @@ export async function setup(
 		planeCalls,
 		discord,
 		store,
+		links,
+		linkOf,
+		projectOf,
 		logs,
 		rt,
 		handler,

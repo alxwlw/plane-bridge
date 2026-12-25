@@ -22,6 +22,7 @@ import {
 	tenantOf,
 	TEXT,
 	updated,
+	bindThread,
 } from './notify-world.ts';
 
 const LABEL = ID(40);
@@ -129,7 +130,7 @@ describe('hiddenLabels: задача с меткой для сервера не 
 
 	test('метка появилась между двумя чтениями: комментарий — ни DM, ни сообщения в тред', async () => {
 		const w = world();
-		w.store.putThread('initech', ITEM, FORUM, '140000000000000001', PROJECT);
+		bindThread(w.links, FORUM, '140000000000000001');
 		labelAfterFirstRead(w);
 		await runAll(await w.notify(comment(mentionHtml(BOB))));
 		expect(w.discord.calls).toEqual([]);

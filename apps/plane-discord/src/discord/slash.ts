@@ -5,6 +5,7 @@ import type { Log } from '@alxwlw/plane-kit/log';
 import { workItemCard } from '../card.ts';
 import { messages } from '../i18n.ts';
 import type { TenantRuntime } from '../notify.ts';
+import type { ThreadLink } from '../thread-links.ts';
 import { isHidden, isItemHidden } from '../visibility.ts';
 import { PLANE_KEY_OPTION } from './commands.ts';
 import type { InteractionDeps } from './interactions.ts';
@@ -132,14 +133,12 @@ export function createSlashCommands(env: SlashEnv): {
 	}
 
 	/** The key of the work item a thread is already bound to, or null when it cannot be told safely. */
-	async function boundKey(
-		rt: TenantRuntime,
-		bound: { projectId: string | null; workItemId: string },
-	): Promise<string | null> {
-		// The key of a hidden project or item is not shown, even in a private reply.
-		if (bound.projectId === null || isHidden(rt.tenant, bound.projectId)) return null;
+	async function boundKey(rt: TenantRuntime, holder: ThreadLink): Promise<string | null> {
 		try {
-			const other = await rt.plane.getWorkItem(bound.projectId, bound.workItemId);
+			const projectId = await deps.links.projectOf(rt, holder);
+			// The key of a hidden project or item is not shown, even in a private reply.
+			if (projectId === null || isHidden(rt.tenant, projectId)) return null;
+			const other = await rt.plane.getWorkItem(projectId, holder.workItemId);
 			if (isItemHidden(rt.tenant, other)) return null;
 			return await keyOf(rt, other.projectId, other.sequenceId);
 		} catch {
@@ -163,7 +162,7 @@ export function createSlashCommands(env: SlashEnv): {
 			return 'not_found';
 		}
 		// A private thread's messages reach only its members, and a slash command does not make the bot one.
-		// Joined before the already-bound check: no await may sit between that check and putThread.
+		// Joined before binding: a thread the bot cannot join (a private one) stays unbound.
 		try {
 			await deps.discord.joinThread(thread.id);
 		} catch (error) {
@@ -182,9 +181,15 @@ export function createSlashCommands(env: SlashEnv): {
 			await withdraw(token, base, noAccess ? m.cannotJoinThread : m.failed(describe(m, error)));
 			return 'join_failed';
 		}
-		const bound = deps.store.findByThread(thread.id);
-		if (bound !== null && bound.workItemId !== item.id) {
-			const otherKey = await boundKey(rt, bound);
+		const holder = deps.links.bind({
+			tenant: rt.tenant.id,
+			workItemId: item.id,
+			channelId: thread.parentId,
+			threadId: thread.id,
+			projectId: item.projectId,
+		});
+		if (holder !== null) {
+			const otherKey = await boundKey(rt, holder);
 			await withdraw(
 				token,
 				base,
@@ -192,7 +197,6 @@ export function createSlashCommands(env: SlashEnv): {
 			);
 			return 'already_linked';
 		}
-		deps.store.putThread(rt.tenant.id, item.id, thread.parentId, thread.id, item.projectId);
 		const text = m.threadLinked(
 			`[\`${key}\` ${m.quoted(mdLabel(item.name))}](<${workItemUrl(deps.planeWebUrl, rt.tenant.workspace, key)}>)`,
 		);

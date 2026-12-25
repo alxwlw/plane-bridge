@@ -48,7 +48,10 @@ import {
 	TEXT,
 	updated,
 	VOICE,
+	bindThread,
+	boundThreads,
 } from './notify-world.ts';
+import type { TenantRuntime } from '../src/notify.ts';
 
 describe('createNotifier: workitem.created', () => {
 	test('проект вне projects: ни канала, ни DM, notify.skip hidden_project', async () => {
@@ -62,8 +65,8 @@ describe('createNotifier: workitem.created', () => {
 		expect(logs.map((l) => [l.event, l.reason])).toEqual([['notify.skip', 'hidden_project']]);
 	});
 
-	test('created, канал-форум → пост «LAB-41 Название», связь в store; следующее событие по задаче — в тот же пост', async () => {
-		const { notify, discord, store } = setup([route(FORUM)]);
+	test('created, канал-форум → пост «LAB-41 Название», тред привязан к задаче; следующее событие по задаче — в тот же пост', async () => {
+		const { notify, discord, links, plane, tenant } = setup([route(FORUM)]);
 		await runAll(await notify(created()));
 		expect(discord.callsOf('createForumPost')).toEqual([
 			[
@@ -72,13 +75,11 @@ describe('createNotifier: workitem.created', () => {
 				{ content: `**LAB-41** Название\nЗадача создана · Carol\n${LINK}` },
 			],
 		]);
-		expect(store.getThread('initech', ITEM, FORUM)).toBe('d1');
-		expect(store.findByThread('d1')).toEqual({
-			tenant: 'initech',
-			projectId: PROJECT,
-			workItemId: ITEM,
-			channelId: FORUM,
-		});
+		expect(boundThreads(links)).toEqual([[FORUM, 'd1']]);
+		// no project to search: the answer is what the binding recorded
+		const [link] = links.ofItem('initech', ITEM);
+		const blind = { tenant, plane, projects: async () => [] } as unknown as TenantRuntime;
+		expect(await links.projectOf(blind, link!)).toBe(PROJECT);
 		expect(sent(discord)).toEqual([]);
 
 		await runAll(await notify(updated({ stateId: S_STARTED }, { stateId: S_DONE })));
@@ -514,10 +515,10 @@ function setupQueue(channels: ChannelRoute[]) {
 	const base = setup(channels);
 	const discord = new ScriptedDiscord();
 	discord.channels = base.discord.channels;
-	const { notify, store, logs } = build(base.plane, discord, base.tenant);
+	const { notify, logs } = build(base.plane, discord, base.tenant);
 	const queueLogs: unknown[] = [];
 	const queue = new SerialQueue({ log: (e) => queueLogs.push(e), sleep: async () => {} });
-	return { notify, discord, store, logs, queue, queueLogs };
+	return { notify, discord, logs, queue, queueLogs };
 }
 
 describe('доставки через очередь', () => {
@@ -606,8 +607,8 @@ describe('доставки через очередь', () => {
 
 describe('форум: удалённый пост', () => {
 	test('пост форума удалён (404) → новый пост, связь перезаписана', async () => {
-		const { notify, discord, store, logs } = setup([route(FORUM)]);
-		store.putThread('initech', ITEM, FORUM, 'gone-thread', null);
+		const { notify, discord, links, logs } = setup([route(FORUM)]);
+		bindThread(links, FORUM, 'gone-thread');
 		discord.failures.set('sendMessage', new DiscordApiError(404, 'POST', '/x', 10003));
 		await runAll(await notify(updated({ stateId: S_STARTED }, { stateId: S_DONE })));
 		discord.failures.delete('sendMessage');
@@ -619,7 +620,7 @@ describe('форум: удалённый пост', () => {
 				{ content: `**LAB-41** Название\nЗадача закрыта · Carol\n${LINK}` },
 			],
 		]);
-		expect(store.getThread('initech', ITEM, FORUM)).toBe('d1');
+		expect(boundThreads(links)).toEqual([[FORUM, 'd1']]);
 		expect(logs).toContainEqual({
 			event: 'notify.thread_gone',
 			level: 'warn',
@@ -630,15 +631,15 @@ describe('форум: удалённый пост', () => {
 	});
 
 	test('404 в текстовом канале и 5xx в треде не пересоздают пост, а пробрасываются', async () => {
-		const { notify, discord, store } = setup([route(TEXT), route(FORUM)]);
-		store.putThread('initech', ITEM, FORUM, 'live-thread', null);
+		const { notify, discord, links } = setup([route(TEXT), route(FORUM)]);
+		bindThread(links, FORUM, 'live-thread');
 		const [text, forum] = await notify(created());
 		discord.failures.set('sendMessage', new DiscordApiError(404, 'POST', '/x', 10003));
 		await expect((text as Delivery).run()).rejects.toMatchObject({ status: 404 });
 		discord.failures.set('sendMessage', new DiscordApiError(503, 'POST', '/x'));
 		await expect((forum as Delivery).run()).rejects.toMatchObject({ status: 503 });
 		expect(discord.callsOf('createForumPost')).toEqual([]);
-		expect(store.getThread('initech', ITEM, FORUM)).toBe('live-thread');
+		expect(boundThreads(links)).toEqual([[FORUM, 'live-thread']]);
 	});
 });
 
@@ -646,8 +647,8 @@ describe('ошибки не из Discord не принимаются за 404 и
 	const foreign = (extra: object) => Object.assign(new Error('boom'), extra);
 
 	test('ошибка с status 404 не из DiscordApiError в треде — проброс, поста нет', async () => {
-		const { notify, discord, store } = setup([route(FORUM)]);
-		store.putThread('initech', ITEM, FORUM, 'live-thread', null);
+		const { notify, discord, links } = setup([route(FORUM)]);
+		bindThread(links, FORUM, 'live-thread');
 		const [forum] = await notify(created());
 		discord.failures.set('sendMessage', foreign({ status: 404 }) as DiscordApiError);
 		await expect((forum as Delivery).run()).rejects.toThrow('boom');

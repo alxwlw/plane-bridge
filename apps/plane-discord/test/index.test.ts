@@ -24,6 +24,7 @@ import {
 	json,
 	messages,
 	post,
+	PROJECT,
 	running,
 	SECRET,
 	SERVICE,
@@ -94,13 +95,13 @@ describe('startService', () => {
 		try {
 			const db = join(dir, 'state.sqlite');
 			const seed = new Store(db);
-			seed.putThread(
-				'acme',
-				'00000000-0000-4000-8000-000000000003',
-				CHANNEL,
-				'444444444444444444',
-				null,
-			);
+			seed.threadLinks({ applicationId: '123456789012345678', log: () => {} }).bind({
+				tenant: 'acme',
+				workItemId: '00000000-0000-4000-8000-000000000003',
+				channelId: CHANNEL,
+				threadId: '444444444444444444',
+				projectId: PROJECT,
+			});
 			seed.close();
 			const w = world();
 			// the application's own webhook already exists in the channel: it is adopted, none is created

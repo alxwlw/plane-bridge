@@ -67,11 +67,15 @@ export function world() {
 		webhooks: [] as unknown[],
 		/** When set, a Discord message POST waits for it. */
 		gate: null as Promise<void> | null,
+		/** Called when a webhook posts into a thread, before Discord answers: where the Gateway's echo may arrive. */
+		onExecute: null as
+			| ((call: { path: string; threadId: string | null; content: string }) => void)
+			| null,
 	};
 	let gateReached = () => {};
 	const reachedGate = new Promise<void>((resolve) => (gateReached = resolve));
 	const fetch = async (url: string, init: RequestInit): Promise<Response> => {
-		const { host, pathname } = new URL(url);
+		const { host, pathname, searchParams } = new URL(url);
 		queueMicrotask(poke);
 		if (host === 'discord.com') {
 			const path = pathname.replace('/api/v10', '');
@@ -96,7 +100,20 @@ export function world() {
 			if (path.endsWith('/webhooks') && init.method === 'GET') return json(behaviour.webhooks);
 			if (path.endsWith('/webhooks') && init.method === 'POST')
 				return json({ id: 'wh-new', token: 'tok-new' });
-			if (path.startsWith('/webhooks/') && init.method === 'POST') return json({ id: 'wm1' });
+			if (path.endsWith('/thread-members/@me') && init.method === 'PUT')
+				return new Response(null, { status: 204 });
+			if (path.startsWith('/webhooks/') && path.endsWith('/messages/@original'))
+				if (init.method === 'PATCH') return json({});
+			if (path.startsWith('/webhooks/') && init.method === 'POST') {
+				const threadId = searchParams.get('thread_id');
+				if (threadId !== null)
+					behaviour.onExecute?.({
+						path,
+						threadId,
+						content: String(discord.at(-1)?.body?.content),
+					});
+				return json({ id: 'wm1' });
+			}
 			if (init.method === 'DELETE') return new Response(null, { status: 204 });
 			return json({}, 404);
 		}
@@ -118,7 +135,7 @@ export function world() {
 			});
 		if (pathname.endsWith('/work-items/') && init.method === 'GET') return json({}, 404);
 		if (pathname.endsWith('/work-items/') && init.method === 'POST') return json({ id: 'w1' }, 201);
-		if (pathname.endsWith('/work-items/w1/'))
+		if (pathname.endsWith('/work-items/w1/') || pathname.endsWith('/work-items/LAB-7/'))
 			return json({
 				id: 'w1',
 				project: PROJECT,

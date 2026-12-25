@@ -32,6 +32,7 @@ import {
 	TEXT,
 	updated,
 	VOICE,
+	bindThread,
 } from './notify-world.ts';
 
 describe('createNotifier: agent.mention', () => {
@@ -293,7 +294,7 @@ describe('createNotifier: English tenant, agent.mention', () => {
 		const noChannel = world([route(TEXT, { events: ['created'] })]);
 		await runAll(await noChannel.notify(agentMention()));
 		const inThread = world([route(FORUM)]);
-		inThread.store.putThread('initech', ITEM, FORUM, '140000000000000001', PROJECT);
+		bindThread(inThread.links, FORUM, '140000000000000001');
 		await runAll(await inThread.notify(agentMention()));
 		const noProject = world([route(TEXT)]);
 		noProject.plane.projects = [];

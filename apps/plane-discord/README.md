@@ -24,6 +24,9 @@ Phases 1 to 3 (this version; a bound thread and its work item are synced both wa
 - **3, thread binding.** When `Create Plane work item` creates a work item in a text or announcement
   channel, the bot opens a thread on its public reply and binds it to the item (a forum post from 1a is
   already bound). `/plane-link KEY` binds the thread it is typed in; a thread holds one work item.
+  In a channel where the item already has a thread, `/plane-link` moves the link to the new one, and the old thread is
+  no longer synced. A link a person makes while the bot is opening a forum post or a thread stays; the bot's post or
+  thread is left unbound (`thread.not_bound`).
   Binding a thread to a hidden project's item is refused like an unknown key.
   `/plane-link` makes the bot join the thread; in a private thread @Plane must be added first.
   A message in a bound thread becomes a Plane comment `Name (Discord): …` with a link to the message
@@ -36,9 +39,12 @@ Phases 1 to 3 (this version; a bound thread and its work item are synced both wa
   in the thread's parent channel (needs Manage Webhooks), under the author's Plane name and, when Plane gives
   an `https` URL (or a path from the Plane root, joined to `PLANE_DISCORD_PLANE_URL`), avatar (`discord` and `clyde` are cut from the name, empty → `Plane`). People
   mentioned in the comment appear as `<@id>` or `@name`, but the message never pings. Comments of the bot itself are
-  not sent, and a bot mention in a channel where the item already has a thread is not repeated as a 1a message.
+  not sent. A bot mention made in a comment is not repeated as a 1a message in a channel where the item already has a
+  thread; a mention made elsewhere is.
   A deleted webhook is created again once per delivery. A deleted thread (any 4xx but 429 with code 10003; live
-  Discord answers 400) is unbound with `notify.thread_gone`; a 5xx or a transport error is retried.
+  Discord answers 400) is unbound with `notify.thread_gone`, by one rule for a notification and for a comment: in a
+  forum channel the notification opens a new post, the comment is lost. A 404 without that code fails the delivery and
+  the link stays; a 5xx or a transport error is retried.
 
 Hidden projects (`hiddenProjects`) are hidden completely: no channel topics, no DMs, no modal, no
 forwarded mentions.
@@ -56,8 +62,8 @@ whose projects hold the work item, else the first in the file.
 exist for that server. It gets no channel topics, DMs or relayed comments, `/plane`, `/plane-link`, "Add to work item"
 and "Create Plane work item" answer as for a missing item, a message in its old thread does not reach Plane, and a
 mention gets the neutral answer. The labels at the time an event is handled decide, not the ones the item was created
-with. The price is one more request to Plane for each event of a project named in `hiddenLabels`, and for each message
-written in a thread bound to an item of such a project. When that request fails, nothing is sent to Discord and no
+with. The price is one more request to Plane for each event of a project named in `hiddenLabels` (the bot's own changes
+are skipped before the label is read), and for each message written in a thread bound to an item of such a project. When that request fails, nothing is sent to Discord and no
 comment is written. The work is retried only after no answer, a 429 or a 5xx, three times (after 1, 5 and 30 seconds),
 and then dropped; any other failure drops it at once. A mention for which Plane refuses
 that request with a 4xx other than 429 (a 403, a 404) still gets the neutral answer.

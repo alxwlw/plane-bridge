@@ -15,6 +15,7 @@ import type { TenantRuntime } from '../notify.ts';
 import { type ProjectSummary, type WorkItem } from '../plane/client.ts';
 import type { Store } from '../store.ts';
 import { discordToPlaneHtml, planeMentionHtml, titleFrom } from '../text.ts';
+import type { ThreadLinks } from '../thread-links.ts';
 import { isHidden, isItemHidden } from '../visibility.ts';
 import { messageCommandKind, PLANE_COMMAND, PLANE_LINK_COMMAND } from './commands.ts';
 import {
@@ -48,6 +49,7 @@ export type InteractionDeps = {
 	runtimesByGuild: ReadonlyMap<string, TenantRuntime>;
 	discord: DiscordApi;
 	store: Store;
+	links: ThreadLinks;
 	/** Plane web address, for work-item links. */
 	planeWebUrl: string;
 	/** Synchronous: a modal must open within 3 s. null — the cache is cold. */
@@ -283,7 +285,13 @@ export function createInteractionHandler(
 					reply.id,
 					`${key} ${item.name}`,
 				);
-				deps.store.putThread(tenant.id, item.id, ctx.channelId, threadId, item.projectId);
+				deps.links.bindOpened({
+					tenant: tenant.id,
+					workItemId: item.id,
+					channelId: ctx.channelId,
+					threadId,
+					projectId: item.projectId,
+				});
 			} catch (error) {
 				if (!(error instanceof DiscordApiError)) throw error;
 				// The item and the public reply stand; only the thread is missing.
