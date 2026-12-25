@@ -2,13 +2,16 @@ import { describeError } from '@alxwlw/plane-kit/log';
 
 import { matchRepo } from '../config.ts';
 import type { Commit, GitHubApi, Pull } from '../github/client.ts';
-import { messages } from '../i18n.ts';
-import type { ReleaseDraft, ReleaseItem, ReleaseResult } from '../release.ts';
-import type { DeployCursor } from '../store.ts';
+import {
+	publishRelease,
+	type ReleaseDraft,
+	type ReleaseItem,
+	type ReleaseResult,
+} from '../release.ts';
+import { type EventDeps, withItem } from './deps.ts';
 import { ownedKeys } from './keys.ts';
 import { deployedHtml, rolledBackHtml } from './notes.ts';
-import { tolerateGone } from './pr.ts';
-import { SOURCE, type SyncCause, type SyncDeps, type SyncResult, syncTask } from './sync.ts';
+import { SOURCE, type SyncCause, type SyncResult, syncTask } from './sync.ts';
 
 const PAST_DEPLOYMENTS = 20;
 
@@ -35,10 +38,6 @@ export type DeployResult = {
 	releaseError: string | null;
 	/** The deploy this is the result of: a switch looks its own up. */
 	fact: DeployFact;
-};
-export type DeployDeps = SyncDeps & {
-	releases: (draft: ReleaseDraft, items: ReleaseItem[]) => Promise<ReleaseResult>;
-	cursor: DeployCursor;
 };
 
 /** A commit that no PR brought in stands for itself: its first message line may still name a work item. */
@@ -72,7 +71,7 @@ type Range = { action: 'identical' } | { action: 'delivered' | 'rolled_back'; co
 
 /** The commits this deploy changed on the environment, oldest first; `identical` — nothing changed. */
 async function rangeOf(
-	deps: DeployDeps,
+	deps: EventDeps,
 	github: GitHubApi,
 	fact: DeployFact,
 	previous: string | null,
@@ -123,7 +122,7 @@ async function pullsOfCommits(
  * statuses by `syncTask`, the release of a production deploy, then the cursor. Any thrown error leaves the cursor
  * where it was, so the queue retries the same range; every write is idempotent.
  */
-export async function handleDeploy(deps: DeployDeps, fact: DeployFact): Promise<DeployResult> {
+export async function handleDeploy(deps: EventDeps, fact: DeployFact): Promise<DeployResult> {
 	const result = (action: DeployResult['action']): DeployResult => ({
 		action,
 		notes: [],
@@ -155,10 +154,10 @@ export async function handleDeploy(deps: DeployDeps, fact: DeployFact): Promise<
 	}
 
 	const out = result(range.action);
-	const m = messages(deps.tenant.locale);
+	const m = deps.messages;
 	const rolledBack = range.action === 'rolled_back';
 	const pulls = await pullsOfCommits(github, fact.repo, range.commits);
-	const identifiers = new Set((await deps.projects()).map((p) => p.identifier));
+	const identifiers = await deps.identifiers();
 	// key → the PRs of the range that own it; mentioned-only keys get nothing.
 	const byKey = new Map<string, Pull[]>();
 	for (const pull of pulls) {
@@ -168,9 +167,7 @@ export async function handleDeploy(deps: DeployDeps, fact: DeployFact): Promise<
 
 	const items: ReleaseItem[] = [];
 	for (const [key, owned] of byKey) {
-		const item = await tolerateGone(deps, key, null, () => deps.plane.getWorkItemByKey(key));
-		if (item === null) continue;
-		await tolerateGone(deps, key, undefined, async () => {
+		await withItem(deps, key, undefined, async (item) => {
 			if (!rolledBack) {
 				for (const pull of owned.filter((p) => p.number > 0)) {
 					await deps.plane.createLink(item.project, item.id, {
@@ -211,7 +208,7 @@ export async function handleDeploy(deps: DeployDeps, fact: DeployFact): Promise<
 			...(headline === undefined ? {} : { headline }),
 		};
 		try {
-			out.release = await deps.releases(draft, items);
+			out.release = await publishRelease({ plane: deps.plane, messages: m }, draft, items);
 		} catch (err) {
 			out.releaseError = describeError(err);
 		}

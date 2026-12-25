@@ -2,16 +2,12 @@ import { CYRILLIC } from '@alxwlw/plane-kit/testing';
 import { LOCALES } from '@alxwlw/plane-kit/locale';
 import { describe, expect, test } from 'bun:test';
 
-import { handleDeploy } from '../src/delivery/deploy.ts';
 import { deployedHtml, rolledBackHtml } from '../src/delivery/notes.ts';
-import { handlePreview } from '../src/delivery/preview.ts';
 import { syncTask } from '../src/delivery/sync.ts';
 import type { Pull } from '../src/github/client.ts';
 import { messages } from '../src/i18n.ts';
 import { tenantOf } from './config-fixture.ts';
-import { fact, REPO, setup, squash } from './delivery-deploy-world.ts';
-import { world } from './delivery-sync-world.ts';
-import { deliveryWorld } from './delivery-world.ts';
+import { deliveryWorld, fact, REPO, squash } from './delivery-world.ts';
 const PULLS = [
 	{ repo: 'acme/api', number: 1, url: 'https://github.com/acme/api/pull/1' },
 ] as Pull[];
@@ -41,10 +37,10 @@ describe('delivery notes by locale', () => {
 describe('preview note escapes the project name in both languages', () => {
 	test('hostile project name', async () => {
 		for (const locale of ['en', 'ru'] as const) {
-			const w = deliveryWorld(tenantOf({ locale }));
+			const w = deliveryWorld({ tenant: tenantOf({ locale }) });
 			const id = w.item('ENG-1', 'In Progress');
 			w.gh.pull({ repo: 'acme/api', number: 7, title: 'ENG-1 retries', head: 'feat/ENG-1-x' });
-			await handlePreview(w.deps, {
+			await w.delivery.preview({
 				project: 'a<b',
 				repo: 'acme/api',
 				branch: 'feat/ENG-1-x',
@@ -58,13 +54,13 @@ describe('preview note escapes the project name in both languages', () => {
 
 describe('comments keep their identity in every locale', () => {
 	async function deployComments(locale: 'en' | 'ru') {
-		const w = setup(tenantOf({ locale }));
+		const w = deliveryWorld({ tenant: tenantOf({ locale }) });
 		w.gh.commit('a0', [], 'init');
 		squash(w, 'a1', 'a0', 1, 'ENG-1');
 		w.gh.deploy(REPO, 'staging', 'a0', 'success');
 		const id1 = w.gh.deploy(REPO, 'staging', 'a1', 'success');
 		const id = w.item('ENG-1', 'In Review');
-		await handleDeploy(w.deps, fact('a1', { deploymentId: id1 }));
+		await w.delivery.deploy(fact('a1', { deploymentId: id1 }));
 		return w.plane.commentsOf(id);
 	}
 
@@ -88,10 +84,10 @@ describe('comments keep their identity in every locale', () => {
 
 	test('state comments keep their external_id in every locale', async () => {
 		const run = async (locale: 'en' | 'ru') => {
-			const w = world(tenantOf({ locale }));
+			const w = deliveryWorld({ tenant: tenantOf({ locale }) });
 			const id = w.item('ENG-1', 'In Progress', [['acme/api', 1]]);
 			w.gh.pull({ repo: 'acme/api', number: 1, title: 'ENG-1 feature' });
-			await syncTask(w.deps, 'ENG-1', w.pr());
+			await syncTask(w.event(), 'ENG-1', w.pr());
 			return w.plane.commentsOf(id);
 		};
 		const [en, ru] = [await run('en'), await run('ru')];
@@ -112,10 +108,10 @@ describe('comments keep their identity in every locale', () => {
 			sha: '0123456789abcdef0123456789abcdef01234567',
 		};
 		const run = async (locale: 'en' | 'ru') => {
-			const w = deliveryWorld(tenantOf({ locale }));
+			const w = deliveryWorld({ tenant: tenantOf({ locale }) });
 			const id = w.item('ENG-1', 'In Progress');
 			w.gh.pull({ repo: 'acme/api', number: 7, title: 'ENG-1 retries', head: preview.branch });
-			await handlePreview(w.deps, preview);
+			await w.delivery.preview(preview);
 			return w.plane.commentsOf(id);
 		};
 		const [en, ru] = [await run('en'), await run('ru')];

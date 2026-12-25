@@ -1,21 +1,18 @@
 import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
-import { handleDeploy } from '../src/delivery/deploy.ts';
-import { messages } from '../src/i18n.ts';
-import { publishRelease, type ReleaseDraft, type ReleaseItem } from '../src/release.ts';
 import { tenantOf } from './config-fixture.ts';
-import { fact, keysOf, REPO, setup, squash } from './delivery-deploy-world.ts';
+import { deliveryWorld, fact, keysOf, REPO, squash } from './delivery-world.ts';
 
 describe('handleDeploy: ignored, релиз, сбои', () => {
 	test('окружение не из конфига (Preview – docs) — ignored, курсор не тронут', async () => {
-		const w = setup();
+		const w = deliveryWorld();
 		w.gh.commit('a0', [], 'init');
 		squash(w, 'a1', 'a0', 1, 'ENG-1');
 		const id = w.item('ENG-1', 'In Review');
 		const planeCalls = w.plane.calls.length;
 
-		const result = await handleDeploy(w.deps, fact('a1', { environment: 'Preview – docs' }));
+		const result = await w.delivery.deploy(fact('a1', { environment: 'Preview – docs' }));
 
 		expect(result).toEqual({
 			action: 'ignored',
@@ -32,14 +29,14 @@ describe('handleDeploy: ignored, релиз, сбои', () => {
 	});
 
 	test('репозиторий без правила, тенант без delivery, репозиторий без App — ignored', async () => {
-		const w = setup();
-		expect((await handleDeploy(w.deps, fact('a1', { repo: 'zeta/lib' }))).action).toBe('ignored');
-		const off = setup(tenantOf({ delivery: null }));
-		expect((await handleDeploy(off.deps, fact('a1'))).action).toBe('ignored');
+		const w = deliveryWorld();
+		expect((await w.delivery.deploy(fact('a1', { repo: 'zeta/lib' }))).action).toBe('ignored');
+		const off = deliveryWorld({ tenant: tenantOf({ delivery: null }) });
+		expect((await off.delivery.deploy(fact('a1'))).action).toBe('ignored');
 
 		const delivery = tenantOf().delivery;
-		const noApp = setup(
-			tenantOf({
+		const noApp = deliveryWorld({
+			tenant: tenantOf({
 				delivery: {
 					...(delivery as NonNullable<typeof delivery>),
 					repos: [
@@ -50,9 +47,8 @@ describe('handleDeploy: ignored, релиз, сбои', () => {
 					],
 				},
 			}),
-		);
-		const result = await handleDeploy(
-			noApp.deps,
+		});
+		const result = await noApp.delivery.deploy(
 			fact('a1', { repo: 'other/lib', environment: 'production' }),
 		);
 		expect(result.action).toBe('ignored');
@@ -61,7 +57,7 @@ describe('handleDeploy: ignored, релиз, сбои', () => {
 	});
 
 	function releaseHistory() {
-		const w = setup();
+		const w = deliveryWorld();
 		w.gh.commit('a0', [], 'init');
 		w.gh.commit('s1', ['a0'], 'ENG-1 change (#1)');
 		w.gh.pull({ repo: REPO, number: 1, title: 'ENG-1 change' }).mergePull(REPO, 1, 's1');
@@ -77,13 +73,8 @@ describe('handleDeploy: ignored, релиз, сбои', () => {
 
 	test('прод с release — релиз с задачами, имя с заголовком PR merge-коммита', async () => {
 		const { w, id, fact: deploy } = releaseHistory();
-		const deps = {
-			...w.deps,
-			releases: (d: ReleaseDraft, i: ReleaseItem[]) =>
-				publishRelease({ plane: w.plane, messages: messages('ru') }, d, i),
-		};
 
-		const result = await handleDeploy(deps, deploy);
+		const result = await w.delivery.deploy(deploy);
 
 		expect(result.action).toBe('delivered');
 		expect(result.release).toEqual({
@@ -102,34 +93,29 @@ describe('handleDeploy: ignored, релиз, сбои', () => {
 		expect(keysOf(result)).toEqual(['ENG-1']);
 	});
 
-	test('релиз получает черновик: коммиты от новых к старым, заголовок, ссылку на прогон', async () => {
+	test('релиз получает черновик: коммиты от новых к старым, заголовок, задачи', async () => {
 		const { w, id, fact: deploy } = releaseHistory();
 
-		await handleDeploy(w.deps, deploy);
+		await w.delivery.deploy(deploy);
 
-		expect(w.releases).toEqual([
-			{
-				draft: {
-					repository: REPO,
-					sha: 'm1',
-					at: '2026-10-28T10:00:00.000Z',
-					runUrl: 'https://github.com/acme/api/actions/runs/1',
-					commits: [
-						{ sha: 'm1', message: 'Merge pull request #5 from acme/staging\n\nRelease 2026.10' },
-						{ sha: 's1', message: 'ENG-1 change (#1)' },
-					],
-					headline: 'Release 2026.10',
-				},
-				items: [{ key: 'ENG-1', workItemId: id }],
-			},
-		]);
+		expect(w.plane.releases).toHaveLength(1);
+		expect(w.plane.releases[0]).toMatchObject({
+			name: '2026-10-28 · m1 — Release 2026.10',
+			release_date: '2026-10-28',
+			external_id: 'acme/api@m1',
+			workItemIds: [id],
+		});
+		const commit = 'https://github.com/acme/api/commit';
+		expect(w.plane.releases[0]?.changelog).toBe(
+			`<h3>Коммиты</h3><ul><li><a href="${commit}/m1">m1</a> Merge pull request #5 from acme/staging</li><li><a href="${commit}/s1">s1</a> ENG-1 change (#1)</li></ul><h3>Задачи</h3><ul><li><code>ENG-1</code></li></ul>`,
+		);
 	});
 
 	test('релиз упал (402) — Выкачено и статусы сделаны, releaseError заполнен', async () => {
 		const { w, id, fact: deploy } = releaseHistory();
-		w.failReleaseWith(new PlaneApiError(402, 'POST', '/releases/'));
+		w.plane.failNext('createRelease', new PlaneApiError(402, 'POST', '/releases/'));
 
-		const result = await handleDeploy(w.deps, deploy);
+		const result = await w.delivery.deploy(deploy);
 
 		expect(result.action).toBe('delivered');
 		expect(result.release).toBeNull();
@@ -141,9 +127,9 @@ describe('handleDeploy: ignored, релиз, сбои', () => {
 
 	test('релиз упал (403, у бота нет скоупа релизов) — Выкачено сделано, releaseError заполнен', async () => {
 		const { w, id, fact: deploy } = releaseHistory();
-		w.failReleaseWith(new PlaneApiError(403, 'POST', '/releases/'));
+		w.plane.failNext('createRelease', new PlaneApiError(403, 'POST', '/releases/'));
 
-		const result = await handleDeploy(w.deps, deploy);
+		const result = await w.delivery.deploy(deploy);
 
 		expect(result.action).toBe('delivered');
 		expect(result.release).toBeNull();
@@ -153,7 +139,7 @@ describe('handleDeploy: ignored, релиз, сбои', () => {
 	});
 
 	test('сбой Plane посреди деплоя — курсор прежний; повтор доводит до конца без дублей', async () => {
-		const w = setup();
+		const w = deliveryWorld();
 		w.gh.commit('a0', [], 'init');
 		squash(w, 'a1', 'a0', 1, 'ENG-1');
 		squash(w, 'a2', 'a1', 2, 'ENG-2');
@@ -162,11 +148,11 @@ describe('handleDeploy: ignored, релиз, сбои', () => {
 		w.cursor.set(REPO, 'staging', 'a0');
 		w.plane.failNext('setWorkItemState');
 
-		await expect(handleDeploy(w.deps, fact('a2', { deploymentId: 3 }))).rejects.toThrow('500');
+		await expect(w.delivery.deploy(fact('a2', { deploymentId: 3 }))).rejects.toThrow('500');
 
 		expect(w.cursor.get(REPO, 'staging')).toBe('a0');
 		expect(w.stateOf(ids[0])).toBe('eng-in-review');
-		const retry = await handleDeploy(w.deps, fact('a2', { deploymentId: 3 }));
+		const retry = await w.delivery.deploy(fact('a2', { deploymentId: 3 }));
 
 		expect(retry.action).toBe('delivered');
 		expect(retry.notes.map((n) => n.created)).toEqual([false, true]);
@@ -182,8 +168,49 @@ describe('handleDeploy: ignored, релиз, сбои', () => {
 		]);
 	});
 
+	test('повтор после сбоя на второй задаче: переход первой в журнале один', async () => {
+		let failOn = '';
+		const w = deliveryWorld({
+			wrapPlane: (plane) =>
+				new Proxy(plane, {
+					get: (target, name) => {
+						if (name === 'createComment')
+							return async (...args: Parameters<typeof target.createComment>) => {
+								if (args[1] === failOn) {
+									failOn = '';
+									throw new PlaneApiError(500, 'POST', '/comments/');
+								}
+								return target.createComment(...args);
+							};
+						const member = Reflect.get(target, name);
+						return typeof member === 'function' ? member.bind(target) : member;
+					},
+				}),
+		});
+		w.gh.commit('a0', [], 'init');
+		squash(w, 'a1', 'a0', 1, 'ENG-1');
+		squash(w, 'a2', 'a1', 2, 'ENG-2');
+		for (const sha of ['a0', 'a1', 'a2']) w.gh.deploy(REPO, 'staging', sha, 'success');
+		const ids = [w.item('ENG-1', 'In Review'), w.item('ENG-2', 'In Review')] as [string, string];
+		w.cursor.set(REPO, 'staging', 'a0');
+		failOn = ids[1];
+		const move = (key: string) => ({
+			key,
+			from: 'In Review',
+			to: 'On staging',
+			cause: 'deploy:acme/api:staging:a2',
+		});
+
+		await expect(w.delivery.deploy(fact('a2', { deploymentId: 3 }))).rejects.toThrow('500');
+		expect(w.moves()).toEqual([move('ENG-1')]);
+		await w.delivery.deploy(fact('a2', { deploymentId: 3 }));
+
+		expect(w.moves()).toEqual([move('ENG-1'), move('ENG-2')]);
+		for (const id of ids) expect(w.plane.commentsOf(id)).toHaveLength(2);
+	});
+
 	test('проект закрыт для бота (403) — его задачи пропущены, остальные доставлены, курсор сдвинут', async () => {
-		const w = setup();
+		const w = deliveryWorld();
 		w.gh.commit('a0', [], 'init');
 		squash(w, 'a1', 'a0', 1, 'ENG-1');
 		squash(w, 'a2', 'a1', 2, 'OPS-5');
@@ -194,7 +221,7 @@ describe('handleDeploy: ignored, релиз, сбои', () => {
 		w.plane.forbiddenProjects.add('p-eng');
 		w.cursor.set(REPO, 'staging', 'a0');
 
-		const result = await handleDeploy(w.deps, fact('a2', { deploymentId: 2 }));
+		const result = await w.delivery.deploy(fact('a2', { deploymentId: 2 }));
 
 		expect(keysOf(result)).toEqual(['OPS-5']);
 		expect(w.commentIds(ops)[0]).toBe(`deployed:${ops}:acme/api:staging:a2`);
@@ -203,7 +230,7 @@ describe('handleDeploy: ignored, релиз, сбои', () => {
 	});
 
 	test('задача исчезла между чтением и комментарием (404) — пропущена, остальные доставлены', async () => {
-		const w = setup();
+		const w = deliveryWorld();
 		w.gh.commit('a0', [], 'init');
 		squash(w, 'a1', 'a0', 1, 'ENG-1');
 		squash(w, 'a2', 'a1', 2, 'ENG-2');
@@ -213,7 +240,7 @@ describe('handleDeploy: ignored, релиз, сбои', () => {
 		w.cursor.set(REPO, 'staging', 'a0');
 		w.plane.failNext('createComment', new PlaneApiError(404, 'POST', '/comments/'));
 
-		const result = await handleDeploy(w.deps, fact('a2', { deploymentId: 2 }));
+		const result = await w.delivery.deploy(fact('a2', { deploymentId: 2 }));
 
 		expect(keysOf(result)).toEqual(['ENG-2']);
 		expect(w.plane.commentsOf(first)).toEqual([]);
@@ -222,25 +249,26 @@ describe('handleDeploy: ignored, релиз, сбои', () => {
 		expect(w.cursor.get(REPO, 'staging')).toBe('a2');
 	});
 
-	test('прод: прямой push без PR — релиз без заголовка, runUrl пуст без ссылки на прогон', async () => {
-		const w = setup();
+	test('прод: прямой push без PR — релиз без заголовка', async () => {
+		const w = deliveryWorld();
 		w.gh.commit('a0', [], 'init').commit('a1', ['a0'], 'ENG-4 hotfix');
 		w.gh.deploy(REPO, 'production', 'a0', 'success');
 		const last = w.gh.deploy(REPO, 'production', 'a1', 'success');
-		w.item('ENG-4', 'In Progress');
+		const id = w.item('ENG-4', 'In Progress');
 
-		await handleDeploy(
-			w.deps,
+		await w.delivery.deploy(
 			fact('a1', { environment: 'production', deploymentId: last, logUrl: null }),
 		);
 
-		expect(w.releases).toHaveLength(1);
-		expect(w.releases[0]?.draft).toEqual({
-			repository: REPO,
-			sha: 'a1',
-			at: '2026-10-28T10:00:00.000Z',
-			runUrl: '',
-			commits: [{ sha: 'a1', message: 'ENG-4 hotfix' }],
+		expect(w.plane.releases).toHaveLength(1);
+		expect(w.plane.releases[0]).toMatchObject({
+			name: '2026-10-28 · a1',
+			release_date: '2026-10-28',
+			external_id: 'acme/api@a1',
+			workItemIds: [id],
 		});
+		expect(w.plane.releases[0]?.changelog).toBe(
+			'<h3>Коммиты</h3><ul><li><a href="https://github.com/acme/api/commit/a1">a1</a> ENG-4 hotfix</li></ul><h3>Задачи</h3><ul><li><code>ENG-4</code></li></ul>',
+		);
 	});
 });

@@ -3,7 +3,7 @@ import { CYRILLIC, expectEnglishOnly } from '@alxwlw/plane-kit/testing';
 import { describe, expect, test } from 'bun:test';
 
 import { syncTask } from '../src/delivery/sync.ts';
-import { BASE_PULL, world as syncWorld } from './delivery-sync-world.ts';
+import { BASE_PULL, deliveryWorld } from './delivery-world.ts';
 import { fixtureBytes } from './fixtures.ts';
 import type { FakePlane } from './fake-plane.ts';
 import {
@@ -107,10 +107,10 @@ describe('a tenant without locale sends no Cyrillic', () => {
 	});
 
 	test('hooks: a delivery state comment on a work item', async () => {
-		const w = syncWorld(tenant());
+		const w = deliveryWorld({ tenant: tenant() });
 		const id = w.item('ENG-1', 'In Progress', [['acme/api', 1]]);
 		w.gh.pull({ repo: 'acme/api', number: 1, title: 'ENG-1 feature' });
-		const result = await syncTask(w.deps, 'ENG-1', w.pr(BASE_PULL));
+		const result = await syncTask(w.event(), 'ENG-1', w.pr(BASE_PULL));
 		expect(result).toMatchObject({ action: 'moved', to: 'In Review' });
 		const comments = w.plane.commentsOf(id).map((c) => c.comment_html);
 		expect(comments).toEqual([

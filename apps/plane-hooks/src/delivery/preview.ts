@@ -1,10 +1,10 @@
 import { esc, link, p } from '@alxwlw/plane-kit/html';
 
-import { type Messages, messages } from '../i18n.ts';
+import type { Messages } from '../i18n.ts';
 import type { VercelPreview } from '../vercel.ts';
+import { type EventDeps, withItem } from './deps.ts';
 import { ownedKeys } from './keys.ts';
-import { tolerateGone } from './pr.ts';
-import { SOURCE, type SyncDeps } from './sync.ts';
+import { SOURCE } from './sync.ts';
 
 export type PreviewResult = { key: string; action: 'created' | 'updated' | 'noop' };
 
@@ -21,9 +21,9 @@ function previewHtml(m: Messages, preview: VercelPreview): string {
 }
 
 /** The work items a preview belongs to: the keys of the branch's open PRs, else of the branch name. */
-async function keysOf(deps: SyncDeps, preview: VercelPreview): Promise<string[]> {
+async function keysOf(deps: EventDeps, preview: VercelPreview): Promise<string[]> {
 	if (preview.branch === null) return [];
-	const identifiers = new Set((await deps.projects()).map((project) => project.identifier));
+	const identifiers = await deps.identifiers();
 	const github = preview.repo === null ? null : await deps.github(preview.repo);
 	const pulls =
 		github === null || preview.repo === null
@@ -40,16 +40,14 @@ async function keysOf(deps: SyncDeps, preview: VercelPreview): Promise<string[]>
  * Plane project apart (its duplicate check spans the project).
  */
 export async function handlePreview(
-	deps: SyncDeps,
+	deps: EventDeps,
 	preview: VercelPreview,
 ): Promise<PreviewResult[]> {
 	if (deps.tenant.delivery === null) return [];
-	const html = previewHtml(messages(deps.tenant.locale), preview);
+	const html = previewHtml(deps.messages, preview);
 	const results: PreviewResult[] = [];
 	for (const key of await keysOf(deps, preview)) {
-		const action = await tolerateGone<PreviewResult['action'] | null>(deps, key, null, async () => {
-			const item = await deps.plane.getWorkItemByKey(key);
-			if (item === null) return null;
+		const action = await withItem<PreviewResult['action'] | null>(deps, key, null, async (item) => {
 			const externalId = `preview:${item.id}:${preview.project}`;
 			const comments = await deps.plane.listComments(item.project, item.id);
 			const existing = comments.find((comment) => comment.external_id === externalId);

@@ -1,13 +1,14 @@
 import type { GitHubApi } from '../github/client.ts';
 import { madeByVercel } from '../rollout.ts';
 import type { VercelSwitch } from '../vercel.ts';
-import type { DeployDeps, DeployFact } from './deploy.ts';
+import type { DeployFact } from './deploy.ts';
+import type { EventDeps } from './deps.ts';
 
 const DEPLOYMENTS_CHECKED = 20;
 
 /** The deploy a promote or a rollback stands for; null — no repo or commit, no App, or no record of vercel[bot]. */
 export async function switchFact(
-	deps: Pick<DeployDeps, 'github'>,
+	deps: Pick<EventDeps, 'github'>,
 	switched: VercelSwitch,
 ): Promise<DeployFact | null> {
 	const github = switched.repo === null ? null : await deps.github(switched.repo);

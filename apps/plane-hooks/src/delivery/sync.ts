@@ -1,10 +1,11 @@
 import { esc } from '@alxwlw/plane-kit/html';
 
-import type { DeliveryConfig, RepoRule, Tenant } from '../config.ts';
+import type { DeliveryConfig, RepoRule } from '../config.ts';
 import { matchRepo } from '../config.ts';
 import type { GitHubApi, Pull } from '../github/client.ts';
-import { type Messages, messages } from '../i18n.ts';
-import type { PlaneApi, ProjectSummary, StateSummary } from '../plane.ts';
+import type { Messages } from '../i18n.ts';
+import type { StateSummary } from '../plane.ts';
+import type { EventDeps } from './deps.ts';
 import { ownedKeys, PULL_URL, pullUrl } from './keys.ts';
 import { missingSteps, pullPosition, resolveStep } from './position.ts';
 import { compareStates, isMovable } from './states.ts';
@@ -15,22 +16,6 @@ const DEPLOYMENTS_CHECKED = 20;
 export type SyncCause =
 	| { kind: 'pr'; pull: Pull; deliveryId: string }
 	| { kind: 'deploy'; repo: string; environment: string; sha: string };
-export type SyncDeps = {
-	tenant: Tenant; // tenant.delivery is not null here
-	plane: PlaneApi;
-	/** Installation client for the repo's owner, or null when no App of the tenant covers it. */
-	github: (repo: string) => Promise<GitHubApi | null>;
-	projects: () => Promise<readonly ProjectSummary[]>; // ttl-cached by the caller
-	states: (projectId: string) => Promise<readonly StateSummary[]>; // ttl-cached by the caller
-	/** Memoised per event: does the latest successful deployment of repo/environment contain sha? */
-	contains: (repo: string, environment: string, sha: string) => Promise<boolean>;
-	warnOnce: (reason: string, entry: Record<string, string>) => void;
-	/**
-	 * Called right after a state write lands, before anything else can fail: a job the queue retries whole
-	 * finds the work item already moved (noop), so the move is recorded here, where it happened.
-	 */
-	moved: (move: { key: string; from: string; to: string; cause: string }) => void;
-};
 export type SyncResult = {
 	key: string;
 	action: 'moved' | 'noop' | 'skipped';
@@ -50,7 +35,7 @@ export function causeKey(cause: SyncCause): string {
 
 /** The PRs the work item belongs to: its links plus `extra`, minus those the hub cannot see or that name another task. */
 async function pullsOf(
-	deps: SyncDeps,
+	deps: EventDeps,
 	delivery: DeliveryConfig,
 	key: string,
 	item: { id: string; project: string },
@@ -103,7 +88,7 @@ function transitionComment(
 
 /** Decides where the work item `key` stands by all its PRs and moves it there, forward only. */
 export async function syncTask(
-	deps: SyncDeps,
+	deps: EventDeps,
 	key: string,
 	cause: SyncCause,
 	extra: readonly Pull[] = [],
@@ -118,7 +103,7 @@ export async function syncTask(
 	const identifier = key.slice(0, key.lastIndexOf('-'));
 	if (deps.tenant.incidents?.project === identifier) return skipped('incident project');
 
-	const identifiers = new Set((await deps.projects()).map((p) => p.identifier));
+	const identifiers = await deps.identifiers();
 	for (const name of Object.keys(delivery.projects)) {
 		if (!identifiers.has(name)) deps.warnOnce(`project_missing:${name}`, { project: name });
 	}
@@ -156,7 +141,7 @@ export async function syncTask(
 	if (compareStates(target, current) <= 0) return noop('not forward');
 
 	// Comment first: its external_id makes a repeat harmless (409), so a failed state write is retried whole.
-	const { reason, html } = transitionComment(messages(deps.tenant.locale), cause, target.name);
+	const { reason, html } = transitionComment(deps.messages, cause, target.name);
 	await deps.plane.createComment(item.project, item.id, {
 		comment_html: html,
 		// Plane's duplicate check spans the project: the work item id keeps two tasks of one PR apart.
@@ -169,12 +154,12 @@ export async function syncTask(
 }
 
 /**
- * `contains` for SyncDeps: latest deployment of the environment whose latest state is success (first 20 checked),
+ * `contains` for EventDeps: latest deployment of the environment whose latest state is success (first 20 checked),
  * then compare(sha, its sha) is ahead or identical. Memoised by repo/environment/sha.
  */
 export function containsVia(
 	github: (repo: string) => Promise<GitHubApi | null>,
-): SyncDeps['contains'] {
+): EventDeps['contains'] {
 	const memo = new Map<string, Promise<boolean>>();
 	const check = async (repo: string, environment: string, sha: string): Promise<boolean> => {
 		const client = await github(repo);

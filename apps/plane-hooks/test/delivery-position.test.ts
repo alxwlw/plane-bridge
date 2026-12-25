@@ -6,7 +6,7 @@ import { containsVia } from '../src/delivery/sync.ts';
 import type { Pull } from '../src/github/client.ts';
 import type { StateSummary } from '../src/plane.ts';
 import { tenantOf } from './config-fixture.ts';
-import { BASE_PULL } from './delivery-sync-world.ts';
+import { BASE_PULL } from './delivery-world.ts';
 import { FakeGitHub } from './fake-github.ts';
 
 describe('позиции', () => {

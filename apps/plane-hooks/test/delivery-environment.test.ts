@@ -1,12 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { Tenant } from '../src/config.ts';
-import { type DeployFact, handleDeploy } from '../src/delivery/deploy.ts';
-import { handlePullRequest, type PullEvent } from '../src/delivery/pr.ts';
-import { containsVia, syncTask } from '../src/delivery/sync.ts';
+import type { DeployFact, PullEvent } from '../src/delivery/index.ts';
+import { syncTask } from '../src/delivery/sync.ts';
 import { tenantOf } from './config-fixture.ts';
-import { fact, setup } from './delivery-deploy-world.ts';
-import { BASE_PULL, world } from './delivery-sync-world.ts';
+import { BASE_PULL, deliveryWorld, fact } from './delivery-world.ts';
 
 const BASE_DELIVERY = tenantOf().delivery as NonNullable<Tenant['delivery']>;
 
@@ -17,13 +15,13 @@ function tenantRepos(repos: NonNullable<Tenant['delivery']>['repos']): Tenant {
 describe('what an environment runs decides where a merged PR stands', () => {
 	/** ENG-1 in In Progress with the merged acme/api#1; commits c1 <- c2 <- c3. */
 	function merged(mergeSha: string, tenant?: Tenant) {
-		const w = world(tenant);
+		const w = deliveryWorld({ tenant });
 		const id = w.item('ENG-1', 'In Progress', [['acme/api', 1]]);
 		w.gh.commit('c1', [], 'one').commit('c2', ['c1'], 'two').commit('c3', ['c2'], 'three');
 		w.gh.pull({ repo: 'acme/api', number: 1, title: 'ENG-1 api' });
 		w.gh.mergePull('acme/api', 1, mergeSha);
 		const state = async () => {
-			await syncTask(w.deps, 'ENG-1', w.pr());
+			await syncTask(w.event(), 'ENG-1', w.pr());
 			return w.stateOf(id);
 		};
 		return { ...w, id, state };
@@ -69,9 +67,9 @@ describe('what an environment runs decides where a merged PR stands', () => {
 
 	test('a repository no App covers', async () => {
 		const staging = { name: 'staging', state: 'On staging', release: false };
-		const w = world(
-			tenantRepos([...BASE_DELIVERY.repos, { repo: 'other/lib', environments: [staging] }]),
-		);
+		const w = deliveryWorld({
+			tenant: tenantRepos([...BASE_DELIVERY.repos, { repo: 'other/lib', environments: [staging] }]),
+		});
 		const id = w.item('ENG-1', 'In Progress');
 		w.gh.commit('c1', [], 'one');
 		w.gh.deploy('other/lib', 'staging', 'c1', 'success');
@@ -85,7 +83,7 @@ describe('what an environment runs decides where a merged PR stands', () => {
 			merged: true,
 			mergeSha: 'c1',
 		};
-		await syncTask(w.deps, 'ENG-1', w.pr(pull), [pull]);
+		await syncTask(w.event(), 'ENG-1', w.pr(pull), [pull]);
 		expect(w.stateOf(id)).toBe('eng-in-review');
 	});
 
@@ -114,12 +112,12 @@ describe('what an environment runs decides where a merged PR stands', () => {
 
 	test("one repository's deploy says nothing about another", async () => {
 		const environments = [{ name: 'staging', state: 'On staging', release: false }];
-		const w = world(
-			tenantRepos([
+		const w = deliveryWorld({
+			tenant: tenantRepos([
 				{ repo: 'acme/api', environments },
 				{ repo: 'acme/web', environments },
 			]),
-		);
+		});
 		const id = w.item('ENG-1', 'In Progress', [
 			['acme/api', 1],
 			['acme/web', 2],
@@ -128,7 +126,7 @@ describe('what an environment runs decides where a merged PR stands', () => {
 		w.gh.pull({ repo: 'acme/api', number: 1, title: 'ENG-1 api' }).mergePull('acme/api', 1, 'c1');
 		w.gh.pull({ repo: 'acme/web', number: 2, title: 'ENG-1 web' }).mergePull('acme/web', 2, 'c1');
 		w.gh.deploy('acme/api', 'staging', 'c1', 'success');
-		await syncTask(w.deps, 'ENG-1', w.pr());
+		await syncTask(w.event(), 'ENG-1', w.pr());
 		expect(w.stateOf(id)).toBe('eng-in-review');
 	});
 
@@ -136,17 +134,20 @@ describe('what an environment runs decides where a merged PR stands', () => {
 		const w = merged('c1');
 		w.gh.deploy('acme/api', 'staging', 'c1', 'success');
 		const list = w.gh.listDeployments.bind(w.gh);
+		// One event's memory: the second ask goes through the same deps.
+		const deps = w.event();
 		let failures = 1;
 		w.gh.listDeployments = async (...args) => {
 			if (failures-- > 0) throw new Error('network');
 			return list(...args);
 		};
-		await expect(w.state()).rejects.toThrow('network');
-		expect(await w.state()).toBe('eng-on-staging');
+		await expect(syncTask(deps, 'ENG-1', w.pr())).rejects.toThrow('network');
+		await syncTask(deps, 'ENG-1', w.pr());
+		expect(w.stateOf(w.id)).toBe('eng-on-staging');
 	});
 
 	test('one event asks about an environment once', async () => {
-		const w = world();
+		const w = deliveryWorld();
 		const first = w.item('ENG-1', 'In Progress');
 		const second = w.item('ENG-2', 'In Progress');
 		w.gh.commit('c1', [], 'one');
@@ -167,7 +168,7 @@ describe('what an environment runs decides where a merged PR stands', () => {
 				mergeSha: 'c1',
 			},
 		};
-		await handlePullRequest(w.deps, event);
+		await w.delivery.pullRequest(event);
 		const asked = (environment: string) =>
 			w.gh.calls.filter((c) => c === `listDeployments acme/api ${environment} 20`).length;
 		expect([asked('production'), asked('staging')]).toEqual([1, 1]);
@@ -184,12 +185,12 @@ describe('a promote GitHub has no record of', () => {
 	 * acme/web#2 (merged as b1, after b0).
 	 */
 	function production(twoPulls: boolean) {
-		const w = setup(
-			tenantRepos([
+		const w = deliveryWorld({
+			tenant: tenantRepos([
 				{ repo: 'acme/api', environments },
 				{ repo: 'acme/web', environments },
 			]),
-		);
+		});
 		w.gh.commit('a0', [], 'init').commit('a1', ['a0'], 'ENG-1 api (#1)');
 		w.gh.commit('b0', [], 'init').commit('b1', ['b0'], 'ENG-1 web (#2)');
 		const id = w.item('ENG-1', 'In Progress');
@@ -206,12 +207,8 @@ describe('a promote GitHub has no record of', () => {
 				title: `GitHub: ${repo}#${i + 1}`,
 			});
 		}
-		// A fresh `contains` per deploy, as the service builds it.
 		const handle = (over: Partial<DeployFact> & { repo: string; sha: string; at: string }) =>
-			handleDeploy(
-				{ ...w.deps, contains: containsVia(w.deps.github) },
-				fact(over.sha, { environment: 'production', ...over }),
-			);
+			w.delivery.deploy(fact(over.sha, { environment: 'production', ...over }));
 		/** A deploy GitHub records: a successful deployment, then its event. */
 		const deploy = (name: 'api' | 'web', sha: string, h: number) => {
 			const repo = `acme/${name}`;
