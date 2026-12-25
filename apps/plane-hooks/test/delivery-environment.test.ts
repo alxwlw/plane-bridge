@@ -213,9 +213,12 @@ describe('a promote GitHub has no record of', () => {
 		return w.stateOf(w.id);
 	}
 
-	test.failing('a task whose PR was promoted away does not reach Done with the other repository', async () => {
-		expect(await apiTakenBack('promote')).toBe('eng-in-review');
-	});
+	test.failing(
+		'a task whose PR was promoted away does not reach Done with the other repository',
+		async () => {
+			expect(await apiTakenBack('promote')).toBe('eng-in-review');
+		},
+	);
 
 	test('the same way back through a new GitHub deployment holds it', async () => {
 		expect(await apiTakenBack('deploy')).toBe('eng-in-review');
