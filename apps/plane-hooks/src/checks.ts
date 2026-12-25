@@ -41,7 +41,7 @@ export function deployRule(rules: readonly CheckRunRule[], run: CheckRun): Check
  * check run names: `success` takes the common deploy path, `failure` (a failed or timed-out build) opens the
  * deploy incident as any failed GitHub deployment does. Public repositories are never written to; the rule is
  * matched again because the config may have changed while the delivery waited in the inbox.
- * `github` — as SyncDeps.github: the tenant's App client for the repo, null — no App covers it.
+ * `github` — the runtime's lookup: the client of the App whose owner owns the repo, null — no App is installed on it.
  */
 export async function recordCheckDeploy(
 	deps: { tenant: Tenant; github: (repo: string) => Promise<GitHubApi | null> },

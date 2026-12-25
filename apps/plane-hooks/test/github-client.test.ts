@@ -331,20 +331,38 @@ describe('deployments', () => {
 		expect(calls).toHaveLength(1);
 	});
 
-	test('latestState: состояние первой строки, пустой список — null', async () => {
+	test('latestStatus: состояние и время первой строки, пустой список — null', async () => {
 		const { calls, client } = stub([
-			{ status: 200, body: [deploymentStatusBody('in_progress')] },
+			{
+				status: 200,
+				body: [deploymentStatusBody('in_progress', { created_at: '2026-10-20T13:06:00+03:00' })],
+			},
 			{ status: 200, body: [] },
 		]);
-		expect(await client.latestState('acme/api', 501)).toBe('in_progress');
-		expect(await client.latestState('acme/api', 502)).toBeNull();
+		expect(await client.latestStatus('acme/api', 501)).toEqual({
+			state: 'in_progress',
+			at: '2026-10-20T10:06:00.000Z',
+		});
+		expect(await client.latestStatus('acme/api', 502)).toBeNull();
 		expect(calls[0]?.url).toBe(`${API}/repos/acme/api/deployments/501/statuses?per_page=1`);
 	});
 
-	test('latestState: неизвестное состояние — ошибка', async () => {
+	test('latestStatus: неизвестное состояние — ошибка', async () => {
 		const { client } = stub([{ status: 200, body: [deploymentStatusBody('exploded')] }]);
-		await expect(client.latestState('acme/api', 501)).rejects.toThrow('unexpected shape');
+		await expect(client.latestStatus('acme/api', 501)).rejects.toThrow('unexpected shape');
 	});
+
+	test.each([undefined, null, 'soon', 1_761_000_000_000])(
+		'latestStatus: created_at %p — ошибка формы с именем поля',
+		async (createdAt) => {
+			const { client } = stub([
+				{ status: 200, body: [deploymentStatusBody('success', { created_at: createdAt })] },
+			]);
+			await expect(client.latestStatus('acme/api', 501)).rejects.toThrow(
+				'GitHub GET statuses: unexpected shape (created_at)',
+			);
+		},
+	);
 
 	test('createDeployment: auto_merge false, required_contexts [], production_environment для production', async () => {
 		const { calls, client } = stub([
@@ -437,10 +455,10 @@ describe('ошибки', () => {
 
 describe('границы и форма ответа', () => {
 	test.each(['success', 'failure', 'error', 'inactive', 'in_progress', 'queued', 'pending'])(
-		'latestState принимает состояние %s',
+		'latestStatus принимает состояние %s',
 		async (state) => {
 			const { client } = stub([{ status: 200, body: [deploymentStatusBody(state)] }]);
-			expect(await client.latestState('acme/api', 501)).toBe(state);
+			expect((await client.latestStatus('acme/api', 501))?.state).toBe(state);
 		},
 	);
 
@@ -452,7 +470,7 @@ describe('границы и форма ответа', () => {
 		await expect(client.compare('acme/api', 'a', 'b')).rejects.toThrow(
 			'GitHub GET compare: unexpected shape (status)',
 		);
-		await expect(client.latestState('acme/api', 501)).rejects.toThrow(
+		await expect(client.latestStatus('acme/api', 501)).rejects.toThrow(
 			'GitHub GET statuses: unexpected shape (state)',
 		);
 	});

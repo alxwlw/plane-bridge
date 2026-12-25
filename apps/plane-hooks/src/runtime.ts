@@ -4,11 +4,16 @@ import type { Log } from '@alxwlw/plane-kit/log';
 import { SerialQueue } from '@alxwlw/plane-kit/queue';
 import { ttl } from '@alxwlw/plane-kit/ttl';
 
-import type { GitHubAppConfig, ServiceConfig, SilenceInput, Tenant } from './config.ts';
-import type { DeployDeps } from './delivery/deploy.ts';
+import {
+	CACHE_TTL_MS,
+	type GitHubAppConfig,
+	type ServiceConfig,
+	type SilenceInput,
+	type Tenant,
+} from './config.ts';
+import { createDelivery, type Delivery } from './delivery/index.ts';
 import { createGitHubApp, type GitHubApp } from './github/app.ts';
 import type { GitHubApi } from './github/client.ts';
-import { messages } from './i18n.ts';
 import {
 	createIncidentReporter,
 	IncidentProjectMissing,
@@ -16,18 +21,8 @@ import {
 	resolveIncidentProject,
 } from './incident.ts';
 import { runJob } from './jobs.ts';
-import {
-	PLANE_HOOKS_SCOPES,
-	type PlaneApi,
-	PlaneClient,
-	type ProjectSummary,
-	type StateSummary,
-} from './plane.ts';
-import { publishRelease } from './release.ts';
+import { PLANE_HOOKS_SCOPES, type PlaneApi, PlaneClient } from './plane.ts';
 import type { InboxJob, Store } from './store.ts';
-
-/** Projects, states, the incident project and App installations are reloaded after this long. */
-export const CACHE_TTL_MS = 10 * 60_000;
 
 /** The inbox kinds and the normalised event each one carries as its payload. */
 export type JobKind = 'github' | 'rollout' | 'incident';
@@ -39,11 +34,11 @@ export type TenantRuntime = {
 	queue: SerialQueue;
 	/** The incident project is resolved lazily by its identifier (cached CACHE_TTL_MS); none configured — noop. */
 	incidents: IncidentReporter;
-	/**
-	 * The deploy path's dependencies without `contains`: its memo must not outlive one event, so every job takes
-	 * a fresh one from `eventDeps` (jobs.ts).
-	 */
-	sync: Omit<DeployDeps, 'contains'>;
+	/** The client of the App whose owner owns the repo; null — no App of the tenant is installed on it. */
+	github: (repo: string) => Promise<GitHubApi | null>;
+	/** One warn line per reason per process. */
+	warnOnce: (reason: string, entry: Record<string, string>) => void;
+	delivery: Delivery;
 	/** Last accepted delivery per input, for the watchdog. */
 	lastDelivery: Map<SilenceInput, number>;
 	/**
@@ -74,7 +69,7 @@ export type RuntimeDeps = {
 };
 
 /**
- * One runtime per tenant (its Plane client, queue, incident reporter and deploy-path deps) and the App index for
+ * One runtime per tenant (its Plane client, queue, incident reporter and delivery) and the App index for
  * `/hooks/github`. Then the inbox is resumed: every delivery a previous run left pending goes back on its tenant's
  * queue, oldest first; one of a tenant no longer configured is marked failed.
  */
@@ -155,8 +150,6 @@ function createRuntime(
 		sleep: deps.sleep,
 	});
 
-	const projects = ttl(() => plane.listProjects(), CACHE_TTL_MS, now);
-	const states = new Map<string, () => Promise<StateSummary[]>>();
 	const installations = new Map<string, () => Promise<number | null>>();
 	const clients = new Map<string, GitHubApi>();
 
@@ -187,26 +180,9 @@ function createRuntime(
 		plane,
 		queue,
 		incidents: incidentReporter(tenant, plane, warnOnce, now),
-		sync: {
-			tenant,
-			plane,
-			github,
-			projects: (): Promise<readonly ProjectSummary[]> => projects(),
-			states: (projectId) => {
-				let load = states.get(projectId);
-				if (load === undefined) {
-					load = ttl(() => plane.listStates(projectId), CACHE_TTL_MS, now);
-					states.set(projectId, load);
-				}
-				return load();
-			},
-			warnOnce,
-			moved: (move) =>
-				deps.store.journalAdd({ tenant: tenant.id, ...move, at: new Date(now()).toISOString() }),
-			releases: (draft, items) =>
-				publishRelease({ plane, messages: messages(tenant.locale) }, draft, items),
-			cursor: deps.store.cursorFor(tenant.id),
-		},
+		github,
+		warnOnce,
+		delivery: createDelivery({ tenant, plane, github, store: deps.store, warnOnce, now }),
 		lastDelivery: new Map(),
 		submit(kind, deliveryId, event) {
 			const payload = JSON.stringify(event);
@@ -228,7 +204,7 @@ function createRuntime(
 		const label = `${job.kind}#${job.id}`;
 		labels.set(label, job.id);
 		queue.push(label, async () => {
-			await runJob(runtime, job, { store: deps.store, log: deps.log, now });
+			await runJob(runtime, job, { log: deps.log, now });
 			labels.delete(label);
 			deps.store.inboxDone(job.id);
 		});

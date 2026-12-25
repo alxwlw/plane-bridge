@@ -68,7 +68,7 @@ export const STATES: StateSummary[] = [
 ];
 
 /** [name, group, sequence] */
-type StateRow = [string, string, number];
+export type StateRow = [string, string, number];
 const MR_STATES: StateRow[] = [
 	['Backlog', 'backlog', 15000],
 	['Todo', 'unstarted', 25000],
@@ -123,10 +123,13 @@ export class FakePlane implements PlaneApi {
 		this.#projects = new Map(Object.entries(projects));
 	}
 
-	/** ENG, OPS, QA and INC with the delivery state sets (ids look like `eng-in-review`). */
-	static delivery(): FakePlane {
+	/**
+	 * ENG, OPS, QA and INC with the delivery state sets (ids look like `eng-in-review`). `states` replaces the set
+	 * of the projects it names.
+	 */
+	static delivery(states: Record<string, StateRow[]> = {}): FakePlane {
 		const plane = new FakePlane({ ENG: 'p-eng', OPS: 'p-ops', QA: 'p-qa', INC: 'p-inc' });
-		for (const [identifier, rows] of Object.entries(DELIVERY_STATES)) {
+		for (const [identifier, rows] of Object.entries({ ...DELIVERY_STATES, ...states })) {
 			plane.#states.set(plane.#projects.get(identifier) as string, statesOf(identifier, rows));
 		}
 		return plane;

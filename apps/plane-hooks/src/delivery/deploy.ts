@@ -1,15 +1,19 @@
+import { esc, link, p } from '@alxwlw/plane-kit/html';
 import { describeError } from '@alxwlw/plane-kit/log';
 
 import { matchRepo } from '../config.ts';
 import type { Commit, GitHubApi, Pull } from '../github/client.ts';
-import { messages } from '../i18n.ts';
-import type { ReleaseDraft, ReleaseItem, ReleaseResult } from '../release.ts';
+import type { Messages } from '../i18n.ts';
+import {
+	publishRelease,
+	type ReleaseDraft,
+	type ReleaseItem,
+	type ReleaseResult,
+} from '../release.ts';
+import { type EventDeps, withItem } from './deps.ts';
+import { lastSuccess } from './environment.ts';
 import { ownedKeys } from './keys.ts';
-import { deployedHtml, rolledBackHtml } from './notes.ts';
-import { tolerateGone } from './pr.ts';
-import { SOURCE, type SyncCause, type SyncDeps, type SyncResult, syncTask } from './sync.ts';
-
-const PAST_DEPLOYMENTS = 20;
+import { SOURCE, type SyncCause, type SyncResult, syncTask } from './sync.ts';
 
 export type DeployFact = {
 	repo: string;
@@ -32,18 +36,8 @@ export type DeployResult = {
 	release: ReleaseResult | null;
 	/** describeError of a failed release (402 on Free and the rest); the deploy itself is done. */
 	releaseError: string | null;
-	/** For the annotation log line: `<repo> → <environment> · <sha7>`. */
-	title: string;
-};
-/** Tenant-bound view of Store's deploy cursor. */
-export type DeployCursor = {
-	/** The last handled deploy: its sha and `at`; null — none yet. */
-	get(repo: string, environment: string): { sha: string; at: string } | null;
-	set(repo: string, environment: string, sha: string, at: string): void;
-};
-export type DeployDeps = SyncDeps & {
-	releases: (draft: ReleaseDraft, items: ReleaseItem[]) => Promise<ReleaseResult>;
-	cursor: DeployCursor;
+	/** The deploy this is the result of: a switch looks its own up. */
+	fact: DeployFact;
 };
 
 /** A commit that no PR brought in stands for itself: its first message line may still name a work item. */
@@ -65,19 +59,22 @@ function commitAsPull(repo: string, commit: Commit): Pull {
 
 /** The sha of the deploy before this one, from GitHub: newest successful deployment of the environment below `fact`. */
 async function previousFromGitHub(github: GitHubApi, fact: DeployFact): Promise<string | null> {
-	for (const past of await github.listDeployments(fact.repo, fact.environment, PAST_DEPLOYMENTS)) {
-		if (past.sha === fact.sha) continue;
-		if (fact.deploymentId !== null && past.id >= fact.deploymentId) continue;
-		if ((await github.latestState(fact.repo, past.id)) === 'success') return past.sha;
-	}
-	return null;
+	const past = await lastSuccess(
+		github,
+		fact.repo,
+		fact.environment,
+		(deployment) =>
+			deployment.sha !== fact.sha &&
+			(fact.deploymentId === null || deployment.id < fact.deploymentId),
+	);
+	return past?.sha ?? null;
 }
 
 type Range = { action: 'identical' } | { action: 'delivered' | 'rolled_back'; commits: Commit[] };
 
 /** The commits this deploy changed on the environment, oldest first; `identical` — nothing changed. */
 async function rangeOf(
-	deps: DeployDeps,
+	deps: EventDeps,
 	github: GitHubApi,
 	fact: DeployFact,
 	previous: string | null,
@@ -123,20 +120,47 @@ async function pullsOfCommits(
 	return [...pulls.values()];
 }
 
+/** `<repo> → <environment> · <sha7>` in code tags, then the run link when the deploy has one. */
+function head(m: Messages, label: string, fact: DeployFact): string[] {
+	const parts = [
+		`${label}: <code>${esc(fact.repo)}</code> → ${esc(fact.environment)}`,
+		`<code>${esc(fact.sha.slice(0, 7))}</code>`,
+	];
+	const run = fact.logUrl === null ? null : link(fact.logUrl, m.run);
+	if (run !== null) parts.push(run);
+	return parts;
+}
+
+/** The "Deployed" note on a work item: where, which commit, and the PRs of this task that were in the deploy. */
+function deployedHtml(m: Messages, fact: DeployFact, pulls: readonly Pull[]): string {
+	const parts = head(m, m.deployed, fact);
+	// A commit without a PR (number 0) has nothing to link: the sha above already names it.
+	const prs = pulls
+		.filter((pull) => pull.number > 0)
+		.map((pull) => link(pull.url, `${pull.repo}#${pull.number}`))
+		.filter((html) => html !== null);
+	if (prs.length > 0) parts.push(`PR: ${prs.join(', ')}`);
+	return p(parts.join(' · '));
+}
+
+/** The "Rolled back" note on a work item whose PR left the environment: the environment now stands at `fact.sha`. */
+function rolledBackHtml(m: Messages, fact: DeployFact): string {
+	return p(head(m, m.rolledBack, fact).join(' · '));
+}
+
 /**
  * One GitHub deploy of an environment: "Deployed" (or "Rolled back") on the work items of the PRs it carried, their
  * statuses by `syncTask`, the release of a production deploy, then the cursor. Any thrown error leaves the cursor
  * where it was, so the queue retries the same range; every write is idempotent.
  */
-export async function handleDeploy(deps: DeployDeps, fact: DeployFact): Promise<DeployResult> {
-	const title = `${fact.repo} → ${fact.environment} · ${fact.sha.slice(0, 7)}`;
+export async function handleDeploy(deps: EventDeps, fact: DeployFact): Promise<DeployResult> {
 	const result = (action: DeployResult['action']): DeployResult => ({
 		action,
 		notes: [],
 		synced: [],
 		release: null,
 		releaseError: null,
-		title,
+		fact,
 	});
 	const delivery = deps.tenant.delivery;
 	const rule = delivery === null ? null : matchRepo(delivery.repos, fact.repo);
@@ -149,7 +173,13 @@ export async function handleDeploy(deps: DeployDeps, fact: DeployFact): Promise<
 	}
 
 	const cursor = deps.cursor.get(fact.repo, fact.environment);
-	if (cursor?.sha === fact.sha) return result('identical');
+	if (cursor?.sha === fact.sha) {
+		// Nothing to write to Plane, but the commit stood here later than the cursor knew: without that time a deploy
+		// whose delivery was lost in between would still read as the latest. A late redelivery must not move it back.
+		if (Date.parse(fact.at) > Date.parse(cursor.at))
+			deps.cursor.set(fact.repo, fact.environment, fact.sha, fact.at);
+		return result('identical');
+	}
 	// An older deploy processed after a newer one (a retried delivery) must not read as a rollback.
 	if (cursor !== null && Date.parse(fact.at) < Date.parse(cursor.at)) return result('ignored');
 	// A lost earlier deploy is caught up by the cursor; the first run asks GitHub for the one before.
@@ -159,12 +189,14 @@ export async function handleDeploy(deps: DeployDeps, fact: DeployFact): Promise<
 		deps.cursor.set(fact.repo, fact.environment, fact.sha, fact.at);
 		return result('identical');
 	}
+	// The cursor still names the previous commit: before the first move, this deploy takes its place.
+	deps.environments.arrived(fact.repo, fact.environment, fact.sha, fact.at);
 
 	const out = result(range.action);
-	const m = messages(deps.tenant.locale);
+	const m = deps.messages;
 	const rolledBack = range.action === 'rolled_back';
 	const pulls = await pullsOfCommits(github, fact.repo, range.commits);
-	const identifiers = new Set((await deps.projects()).map((p) => p.identifier));
+	const identifiers = await deps.identifiers();
 	// key → the PRs of the range that own it; mentioned-only keys get nothing.
 	const byKey = new Map<string, Pull[]>();
 	for (const pull of pulls) {
@@ -174,9 +206,7 @@ export async function handleDeploy(deps: DeployDeps, fact: DeployFact): Promise<
 
 	const items: ReleaseItem[] = [];
 	for (const [key, owned] of byKey) {
-		const item = await tolerateGone(deps, key, null, () => deps.plane.getWorkItemByKey(key));
-		if (item === null) continue;
-		await tolerateGone(deps, key, undefined, async () => {
+		await withItem(deps, key, undefined, async (item) => {
 			if (!rolledBack) {
 				for (const pull of owned.filter((p) => p.number > 0)) {
 					await deps.plane.createLink(item.project, item.id, {
@@ -217,7 +247,7 @@ export async function handleDeploy(deps: DeployDeps, fact: DeployFact): Promise<
 			...(headline === undefined ? {} : { headline }),
 		};
 		try {
-			out.release = await deps.releases(draft, items);
+			out.release = await publishRelease({ plane: deps.plane, messages: m }, draft, items);
 		} catch (err) {
 			out.releaseError = describeError(err);
 		}

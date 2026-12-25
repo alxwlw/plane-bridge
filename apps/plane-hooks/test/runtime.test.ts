@@ -2,11 +2,15 @@ import { CYRILLIC } from '@alxwlw/plane-kit/testing';
 import type { LogEntry } from '@alxwlw/plane-kit/log';
 import { describe, expect, test } from 'bun:test';
 
-import { handleDeploy } from '../src/delivery/deploy.ts';
-import { DEFAULT_PRIORITY, type GitHubAppConfig, type Tenant } from '../src/config.ts';
+import {
+	CACHE_TTL_MS,
+	DEFAULT_PRIORITY,
+	type GitHubAppConfig,
+	type Tenant,
+} from '../src/config.ts';
+import type { PullEvent } from '../src/delivery/index.ts';
 import type { GitHubApp } from '../src/github/app.ts';
-import { eventDeps } from '../src/jobs.ts';
-import { CACHE_TTL_MS, createRuntimes, type RuntimeDeps } from '../src/runtime.ts';
+import { createRuntimes, type RuntimeDeps } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
 import { serviceConfigOf, tenantOf, TEST_KEY_PEM } from './config-fixture.ts';
 import { FakeGitHub } from './fake-github.ts';
@@ -28,6 +32,7 @@ function setup(tenants: Tenant[], installed: Record<string, string[]> = {}) {
 	const hubs = new Map<string, FakeGitHub>();
 	let clock = Date.parse('2026-10-28T12:00:00Z');
 	const plane = FakePlane.delivery();
+	const store = new Store(':memory:');
 	const githubApp = (config: GitHubAppConfig): GitHubApp => {
 		const hub = new FakeGitHub();
 		hubs.set(config.name, hub);
@@ -45,7 +50,7 @@ function setup(tenants: Tenant[], installed: Record<string, string[]> = {}) {
 		};
 	};
 	const deps: RuntimeDeps = {
-		store: new Store(':memory:'),
+		store,
 		log: (entry) => logs.push(entry),
 		now: () => clock,
 		plane: () => plane,
@@ -55,6 +60,7 @@ function setup(tenants: Tenant[], installed: Record<string, string[]> = {}) {
 	return {
 		runtimes,
 		plane,
+		store,
 		logs,
 		lookups,
 		clientCalls,
@@ -65,43 +71,77 @@ function setup(tenants: Tenant[], installed: Record<string, string[]> = {}) {
 	};
 }
 
+/** A delivery of the PR `acme/api#1`, which names ENG-1 unless the title says otherwise. */
+function pullEvent(
+	over: { title?: string; merged?: boolean; mergeSha?: string | null } = {},
+): PullEvent {
+	return {
+		kind: 'pull_request',
+		appId: 1_000_001,
+		installationId: 10_000_010,
+		action: over.merged ? 'closed' : 'opened',
+		deliveryId: 'd1',
+		pull: {
+			repo: 'acme/api',
+			number: 1,
+			url: 'https://github.com/acme/api/pull/1',
+			title: 'ENG-1 change',
+			body: '',
+			head: 'feat/retries',
+			base: 'main',
+			draft: false,
+			state: over.merged ? 'closed' : 'open',
+			merged: false,
+			mergeSha: null,
+			...over,
+		},
+	};
+}
+
+/** The runtime of the tenant `acme`. */
+function acme(w: ReturnType<typeof setup>) {
+	const runtime = w.runtimes.tenants.get('acme');
+	if (runtime === undefined) throw new Error('no runtime');
+	return runtime;
+}
+
 const twoApps = () =>
 	tenantOf({ github: [app('acme', 1_000_001, 'acme'), app('beta', 1_000_002, 'Beta-Org')] });
 
 describe('runtime: GitHub по владельцу репозитория', () => {
 	test('runtime: github(repo) — App владельца репозитория; чужой владелец — null', async () => {
 		const w = setup([twoApps()], { acme: ['acme/api'], beta: ['beta-org/web'] });
-		const sync = w.runtimes.tenants.get('acme')?.sync;
-		expect(await sync?.github('acme/api')).toBe(w.hub('acme') as FakeGitHub);
+		const runtime = acme(w);
+		expect(await runtime.github('acme/api')).toBe(w.hub('acme') as FakeGitHub);
 		// The owner matches without regard to case.
-		expect(await sync?.github('beta-org/web')).toBe(w.hub('beta') as FakeGitHub);
-		expect(await sync?.github('other/repo')).toBeNull();
+		expect(await runtime.github('beta-org/web')).toBe(w.hub('beta') as FakeGitHub);
+		expect(await runtime.github('other/repo')).toBeNull();
 		// The owner's App, but not installed on that repository.
-		expect(await sync?.github('acme/secret')).toBeNull();
+		expect(await runtime.github('acme/secret')).toBeNull();
 		expect(w.lookups).toEqual(['acme acme/api', 'beta beta-org/web', 'acme acme/secret']);
 	});
 
 	test('установка репозитория кешируется на 10 минут, потом спрашивается снова', async () => {
 		const w = setup([tenantOf()], { acme: ['acme/api'] });
-		const sync = w.runtimes.tenants.get('acme')?.sync;
-		await sync?.github('acme/api');
-		await sync?.github('ACME/API');
+		const runtime = acme(w);
+		await runtime.github('acme/api');
+		await runtime.github('ACME/API');
 		w.advance(CACHE_TTL_MS - 1);
-		await sync?.github('acme/api');
+		await runtime.github('acme/api');
 		expect(w.lookups).toEqual(['acme acme/api']);
 		w.advance(1);
-		await sync?.github('acme/api');
+		await runtime.github('acme/api');
 		expect(w.lookups).toEqual(['acme acme/api', 'acme acme/api']);
 	});
 
 	test('клиент App один на установку: другой репозиторий и повторный запрос его не пересоздают', async () => {
 		const w = setup([twoApps()], { acme: ['acme/api', 'acme/web'], beta: ['beta-org/web'] });
-		const sync = w.runtimes.tenants.get('acme')?.sync;
-		await sync?.github('acme/api');
-		await sync?.github('acme/web');
+		const runtime = acme(w);
+		await runtime.github('acme/api');
+		await runtime.github('acme/web');
 		w.advance(CACHE_TTL_MS);
-		await sync?.github('acme/api');
-		await sync?.github('beta-org/web');
+		await runtime.github('acme/api');
+		await runtime.github('beta-org/web');
 		expect(w.clientCalls).toEqual(['acme 10000010', 'beta 10000020']);
 	});
 
@@ -116,27 +156,60 @@ describe('runtime: GitHub по владельцу репозитория', () =>
 
 describe('runtime: кеши и предупреждения', () => {
 	test('проекты и состояния — ttl 10 минут', async () => {
-		const w = setup([tenantOf()]);
-		const sync = w.runtimes.tenants.get('acme')?.sync;
-		await sync?.projects();
-		await sync?.projects();
-		await sync?.states('p-eng');
-		await sync?.states('p-eng');
-		await sync?.states('p-qa');
+		const w = setup([tenantOf()], { acme: ['acme/api'] });
+		const { delivery } = acme(w);
+		w.plane.addWorkItem('ENG-1', 'In Progress');
 		const count = (method: string) => w.plane.calls.filter((call) => call === method).length;
-		expect([count('listProjects'), count('listStates')]).toEqual([1, 2]);
-		w.advance(CACHE_TTL_MS);
-		await sync?.projects();
-		await sync?.states('p-eng');
-		expect([count('listProjects'), count('listStates')]).toEqual([2, 3]);
+		await delivery.pullRequest(pullEvent());
+		await delivery.pullRequest(pullEvent());
+		expect([count('listProjects'), count('listStates')]).toEqual([1, 1]);
+		// Ten minutes to the millisecond, written out: the constant is under test here.
+		w.advance(10 * 60_000 - 1);
+		await delivery.pullRequest(pullEvent());
+		expect([count('listProjects'), count('listStates')]).toEqual([1, 1]);
+		w.advance(1);
+		await delivery.pullRequest(pullEvent());
+		expect([count('listProjects'), count('listStates')]).toEqual([2, 2]);
+	});
+
+	test('states are cached per project: each work item moves within its own', async () => {
+		const w = setup([tenantOf()], { acme: ['acme/api'] });
+		const eng = w.plane.addWorkItem('ENG-1', 'In Progress');
+		const qa = w.plane.addWorkItem('QA-2', 'In Progress');
+		await acme(w).delivery.pullRequest(pullEvent({ title: 'ENG-1 QA-2 change' }));
+		expect(w.plane.calls.filter((call) => call === 'listStates')).toHaveLength(2);
+		const stateOf = (id: string) => w.plane.workItems.find((item) => item.id === id)?.state;
+		expect([stateOf(eng), stateOf(qa)]).toEqual(['eng-in-review', 'qa-in-review']);
+	});
+
+	test('a warning of delivery reaches the log of the runtime', async () => {
+		// The App of the owner is installed nowhere.
+		const w = setup([tenantOf()]);
+		await acme(w).delivery.deploy({
+			repo: 'acme/api',
+			environment: 'staging',
+			sha: 's1',
+			deploymentId: null,
+			logUrl: null,
+			at: '2026-10-28T12:00:00.000Z',
+		});
+		expect(w.logs).toEqual([
+			{
+				event: 'warning',
+				level: 'warn',
+				tenant: 'acme',
+				reason: 'no_app:acme/api',
+				repo: 'acme/api',
+			},
+		]);
 	});
 
 	test('warnOnce — одна строка на причину на процесс', () => {
 		const w = setup([tenantOf()]);
-		const sync = w.runtimes.tenants.get('acme')?.sync;
-		sync?.warnOnce('state_missing:QA:Done', { project: 'QA', state: 'Done' });
-		sync?.warnOnce('state_missing:QA:Done', { project: 'QA', state: 'Done' });
-		sync?.warnOnce('no_app:acme/web', { repo: 'acme/web' });
+		const runtime = acme(w);
+		runtime.warnOnce('state_missing:QA:Done', { project: 'QA', state: 'Done' });
+		runtime.warnOnce('state_missing:QA:Done', { project: 'QA', state: 'Done' });
+		runtime.warnOnce('no_app:acme/web', { repo: 'acme/web' });
 		expect(w.logs).toEqual([
 			{
 				event: 'warning',
@@ -156,25 +229,36 @@ describe('runtime: кеши и предупреждения', () => {
 		]);
 	});
 
-	test('containsVia — на событие: каждое событие спрашивает GitHub заново', async () => {
+	test('память об окружении — на событие: каждое событие спрашивает GitHub заново', async () => {
 		const w = setup([tenantOf()], { acme: ['acme/api'] });
-		const runtime = w.runtimes.tenants.get('acme');
-		if (runtime === undefined) throw new Error('no runtime');
+		const { delivery } = acme(w);
 		const hub = w.hub('acme') as FakeGitHub;
-		hub.commit('s0', [], 'init');
-		hub.deploy('acme/api', 'staging', 's0', 'success');
-		const first = eventDeps(runtime);
-		await first.contains('acme/api', 'staging', 's0');
-		await first.contains('acme/api', 'staging', 's0');
-		const listed = () => hub.calls.filter((call) => call.startsWith('listDeployments')).length;
+		w.plane.addWorkItem('ENG-1', 'In Progress');
+		w.plane.addWorkItem('ENG-2', 'In Progress');
+		hub.commit('s0', [], 'ENG-1 ENG-2 change');
+		const merged = pullEvent({ title: 'ENG-1 ENG-2 change', merged: true, mergeSha: 's0' });
+		const listed = () =>
+			hub.calls.filter((call) => call === 'listDeployments acme/api production 20').length;
+		await delivery.pullRequest(merged);
 		expect(listed()).toBe(1);
-		const second = eventDeps(runtime);
-		expect(second.contains).not.toBe(first.contains);
-		await second.contains('acme/api', 'staging', 's0');
+		await delivery.pullRequest(merged);
 		expect(listed()).toBe(2);
-		// Everything else is the runtime's own.
-		expect(second.github).toBe(runtime.sync.github);
-		expect(second.cursor).toBe(runtime.sync.cursor);
+	});
+
+	test('a move is written to the journal with the tenant and the service clock', async () => {
+		const w = setup([tenantOf()], { acme: ['acme/api'] });
+		w.plane.addWorkItem('ENG-1', 'In Progress');
+		await acme(w).delivery.pullRequest(pullEvent());
+		expect(w.store.journalSince('2026-01-01T00:00:00.000Z')).toEqual([
+			{
+				tenant: 'acme',
+				key: 'ENG-1',
+				from: 'In Progress',
+				to: 'In Review',
+				cause: 'pr:acme/api#1',
+				at: '2026-10-28T12:00:00.000Z',
+			},
+		]);
 	});
 
 	test('тенант без incidents — сообщение об инциденте ничего не делает', async () => {
@@ -244,14 +328,13 @@ describe('runtime: метки инцидентов', () => {
 describe('runtime: release changelog locale', () => {
 	test('an English tenant publishes an English changelog', async () => {
 		const w = setup([tenantOf({ locale: 'en' })], { acme: ['acme/api'] });
-		const runtime = w.runtimes.tenants.get('acme');
-		if (runtime === undefined) throw new Error('no runtime');
+		const runtime = acme(w);
 		const hub = w.hub('acme') as FakeGitHub;
 		hub.commit('s0', [], 'init');
 		hub.commit('s1', ['s0'], 'ENG-1 change');
 		hub.deploy('acme/api', 'production', 's0', 'success');
 		const id = hub.deploy('acme/api', 'production', 's1', 'success');
-		const result = await handleDeploy(eventDeps(runtime), {
+		const result = await runtime.delivery.deploy({
 			repo: 'acme/api',
 			environment: 'production',
 			sha: 's1',

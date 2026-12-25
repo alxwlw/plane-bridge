@@ -1,7 +1,6 @@
 import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
-import { handlePullRequest } from '../src/delivery/pr.ts';
 import { causeKey } from '../src/delivery/sync.ts';
 import { GitHubApiError, type Pull } from '../src/github/client.ts';
 import type { GitHubEvent } from '../src/github/webhook.ts';
@@ -47,7 +46,7 @@ describe('handlePullRequest', () => {
 			w.item('ENG-2', 'In Progress'),
 			w.item('ENG-3', 'In Progress'),
 		];
-		const result = await handlePullRequest(w.deps, event());
+		const result = await w.delivery.pullRequest(event());
 		expect(result.linked).toBe(3);
 		expect(result.synced.map((s) => [s.key, s.action, s.reason])).toEqual([
 			['ENG-1', 'noop', 'draft'],
@@ -66,7 +65,7 @@ describe('handlePullRequest', () => {
 		const w = deliveryWorld();
 		const title = w.item('ENG-1', 'In Progress');
 		const body = w.item('ENG-2', 'In Progress');
-		const result = await handlePullRequest(w.deps, event({ draft: false }, 'ready_for_review'));
+		const result = await w.delivery.pullRequest(event({ draft: false }, 'ready_for_review'));
 		expect(result.synced.find((s) => s.key === 'ENG-1')).toMatchObject({
 			action: 'moved',
 			to: 'In Review',
@@ -78,20 +77,20 @@ describe('handlePullRequest', () => {
 		expect(w.plane.commentsOf(body)).toEqual([]);
 	});
 
-	test('переход — SyncDeps.moved с причиной сразу после записи статуса; сбой записи — без moved', async () => {
+	test('переход — EventDeps.moved с причиной сразу после записи статуса; сбой записи — без moved', async () => {
 		const w = deliveryWorld();
 		w.item('ENG-1', 'In Progress');
-		await handlePullRequest(w.deps, event({ draft: false }, 'ready_for_review'));
-		expect(w.moves).toEqual([
+		await w.delivery.pullRequest(event({ draft: false }, 'ready_for_review'));
+		expect(w.moves()).toEqual([
 			{ key: 'ENG-1', from: 'In Progress', to: 'In Review', cause: 'pr:acme/api#7' },
 		]);
 		const failing = deliveryWorld();
 		failing.item('ENG-1', 'In Progress');
 		failing.plane.failNext('setWorkItemState');
 		await expect(
-			handlePullRequest(failing.deps, event({ draft: false }, 'ready_for_review')),
+			failing.delivery.pullRequest(event({ draft: false }, 'ready_for_review')),
 		).rejects.toThrow();
-		expect(failing.moves).toEqual([]);
+		expect(failing.moves()).toEqual([]);
 		expect(
 			causeKey({ kind: 'deploy', repo: 'acme/api', environment: 'staging', sha: 'abc1234' }),
 		).toBe('deploy:acme/api:staging:abc1234');
@@ -100,8 +99,8 @@ describe('handlePullRequest', () => {
 	test('повтор той же доставки — ссылки не дублируются, комментарий перехода один', async () => {
 		const w = deliveryWorld();
 		const id = w.item('ENG-1', 'In Progress');
-		const first = await handlePullRequest(w.deps, event({ draft: false, body: '' }));
-		const again = await handlePullRequest(w.deps, event({ draft: false, body: '' }));
+		const first = await w.delivery.pullRequest(event({ draft: false, body: '' }));
+		const again = await w.delivery.pullRequest(event({ draft: false, body: '' }));
 		expect(first.linked).toBe(1);
 		expect(again.linked).toBe(0);
 		expect(w.linksOf(id)).toHaveLength(1);
@@ -114,9 +113,8 @@ describe('handlePullRequest', () => {
 		const old = w.item('ENG-1', 'In Progress');
 		const fresh = w.item('ENG-4', 'In Progress');
 		const base = { draft: false, body: '', head: 'feature-x' };
-		await handlePullRequest(w.deps, event({ ...base, title: 'ENG-1 retries' }));
-		const result = await handlePullRequest(
-			w.deps,
+		await w.delivery.pullRequest(event({ ...base, title: 'ENG-1 retries' }));
+		const result = await w.delivery.pullRequest(
 			event({ ...base, title: 'ENG-4 retries' }, 'edited', 'd2'),
 		);
 		expect(result.linked).toBe(1);
@@ -132,8 +130,7 @@ describe('handlePullRequest', () => {
 		const w = deliveryWorld();
 		const id = w.item('ENG-1', 'In Progress');
 		const pull = { repo: 'other/lib', url: 'https://github.com/other/lib/pull/9', number: 9 };
-		const result = await handlePullRequest(
-			w.deps,
+		const result = await w.delivery.pullRequest(
 			event({ ...pull, draft: false, body: '', head: 'x' }),
 		);
 		expect(result).toEqual({ linked: 1, synced: [] });
@@ -144,10 +141,10 @@ describe('handlePullRequest', () => {
 	});
 
 	test('тенант без delivery — ничего', async () => {
-		const w = deliveryWorld(tenantOf({ delivery: null }));
+		const w = deliveryWorld({ tenant: tenantOf({ delivery: null }) });
 		const id = w.item('ENG-1', 'In Progress');
 		const before = w.plane.calls.length;
-		const result = await handlePullRequest(w.deps, event({ draft: false }));
+		const result = await w.delivery.pullRequest(event({ draft: false }));
 		expect(result).toEqual({ linked: 0, synced: [] });
 		expect(w.linksOf(id)).toEqual([]);
 		expect(w.plane.calls).toHaveLength(before);
@@ -156,7 +153,7 @@ describe('handlePullRequest', () => {
 	test('ключ неизвестной задачи пропускается, остальные получают ссылку', async () => {
 		const w = deliveryWorld();
 		const id = w.item('ENG-2', 'In Progress');
-		const result = await handlePullRequest(w.deps, event({ title: 'ENG-99 ghost', head: 'x' }));
+		const result = await w.delivery.pullRequest(event({ title: 'ENG-99 ghost', head: 'x' }));
 		expect(result.linked).toBe(1);
 		expect(w.linksOf(id)).toHaveLength(1);
 	});
@@ -166,8 +163,7 @@ describe('handlePullRequest', () => {
 		w.item('ENG-1', 'In Progress');
 		const ops = w.item('OPS-5', 'In Progress');
 		w.plane.forbiddenProjects.add('p-eng');
-		const result = await handlePullRequest(
-			w.deps,
+		const result = await w.delivery.pullRequest(
 			event({ title: 'ENG-1 and OPS-5', head: 'x', body: '' }),
 		);
 		expect(result.linked).toBe(1);
@@ -190,7 +186,7 @@ describe('handlePullRequest', () => {
 		const w = deliveryWorld();
 		w.item('ENG-1', 'In Progress');
 		w.plane.failNext('createLink', new PlaneApiError(404, 'POST', '/links/'));
-		const result = await handlePullRequest(w.deps, event({ head: 'x', body: '' }));
+		const result = await w.delivery.pullRequest(event({ head: 'x', body: '' }));
 		expect(result.linked).toBe(0);
 		expect(w.warns.filter((x) => x.reason.startsWith('plane_'))[0]).toEqual({
 			reason: 'plane_not_found:ENG',
@@ -202,13 +198,13 @@ describe('handlePullRequest', () => {
 		const w = deliveryWorld();
 		w.item('ENG-1', 'In Progress');
 		w.plane.failNext('createLink', new PlaneApiError(500, 'POST', '/links/'));
-		await expect(handlePullRequest(w.deps, event({ head: 'x', body: '' }))).rejects.toThrow('500');
+		await expect(w.delivery.pullRequest(event({ head: 'x', body: '' }))).rejects.toThrow('500');
 	});
 
 	test('чужая ошибка со статусом 403 (GitHub) не принимается за отказ Plane', async () => {
 		const w = deliveryWorld();
 		w.item('ENG-1', 'In Progress');
 		w.plane.failNext('createLink', new GitHubApiError(403, 'GET', '/x'));
-		await expect(handlePullRequest(w.deps, event({ head: 'x', body: '' }))).rejects.toThrow('403');
+		await expect(w.delivery.pullRequest(event({ head: 'x', body: '' }))).rejects.toThrow('403');
 	});
 });

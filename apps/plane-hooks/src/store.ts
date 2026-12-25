@@ -1,7 +1,5 @@
 import { Database } from 'bun:sqlite';
 
-import type { DeployCursor } from './delivery/deploy.ts';
-
 /** Bump together with a migration; a file written by a newer build is refused, never half-read. */
 const SCHEMA_VERSION = 2;
 /** How long a write waits for another connection's lock before "database is locked". */
@@ -22,6 +20,13 @@ export type JournalRow = {
 	to: string;
 	cause: string;
 	at: string;
+};
+
+/** Tenant-bound view of Store's deploy cursor. */
+export type DeployCursor = {
+	/** The last handled deploy: its sha and `at`; null — none yet. */
+	get(repo: string, environment: string): { sha: string; at: string } | null;
+	set(repo: string, environment: string, sha: string, at: string): void;
 };
 
 /** Where the SQLite file lives unless `PLANE_HOOKS_DB` says otherwise. */

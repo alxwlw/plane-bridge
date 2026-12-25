@@ -68,6 +68,7 @@ export function world(
 	let clock = T0;
 	const log = (entry: LogEntry) => logs.push(entry);
 	const now = () => clock;
+	gh.now = now;
 	const fetches: string[] = [];
 	const fetch = async (input: string) => {
 		fetches.push(input);

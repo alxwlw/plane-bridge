@@ -199,7 +199,7 @@ function timestampOf(body: Record<string, unknown>): string {
  * commit, so the sha is the head of the app's branch at notification time, read through the tenant's App;
  * the description says so. Public repositories are never written to (a deploy record there would publish it): a visibility that is not
  * private/internal, or unknown, stops before any write.
- * `github` — as SyncDeps.github: the tenant's App client for the repo, null — no App covers it.
+ * `github` — the runtime's lookup: the client of the App whose owner owns the repo, null — no App is installed on it.
  */
 export async function recordDokployDeploy(
 	deps: { tenant: Tenant; github: (repo: string) => Promise<GitHubApi | null> },

@@ -1,15 +1,10 @@
 import { esc, link, p } from '@alxwlw/plane-kit/html';
 
-import type { GitHubApi } from '../github/client.ts';
-import { type Messages, messages } from '../i18n.ts';
-import { madeByVercel } from '../rollout.ts';
-import type { VercelPreview, VercelSwitch } from '../vercel.ts';
-import type { DeployFact } from './deploy.ts';
+import type { Messages } from '../i18n.ts';
+import type { VercelPreview } from '../vercel.ts';
+import { type EventDeps, withItem } from './deps.ts';
 import { ownedKeys } from './keys.ts';
-import { tolerateGone } from './pr.ts';
-import { SOURCE, type SyncDeps } from './sync.ts';
-
-const DEPLOYMENTS_CHECKED = 20;
+import { SOURCE } from './sync.ts';
 
 export type PreviewResult = { key: string; action: 'created' | 'updated' | 'noop' };
 
@@ -26,9 +21,9 @@ function previewHtml(m: Messages, preview: VercelPreview): string {
 }
 
 /** The work items a preview belongs to: the keys of the branch's open PRs, else of the branch name. */
-async function keysOf(deps: SyncDeps, preview: VercelPreview): Promise<string[]> {
+async function keysOf(deps: EventDeps, preview: VercelPreview): Promise<string[]> {
 	if (preview.branch === null) return [];
-	const identifiers = new Set((await deps.projects()).map((project) => project.identifier));
+	const identifiers = await deps.identifiers();
 	const github = preview.repo === null ? null : await deps.github(preview.repo);
 	const pulls =
 		github === null || preview.repo === null
@@ -45,16 +40,14 @@ async function keysOf(deps: SyncDeps, preview: VercelPreview): Promise<string[]>
  * Plane project apart (its duplicate check spans the project).
  */
 export async function handlePreview(
-	deps: SyncDeps,
+	deps: EventDeps,
 	preview: VercelPreview,
 ): Promise<PreviewResult[]> {
 	if (deps.tenant.delivery === null) return [];
-	const html = previewHtml(messages(deps.tenant.locale), preview);
+	const html = previewHtml(deps.messages, preview);
 	const results: PreviewResult[] = [];
 	for (const key of await keysOf(deps, preview)) {
-		const action = await tolerateGone<PreviewResult['action'] | null>(deps, key, null, async () => {
-			const item = await deps.plane.getWorkItemByKey(key);
-			if (item === null) return null;
+		const action = await withItem<PreviewResult['action'] | null>(deps, key, null, async (item) => {
 			const externalId = `preview:${item.id}:${preview.project}`;
 			const comments = await deps.plane.listComments(item.project, item.id);
 			const existing = comments.find((comment) => comment.external_id === externalId);
@@ -78,39 +71,4 @@ export async function handlePreview(
 		if (action !== null) results.push({ key, action });
 	}
 	return results;
-}
-
-/**
- * The GitHub deploy a Vercel promote / rollback stands for. `at` is the time of the promote/rollback event itself
- * (`switched.at`): handleDeploy orders deploys by it and drops a fact older than its cursor as stale, so neither the
- * processing time nor the deployment's creation time may stand in. `deploymentId` is null — GitHub has no record
- * of the switch. The environment is the one where `vercel[bot]` has a Deployment record of `sha`. Observed on the
- * GitHub API rows: `Production` for a repository with one Vercel project (older records `Production – <project>`), and
- * `Production – <project>` for the projects of a repository with several; a preview is `Preview`. The
- * promote and rollback bodies are not captured live — per the Vercel docs a rollback carries only
- * `fromDeploymentId` / `toDeploymentId`, no sha, so it never gets here: the server answers it with a
- * `vercel.rollback.unresolved` warn line (resolving the id would need a Vercel API key). No repo, sha or such a
- * record → null. A deployment whose creator is gone (null) is not `vercel[bot]`.
- */
-export async function vercelDeployFact(
-	github: GitHubApi,
-	switched: VercelSwitch,
-): Promise<DeployFact | null> {
-	const { repo, sha } = switched;
-	if (repo === null || sha === null) return null;
-	for (const environment of ['Production', `Production – ${switched.project}`]) {
-		const found = (await github.listDeployments(repo, environment, DEPLOYMENTS_CHECKED)).some(
-			(deployment) => deployment.sha === sha && madeByVercel(deployment.creator),
-		);
-		if (found)
-			return {
-				repo,
-				environment,
-				sha,
-				deploymentId: null,
-				logUrl: switched.url,
-				at: switched.at,
-			};
-	}
-	return null;
 }

@@ -1,7 +1,7 @@
 import { esc, link, p, truncate } from '@alxwlw/plane-kit/html';
 
 import { matchRepo, type Tenant } from '../config.ts';
-import type { DeployFact } from '../delivery/deploy.ts';
+import type { DeployFact } from '../delivery/index.ts';
 import { messages } from '../i18n.ts';
 import type { Rollout } from '../rollout.ts';
 import type { GitHubEvent } from './webhook.ts';

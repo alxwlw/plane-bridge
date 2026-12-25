@@ -1,5 +1,5 @@
 // The inbox kinds of the previous version, read for one release: a job it left pending or failed still runs.
-import type { DeployFact } from './delivery/deploy.ts';
+import type { DeployFact } from './delivery/index.ts';
 import type { DokployBuild } from './dokploy.ts';
 import type { IncidentReport, IncidentSignal } from './incident.ts';
 import type { Rollout } from './rollout.ts';

@@ -414,7 +414,7 @@ describe('recordDokployDeploy', () => {
 			environment: 'production',
 			description: 'голова main в момент уведомления Dokploy',
 		});
-		expect(await gh.latestState('acme/api', 1)).toBe('success');
+		expect((await gh.latestStatus('acme/api', 1))?.state).toBe('success');
 	});
 
 	test('внутренний репозиторий (internal) тоже принимается', async () => {
