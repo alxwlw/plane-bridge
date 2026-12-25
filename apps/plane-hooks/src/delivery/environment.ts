@@ -31,8 +31,12 @@ export async function lastSuccess(
 export type Environments = {
 	/** Does the environment run a commit that contains `sha`? Nothing known of the environment — false. */
 	contains(repo: string, environment: string, sha: string): Promise<boolean>;
-	/** This event is a deploy: from here on the environment runs `sha`, whatever the cursor and GitHub say. */
-	arrived(repo: string, environment: string, sha: string): void;
+	/**
+	 * This event is a deploy of `sha` that took effect `at` (ISO): from here on it stands in for the cursor, which
+	 * is written only when the event is done. It is weighed against GitHub as the cursor is, so a job that runs late
+	 * does not undo a later deploy GitHub already records.
+	 */
+	arrived(repo: string, environment: string, sha: string, at: string): void;
 };
 
 /** `ask` once per key; a failed lookup is not an answer, so the next ask repeats it. */
@@ -50,37 +54,42 @@ function kept<T>(): (key: readonly string[], ask: () => Promise<T>) => Promise<T
 	};
 }
 
+/** A deploy the hub knows of: the cursor, or the deploy of the event itself. */
+type Known = { sha: string; at: string };
+
 /**
- * The commit an environment runs: that of the later of the last deploy the hub handled (the cursor) and the last
- * successful one GitHub records, GitHub's when both carry one time. The cursor alone knows of a promote, GitHub
- * alone of a deploy whose delivery was lost. Neither — null.
+ * The commit an environment runs: that of the later of the deploy the hub knows of and the last successful one
+ * GitHub records, GitHub's when both carry one time. The hub knows of the event's own deploy, or else of the last
+ * one it handled (the cursor). Only the hub knows of a promote, only GitHub of a deploy whose delivery was lost.
+ * Neither — null.
  */
 async function runningSha(
 	github: GitHubApi,
-	cursors: EventDeps['cursor'],
+	hub: () => Known | null,
 	repo: string,
 	environment: string,
 ): Promise<string | null> {
 	const recorded = await lastSuccess(github, repo, environment);
-	const cursor = cursors.get(repo, environment);
-	if (recorded === null) return cursor?.sha ?? null;
-	if (cursor === null || Date.parse(recorded.at) >= Date.parse(cursor.at)) return recorded.sha;
-	return cursor.sha;
+	// Read after the await, so the cursor is the freshest one.
+	const known = hub();
+	if (recorded === null) return known?.sha ?? null;
+	if (known === null || Date.parse(recorded.at) >= Date.parse(known.at)) return recorded.sha;
+	return known.sha;
 }
 
 export function environmentsOf(deps: Pick<EventDeps, 'github' | 'cursor'>): Environments {
-	/** The deploy of the event itself: its cursor is written only when the event is done. */
-	const arrivals = new Map<string, string>();
+	/** The deploy of the event itself, per environment: it takes the place of the cursor. */
+	const arrivals = new Map<string, Known>();
 	const standing = kept<string | null>();
 	const contained = kept<boolean>();
 	const check = async (repo: string, environment: string, sha: string): Promise<boolean> => {
 		const github = await deps.github(repo);
 		if (!github) return false;
-		const running =
-			arrivals.get(JSON.stringify([repo, environment])) ??
-			(await standing([repo, environment], () =>
-				runningSha(github, deps.cursor, repo, environment),
-			));
+		const hub = () =>
+			arrivals.get(JSON.stringify([repo, environment])) ?? deps.cursor.get(repo, environment);
+		const running = await standing([repo, environment], () =>
+			runningSha(github, hub, repo, environment),
+		);
 		if (running === null) return false;
 		const comparison = await github.compare(repo, sha, running);
 		return (
@@ -90,8 +99,8 @@ export function environmentsOf(deps: Pick<EventDeps, 'github' | 'cursor'>): Envi
 	return {
 		contains: (repo, environment, sha) =>
 			contained([repo, environment, sha], () => check(repo, environment, sha)),
-		arrived: (repo, environment, sha) => {
-			arrivals.set(JSON.stringify([repo, environment]), sha);
+		arrived: (repo, environment, sha, at) => {
+			arrivals.set(JSON.stringify([repo, environment]), { sha, at });
 		},
 	};
 }

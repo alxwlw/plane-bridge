@@ -332,9 +332,19 @@ describe('a promote GitHub has no record of', () => {
 		await w.deploy('api', 'a1', 1);
 		await w.plane.setWorkItemState('p-eng', w.id, 'eng-in-review');
 		await w.promote('a0', 2);
-		const before = w.gh.calls.length;
 		await w.promote('a1', 3);
 		expect(w.stateOf(w.id)).toBe('eng-done');
-		expect(w.gh.calls.slice(before)).not.toContain('listDeployments acme/api production 20');
+	});
+
+	test('a late job does not move a work item past a rollback GitHub already records', async () => {
+		const w = production(false);
+		await w.deploy('api', 'a0', 0);
+		// GitHub has the rollback to a0 before the job of the a1 deploy runs.
+		const late = w.gh.deploy('acme/api', 'production', 'a1', 'success', undefined, hour(1));
+		w.gh.deploy('acme/api', 'production', 'a0', 'success', undefined, hour(2));
+		await w.delivery.deploy(
+			fact('a1', { environment: 'production', at: hour(1), deploymentId: late }),
+		);
+		expect(w.stateOf(w.id)).toBe('eng-in-review');
 	});
 });
