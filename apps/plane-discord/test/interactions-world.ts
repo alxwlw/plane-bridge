@@ -4,7 +4,6 @@ import { jsonLog, type LogEntry } from '@alxwlw/plane-kit/log';
 import type { Tenant } from '../src/config.ts';
 import { messages } from '../src/i18n.ts';
 import { createInteractionHandler } from '../src/discord/interactions.ts';
-import type { TenantRuntime } from '../src/notify.ts';
 import { type PlaneApi, type ProjectSummary } from '../src/plane/client.ts';
 import { createRuntime } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
@@ -34,9 +33,24 @@ export const P_HIDDEN = '00000000-0000-4000-8000-0000000000a3';
 export const PLANE_URL = 'https://plane.example.com';
 export const SECRET_TEXT = 'сверхсекретный текст сообщения';
 
-export const LAB: ProjectSummary = { id: P_LAB, identifier: 'LAB', name: 'Laboratory' };
-export const ENG: ProjectSummary = { id: P_ENG, identifier: 'ENG', name: 'Engineering' };
-export const HIDDEN: ProjectSummary = { id: P_HIDDEN, identifier: 'ZEN', name: 'Hidden' };
+export const LAB: ProjectSummary = {
+	id: P_LAB,
+	identifier: 'LAB',
+	name: 'Laboratory',
+	archived: false,
+};
+export const ENG: ProjectSummary = {
+	id: P_ENG,
+	identifier: 'ENG',
+	name: 'Engineering',
+	archived: false,
+};
+export const HIDDEN: ProjectSummary = {
+	id: P_HIDDEN,
+	identifier: 'ZEN',
+	name: 'Hidden',
+	archived: false,
+};
 
 export const tenant = (): Tenant => ({
 	id: 'initech',
@@ -143,10 +157,10 @@ export async function setup(
 		const link = linkOf(threadId);
 		if (link === null) throw new Error('no link');
 		const noLookup = {
-			projects: async () => {
+			locate: async (): Promise<string | null> => {
 				throw new Error('no project recorded');
 			},
-		} as unknown as TenantRuntime;
+		};
 		return links.projectOf(noLookup, link);
 	};
 	let nonces = 0;
@@ -160,7 +174,6 @@ export async function setup(
 		store,
 		links,
 		planeWebUrl: opts.planeWebUrl ?? PLANE_URL,
-		projectsCached: (tenantId) => (tenantId === rt.tenant.id ? rt : rt2).projectsCached(),
 		log,
 		...(opts.realClockAndNonce === true ? {} : { now: () => clock, nonce: () => `n${++nonces}` }),
 		defer: (work) => void pending.push(work()),

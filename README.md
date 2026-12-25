@@ -88,7 +88,7 @@ Each app's Install checklist has the exact order, values and final check:
   (`planeWebhook`), the delivery journal with its silence rule (`Deliveries`), the reader of env and the tenants file
   (`planeConfig`), an HTTP layer (`planeHttp`) and the installation's bot user read through it (`installationBot`).
 - [`packages/plane-kit`](packages/plane-kit) — modules the Plane apps share: `body` (a request body read up to a
-  limit), `html`, `queue`, `rate`, `ttl`, `log`, `service` (the process shell: start, ticks, stop, signals), `capture`
+  limit), `html`, `queue`, `rate`, `ttl`, `cache`, `log`, `service` (the process shell: start, ticks, stop, signals), `capture`
   (the request-capture script behind each app's `scripts/capture.ts`), `locale` (the tenant languages), `links` (work
   item URLs) and `comment-id`, plus `testing` (test-only helpers for the apps' guard tests).
 - [`packages/release`](packages/release) — the release tool: which app versions to release, their tags and notes;

@@ -1,4 +1,4 @@
-// Lookups against a filled cache, after Plane has got something new. `failing`: what today's code gets wrong.
+// Lookups against a filled cache, after Plane has got something new. the runtime asks again.
 import { describe, expect, test } from 'bun:test';
 
 import { cardFor, fieldsHash } from '../src/card.ts';
@@ -58,21 +58,21 @@ async function withCard() {
 }
 
 describe('what appeared in Plane after the cache was filled', () => {
-	test.failing('search finds an item of a new project by key', async () => {
+	test('search finds an item of a new project by key', async () => {
 		expect(await found('new-1')).toEqual(fresh);
 	});
 
-	test.failing('search finds an item of a new project by text', async () => {
+	test('search finds an item of a new project by text', async () => {
 		expect(await found('fresh')).toEqual(fresh);
 	});
 
-	test.failing('a card shows a new state', async () => {
+	test('a card shows a new state', async () => {
 		const { w, sync } = await withCard();
 		w.plane.states.get('p1')?.push({ id: 's-review', name: 'Review', group: 'started' });
 		expect((await sync({ stateId: 's-review' }))?.[0]).toBe('Review');
 	});
 
-	test.failing('a card names a new member', async () => {
+	test('a card names a new member', async () => {
 		const { w, sync } = await withCard();
 		w.plane.members.push({ id: 'u3', displayName: 'Vera', avatarUrl: null });
 		expect((await sync({ assignees: ['u3'] }))?.[1]).toBe('Vera');

@@ -20,7 +20,8 @@ const S_STARTED = ID(31);
 const S_DONE = ID(32);
 const TEXT = '130000000000000002';
 const GUILD = '120000000000000001';
-const project: ProjectSummary = { id: PROJECT, identifier: 'LAB', name: 'Lab' };
+const project: ProjectSummary = { id: PROJECT, identifier: 'LAB', name: 'Lab', archived: false };
+const other: ProjectSummary = { id: ID(2), identifier: 'OTH', name: 'Other', archived: false };
 const started: StateSummary = { id: S_STARTED, name: 'In Progress', group: 'started' };
 const done: StateSummary = { id: S_DONE, name: 'Done', group: 'completed' };
 const tenant: Tenant = {
@@ -145,15 +146,15 @@ const texts = (discord: FakeDiscord) =>
 describe('кэш проектов и состояний: обновление при промахе', () => {
 	test('проект есть в кэше → в обход кэша не спрашиваем', async () => {
 		const { notify, discord, runtime, asked } = world({ projects: [project] });
-		await runtime.projects();
+		await runtime.keyOf(PROJECT, 1);
 		await runAll(await notify(created));
 		expect(asked.projects).toBe(1);
 		expect(texts(discord)).toHaveLength(1);
 	});
 
 	test('проекта нет в кэше, но он появился в Plane → второй запрос в обход кэша, доставка есть', async () => {
-		const { notify, discord, plane, runtime, asked } = world({ projects: [] });
-		await runtime.projects();
+		const { notify, discord, plane, runtime, asked } = world({ projects: [other] });
+		await runtime.keyOf(other.id, 1);
 		plane.projects = [project];
 		await runAll(await notify(created));
 		expect(asked.projects).toBe(2);
@@ -175,8 +176,8 @@ describe('кэш проектов и состояний: обновление п
 	});
 
 	test('упоминание бота: проект появился после загрузки кэша → ответ про Discord, а не «проект не найден»', async () => {
-		const { notify, plane, runtime, asked } = world({ projects: [] });
-		await runtime.projects();
+		const { notify, plane, runtime, asked } = world({ projects: [other] });
+		await runtime.keyOf(other.id, 1);
 		plane.projects = [project];
 		await runAll(await notify(mention));
 		expect(asked.projects).toBe(2);
@@ -188,7 +189,7 @@ describe('кэш проектов и состояний: обновление п
 			projects: [project],
 			states: [started],
 		});
-		await runtime.states(PROJECT);
+		await runtime.state(PROJECT, S_STARTED);
 		plane.states.set(PROJECT, [started, done]);
 		await runAll(await notify(closed));
 		expect(asked.states).toBe(2);
@@ -197,7 +198,7 @@ describe('кэш проектов и состояний: обновление п
 
 	test('состояние есть в кэше → в обход кэша не спрашиваем', async () => {
 		const { notify, runtime, asked } = world({ projects: [project] });
-		await runtime.states(PROJECT);
+		await runtime.state(PROJECT, S_DONE);
 		await notify(closed);
 		expect(asked.states).toBe(1);
 	});

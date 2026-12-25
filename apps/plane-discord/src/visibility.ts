@@ -1,6 +1,6 @@
 // What a server may see. Every other module asks here instead of reading the lists of the tenant.
 import type { Tenant } from './config.ts';
-import type { TenantRuntime } from './notify.ts';
+import type { TenantRuntime } from './runtime.ts';
 
 /** True for a project the tenant hides, or one outside its `projects` when it lists them. */
 export const isHidden = (tenant: Tenant, projectId: string): boolean =>

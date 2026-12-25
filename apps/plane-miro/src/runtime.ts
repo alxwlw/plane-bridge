@@ -1,23 +1,23 @@
 // Adapted from apps/plane-discord/src/runtime.ts.
 import { planeHttp } from '@alxwlw/plane-app/http';
-import { ttl } from '@alxwlw/plane-kit/ttl';
+import { cached, cachedBy } from '@alxwlw/plane-kit/cache';
 
 import type { Tenant } from './config.ts';
 import { type MiroApi, MiroClient } from './miro/rest.ts';
 import { botTokenAuth, type Fetch } from './plane/auth.ts';
 import {
-	type MemberSummary,
 	type PlaneApi,
 	PlaneClient,
 	type ProjectSummary,
+	type SearchHit,
 	type StateSummary,
 } from './plane/client.ts';
 import type { Store } from './store.ts';
 
 export const CACHE_TTL_MS = 10 * 60_000;
 
-/** A lookup that misses the projects cache reloads it, but not more often than this. */
-export const MISS_REFRESH_MS = 30_000;
+/** `LAB-40`: what the panel's search takes for a key, not for text. */
+const WORK_ITEM_KEY = /^[A-Za-z][A-Za-z0-9]{0,11}-\d{1,9}$/;
 
 /** keyOf: the project is not in the workspace's project list (deleted, or created after the last reload). */
 export class UnknownProject extends Error {
@@ -34,11 +34,15 @@ export type TenantRuntime = {
 	miro: MiroApi;
 	/**
 	 * Projects without hiddenProjects and without archived ones (probe: the bot sees archived projects); cached
-	 * CACHE_TTL_MS. `refresh` reloads at once, at most once per MISS_REFRESH_MS.
+	 * CACHE_TTL_MS.
 	 */
-	projects(opts?: { refresh?: boolean }): Promise<ProjectSummary[]>;
+	projects(): Promise<ProjectSummary[]>;
+	/** Whether the panel may name the project; false: hidden, archived or unknown even to a fresh list. */
+	offers(projectId: string): Promise<boolean>;
 	isHidden(projectId: string): boolean;
-	/** `<identifier>-<sequenceId>` from the full (unfiltered) project list, reloaded once on a miss; throws if still unknown. */
+	/** Work items by key or text, in projects the panel offers. */
+	search(query: string): Promise<SearchHit[]>;
+	/** `<identifier>-<sequenceId>` from the full (unfiltered) project list; throws if a fresh one does not have the project either. */
 	keyOf(projectId: string, sequenceId: number): Promise<string>;
 	/** null: the project has no such state. */
 	state(projectId: string, stateId: string): Promise<StateSummary | null>;
@@ -82,45 +86,59 @@ export function createRuntime(
 			token: () => deps.store.getMiroToken(tenant.miroTeamId),
 			fetch: deps.fetch,
 		});
-	const now = deps.now ?? (() => Date.now());
-	const minGapMs = deps.minGapMs ?? MISS_REFRESH_MS;
+	const cache = { ttlMs: CACHE_TTL_MS, minGapMs: deps.minGapMs, now: deps.now };
 	const hidden = new Set(tenant.hiddenProjects);
-	let loadProjects = ttl(() => plane.listProjects(), CACHE_TTL_MS, now);
-	let reloadedAt = Number.NEGATIVE_INFINITY;
-	const allProjects = (refresh = false): Promise<ProjectSummary[]> => {
-		if (refresh && now() - reloadedAt >= minGapMs) {
-			reloadedAt = now();
-			loadProjects = ttl(() => plane.listProjects(), CACHE_TTL_MS, now);
-		}
-		return loadProjects();
-	};
-	const statesOf = new Map<string, () => Promise<StateSummary[]>>();
-	const members = ttl<MemberSummary[]>(() => plane.listMembers(), CACHE_TTL_MS, now);
+	const allProjects = cached(() => plane.listProjects(), cache);
+	const statesOf = cachedBy((projectId) => plane.listStates(projectId), cache);
+	const members = cached(() => plane.listMembers(), cache);
+	const offered = (p: ProjectSummary) => !p.archived && !hidden.has(p.id);
 	return {
 		tenant,
 		plane,
 		miro,
-		async projects(opts) {
-			return (await allProjects(opts?.refresh)).filter((p) => !p.archived && !hidden.has(p.id));
+		async projects() {
+			return (await allProjects.get()).filter(offered);
+		},
+		async offers(projectId) {
+			if (hidden.has(projectId)) return false;
+			// Asked again for an archived one too: it may have been restored since the load.
+			const open = (list: ProjectSummary[]) => list.some((p) => p.id === projectId && !p.archived);
+			return open(await allProjects.get(open));
+		},
+		async search(query) {
+			let hits: SearchHit[];
+			if (WORK_ITEM_KEY.test(query)) {
+				const key = query.toUpperCase();
+				const found = await plane.getWorkItemByKey(key);
+				hits =
+					found === null
+						? []
+						: [{ id: found.id, projectId: found.projectId, key, name: found.name }];
+			} else {
+				hits = await plane.searchWorkItems(query);
+			}
+			// A hit of a project the list does not have: the project may be newer than the list.
+			const list = await allProjects.get((all) =>
+				hits.every((h) => all.some((p) => p.id === h.projectId)),
+			);
+			const visible = new Set(list.filter(offered).map((p) => p.id));
+			return hits.filter((h) => visible.has(h.projectId));
 		},
 		isHidden: (projectId) => hidden.has(projectId),
 		async keyOf(projectId, sequenceId) {
-			const known = (list: ProjectSummary[]) => list.find((p) => p.id === projectId);
-			const project = known(await allProjects()) ?? known(await allProjects(true));
+			const listed = (list: ProjectSummary[]) => list.find((p) => p.id === projectId);
+			const project = listed(await allProjects.get((list) => listed(list) !== undefined));
 			if (project === undefined) throw new UnknownProject();
 			return `${project.identifier}-${sequenceId}`;
 		},
 		async state(projectId, stateId) {
-			let load = statesOf.get(projectId);
-			if (load === undefined) {
-				load = ttl(() => plane.listStates(projectId), CACHE_TTL_MS, now);
-				statesOf.set(projectId, load);
-			}
-			return (await load()).find((s) => s.id === stateId) ?? null;
+			const listed = (list: StateSummary[]) => list.find((s) => s.id === stateId);
+			return listed(await statesOf(projectId).get((list) => listed(list) !== undefined)) ?? null;
 		},
 		async memberNames(ids) {
 			if (ids.length === 0) return [];
-			const byId = new Map((await members()).map((m) => [m.id, m.displayName]));
+			const list = await members.get((all) => ids.every((id) => all.some((m) => m.id === id)));
+			const byId = new Map(list.map((m) => [m.id, m.displayName]));
 			return ids.flatMap((id) => {
 				const name = byId.get(id);
 				return name === undefined ? [] : [name];

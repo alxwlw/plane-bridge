@@ -7,7 +7,7 @@ import type { Log } from '@alxwlw/plane-kit/log';
 import type { GatewayMessage } from './discord/gateway.ts';
 import { attachmentsHtml, messageLinkHtml } from './discord/ix-common.ts';
 import { messages } from './i18n.ts';
-import type { TenantRuntime } from './notify.ts';
+import type { TenantRuntime } from './runtime.ts';
 import { discordToPlaneHtml, planeMentionHtml } from './text.ts';
 import type { ThreadLinks } from './thread-links.ts';
 import { isHidden, isItemHiddenById } from './visibility.ts';

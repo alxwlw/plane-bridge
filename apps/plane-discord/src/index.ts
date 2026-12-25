@@ -109,7 +109,6 @@ export function createApp(config: Config, deps: AppDeps): App {
 		store,
 		links,
 		planeWebUrl: config.planeWebUrl,
-		projectsCached: (tenantId) => runtimes.get(tenantId)?.projectsCached() ?? null,
 		log,
 		now,
 		defer: deferred.defer,

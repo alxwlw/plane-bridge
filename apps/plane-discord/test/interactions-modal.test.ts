@@ -151,6 +151,7 @@ describe('createInteractionHandler: модалка «создать задачу
 			id: `00000000-0000-4000-8000-${String(i + 100).padStart(12, '0')}`,
 			identifier: `P${String(29 - i).padStart(2, '0')}`,
 			name: `Проект ${i}`,
+			archived: false,
 		}));
 		const w = await setup({ cached: [HIDDEN, ...many] });
 		const { body } = await open(w, { channel: { id: UNMAPPED, type: 0 } });
@@ -174,7 +175,12 @@ describe('createInteractionHandler: модалка «создать задачу
 	});
 
 	test('подпись варианта «<identifier> — <name>» режется до 100', async () => {
-		const long: ProjectSummary = { id: P_LAB, identifier: 'LAB', name: 'я'.repeat(300) };
+		const long: ProjectSummary = {
+			id: P_LAB,
+			identifier: 'LAB',
+			name: 'я'.repeat(300),
+			archived: false,
+		};
 		const w = await setup({ cached: [long] });
 		const { body } = await open(w, { channel: { id: UNMAPPED, type: 0 } });
 		const label = field(body, 'project').options[0].label as string;

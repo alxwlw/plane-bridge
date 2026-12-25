@@ -221,7 +221,14 @@ describe('PlaneClient: чтение', () => {
 
 	test('listProjects, listStates, listMembers: поля переименованы (display_name → displayName)', async () => {
 		const { calls, client } = stub([
-			{ status: 200, body: [{ id: 'p1', identifier: 'LAB', name: 'Ops', extra: 1 }] },
+			{
+				status: 200,
+				body: [
+					{ id: 'p1', identifier: 'LAB', name: 'Ops', extra: 1, archived_at: null },
+					{ id: 'p2', identifier: 'OLD', name: 'Old', archived_at: '2026-01-01T00:00:00Z' },
+					{ id: 'p3', identifier: 'NEW', name: 'New' },
+				],
+			},
 			{ status: 200, body: { results: [{ id: 's1', name: 'Done', group: 'completed' }] } },
 			{
 				status: 200,
@@ -238,7 +245,11 @@ describe('PlaneClient: чтение', () => {
 				],
 			},
 		]);
-		expect(await client.listProjects()).toEqual([{ id: 'p1', identifier: 'LAB', name: 'Ops' }]);
+		expect(await client.listProjects()).toEqual([
+			{ id: 'p1', identifier: 'LAB', name: 'Ops', archived: false },
+			{ id: 'p2', identifier: 'OLD', name: 'Old', archived: true },
+			{ id: 'p3', identifier: 'NEW', name: 'New', archived: false },
+		]);
 		expect(await client.listStates('p1')).toEqual([{ id: 's1', name: 'Done', group: 'completed' }]);
 		expect(await client.listMembers()).toEqual([
 			{ id: 'u1', displayName: 'ann', avatarUrl: null },

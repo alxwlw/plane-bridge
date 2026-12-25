@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
 import { loadConfig } from '../src/config.ts';
-import { CACHE_TTL_MS, createRuntime, MISS_REFRESH_MS } from '../src/runtime.ts';
+import { CACHE_TTL_MS, createRuntime } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
 import { env, read } from './config-fixture.ts';
 import { FakeMiro } from './fake-miro.ts';
 import { FakePlane } from './fake-plane.ts';
-import { world } from './world.ts';
+import { seedItem, world } from './world.ts';
 
 describe('createRuntime', () => {
 	test('UUID конфига в верхнем регистре: проект скрыт и не предлагается (Plane шлёт id строчными)', async () => {
@@ -80,7 +80,6 @@ describe('createRuntime', () => {
 
 	test('кэш живёт десять минут', () => {
 		expect(CACHE_TTL_MS).toBe(600_000);
-		expect(MISS_REFRESH_MS).toBe(30_000);
 	});
 
 	test('projects: без скрытых и архивных, кэш на CACHE_TTL_MS', async () => {
@@ -104,8 +103,9 @@ describe('createRuntime', () => {
 		expect(w.plane.calls).toEqual(['listProjects', 'listProjects']);
 	});
 
-	test('keyOf и проверка проекта перечитывают список при промахе, но не чаще окна', async () => {
-		const w = world();
+	/** The world's runtime over a clock and a gap of the test's own. */
+	const timed = (minGapMs = 1000) => {
+		const w = world({ hiddenProjects: ['p-hidden'] });
 		let now = 0;
 		const rt = createRuntime(w.tenant, {
 			planeUrl: 'https://plane.example.com',
@@ -113,22 +113,72 @@ describe('createRuntime', () => {
 			plane: w.plane,
 			miro: w.miro,
 			now: () => now,
-			minGapMs: 1000,
+			minGapMs,
 		});
-		await rt.projects();
-		w.plane.projects.push({ id: 'p9', identifier: 'NEW', name: 'Новый', archived: false });
-		now = 10;
-		expect(await rt.keyOf('p9', 1)).toBe('NEW-1');
-		expect((await rt.projects({ refresh: true })).map((p) => p.id)).toContain('p9');
-		expect(w.plane.calls.filter((c) => c === 'listProjects')).toHaveLength(2);
-		// a second miss inside the gap does not reload
-		await expect(rt.keyOf('nope', 1)).rejects.toThrow('unknown project');
-		now = 500;
-		await expect(rt.keyOf('nope', 1)).rejects.toThrow('unknown project');
-		expect(w.plane.calls.filter((c) => c === 'listProjects')).toHaveLength(2);
-		now = 1010;
-		await expect(rt.keyOf('nope', 1)).rejects.toThrow('unknown project');
-		expect(w.plane.calls.filter((c) => c === 'listProjects')).toHaveLength(3);
+		const count = (call: string) => w.plane.calls.filter((c) => c === call).length;
+		return { ...w, rt, count, advance: (ms: number) => void (now += ms) };
+	};
+	const fresh = { id: 'p9', identifier: 'NEW', name: 'Новый', archived: false };
+
+	test('keyOf: проект новее списка — список спрошен ещё раз; чужой id — не чаще окна', async () => {
+		const w = timed();
+		await w.rt.projects();
+		w.plane.projects.push(fresh);
+		expect(await w.rt.keyOf('p9', 1)).toBe('NEW-1');
+		expect(w.count('listProjects')).toBe(2);
+		await expect(w.rt.keyOf('nope', 1)).rejects.toThrow('unknown project');
+		w.advance(999);
+		await expect(w.rt.keyOf('nope', 1)).rejects.toThrow('unknown project');
+		expect(w.count('listProjects')).toBe(2);
+		w.advance(1);
+		await expect(w.rt.keyOf('nope', 1)).rejects.toThrow('unknown project');
+		expect(w.count('listProjects')).toBe(3);
+	});
+
+	test('offers: скрытый — без запроса; новый и возвращённый из архива находятся; чужой id — не чаще окна', async () => {
+		const w = timed();
+		expect(await w.rt.offers('p-hidden')).toBe(false);
+		expect(w.plane.calls).toEqual([]);
+		expect(await w.rt.offers('p1')).toBe(true);
+		expect(w.count('listProjects')).toBe(1);
+		w.plane.projects.push(fresh);
+		expect(await w.rt.offers('p9')).toBe(true);
+		expect(w.count('listProjects')).toBe(2);
+		w.advance(1000);
+		w.plane.projects = w.plane.projects.map((p) =>
+			p.id === 'p-arch' ? { ...p, archived: false } : p,
+		);
+		expect(await w.rt.offers('p-arch')).toBe(true);
+		expect(w.count('listProjects')).toBe(3);
+		expect(await w.rt.offers('nope')).toBe(false);
+		expect(w.count('listProjects')).toBe(3);
+		w.advance(1000);
+		expect(await w.rt.offers('nope')).toBe(false);
+		expect(w.count('listProjects')).toBe(4);
+	});
+
+	test('offers: архивный проект не предлагается и после свежего списка', async () => {
+		const w = timed();
+		expect(await w.rt.offers('p-arch')).toBe(false);
+	});
+
+	test('search: проект новее списка — список спрошен ещё раз; чужой проект — не чаще окна', async () => {
+		const w = timed();
+		await w.rt.projects();
+		seedItem(w.plane, 'w1', { name: 'насос' });
+		expect((await w.rt.search('насос')).map((h) => h.id)).toEqual(['w1']);
+		expect(w.count('listProjects')).toBe(1);
+		w.plane.projects.push(fresh);
+		seedItem(w.plane, 'wn', { projectId: 'p9', sequenceId: 1, name: 'насос новый' });
+		expect((await w.rt.search('насос')).map((h) => h.id)).toEqual(['w1', 'wn']);
+		expect(w.count('listProjects')).toBe(2);
+		seedItem(w.plane, 'wx', { projectId: 'p-none', name: 'насос чужой' });
+		w.advance(999);
+		expect((await w.rt.search('насос')).map((h) => h.id)).toEqual(['w1', 'wn']);
+		expect(w.count('listProjects')).toBe(2);
+		w.advance(1);
+		await w.rt.search('насос');
+		expect(w.count('listProjects')).toBe(3);
 	});
 
 	test('isHidden: по списку тенанта', () => {
@@ -145,23 +195,30 @@ describe('createRuntime', () => {
 		await expect(w.rt.keyOf('nope', 1)).rejects.toThrow('unknown project');
 	});
 
-	test('state: по проекту и id, неизвестный → null, список проекта в кэше', async () => {
+	test('state: по проекту и id; новое спрошено ещё раз, чужой id — не чаще окна', async () => {
 		const w = world();
 		expect(await w.rt.state('p1', 's-started')).toEqual({
 			id: 's-started',
 			name: 'In Progress',
 			group: 'started',
 		});
+		await w.rt.state('p1', 's-started');
+		expect(w.plane.calls).toEqual(['listStates']);
+		w.plane.states.get('p1')?.push({ id: 's-new', name: 'Review', group: 'started' });
+		expect((await w.rt.state('p1', 's-new'))?.name).toBe('Review');
+		expect(w.plane.calls).toHaveLength(2);
 		expect(await w.rt.state('p1', 'nope')).toBeNull();
-		expect(await w.rt.state('p2', 's-started')).toBeNull();
-		expect(w.plane.calls).toEqual(['listStates', 'listStates']);
+		expect(w.plane.calls).toHaveLength(2);
 	});
 
-	test('memberNames: имена в порядке id, неизвестные пропущены, участники в кэше', async () => {
+	test('memberNames: имена в порядке id, неизвестные пропущены; промах — не чаще окна', async () => {
 		const w = world();
 		expect(await w.rt.memberNames(['u2', 'ghost', 'u1'])).toEqual(['Борис', 'Аня']);
 		expect(await w.rt.memberNames([])).toEqual([]);
-		expect(w.plane.calls).toEqual(['listMembers']);
+		// The first miss on a cold cache asks twice; the next one inside the gap does not ask.
+		expect(w.plane.calls).toEqual(['listMembers', 'listMembers']);
+		await w.rt.memberNames(['ghost']);
+		expect(w.plane.calls).toHaveLength(2);
 	});
 
 	test('по умолчанию строит PlaneClient и MiroClient с токеном команды из Store', async () => {

@@ -11,8 +11,8 @@ import { DEFAULT_LOCALE } from '@alxwlw/plane-kit/locale';
 import type { Log } from '@alxwlw/plane-kit/log';
 
 import { messages } from '../i18n.ts';
-import type { TenantRuntime } from '../notify.ts';
 import { type ProjectSummary, type WorkItem } from '../plane/client.ts';
+import type { TenantRuntime } from '../runtime.ts';
 import type { Store } from '../store.ts';
 import { discordToPlaneHtml, planeMentionHtml, titleFrom } from '../text.ts';
 import type { ThreadLinks } from '../thread-links.ts';
@@ -52,8 +52,6 @@ export type InteractionDeps = {
 	links: ThreadLinks;
 	/** Plane web address, for work-item links. */
 	planeWebUrl: string;
-	/** Synchronous: a modal must open within 3 s. null — the cache is cold. */
-	projectsCached: (tenantId: string) => ProjectSummary[] | null;
 	log: Log;
 	now?: () => number;
 	nonce?: () => string;
@@ -408,7 +406,7 @@ export function createInteractionHandler(
 			if (kind === 'create' && isHidden(rt.tenant, mapped.projectId))
 				return refuse(tenant.id, id, 'hidden_project', m.creationHidden);
 		} else if (kind === 'create') {
-			const cached = deps.projectsCached(tenant.id);
+			const cached = rt.offered();
 			if (cached === null) return refuse(tenant.id, id, 'cold_cache', m.coldCache);
 			offered = cached
 				.filter((p) => !isHidden(rt.tenant, p.id))

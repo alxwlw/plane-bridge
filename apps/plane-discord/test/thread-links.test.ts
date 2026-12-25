@@ -1,6 +1,6 @@
 import { PlaneApiError } from '@alxwlw/plane-app/http';
 import type { LogEntry } from '@alxwlw/plane-kit/log';
-import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,9 +8,10 @@ import { join } from 'node:path';
 
 import type { GatewayMessage } from '../src/discord/gateway.ts';
 import { DiscordApiError } from '../src/discord/rest.ts';
-import type { TenantRuntime } from '../src/notify.ts';
+import { createRuntime } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
 import { ThreadLinks } from '../src/thread-links.ts';
+import { configOf } from './config-fixture.ts';
 import { FakePlane } from './fake-plane.ts';
 
 const APP = '999999999999999999';
@@ -32,6 +33,9 @@ function tempDb(): string {
 	dirs.push(dir);
 	return join(dir, 'state.sqlite');
 }
+
+const runtimeOver = (plane: FakePlane) =>
+	createRuntime(configOf().tenants[0]!, { planeUrl: 'https://plane.example.com', plane });
 
 function setup() {
 	const db = new Database(':memory:');
@@ -239,6 +243,7 @@ describe('ThreadLinks.projectOf', () => {
 		id,
 		identifier: id.toUpperCase(),
 		name: id,
+		archived: false,
 	}));
 
 	/** `item-1` lives in `proj-b`, the second project Plane is asked about. */
@@ -254,8 +259,9 @@ describe('ThreadLinks.projectOf', () => {
 			priority: 'none',
 			descriptionHtml: '',
 		});
-		const list = mock(async () => projects);
-		const rt = { plane, projects: list } as unknown as TenantRuntime;
+		plane.projects = projects;
+		const list = spyOn(plane, 'listProjects');
+		const rt = runtimeOver(plane);
 		/** Runs `change` while the first question to Plane is in flight. */
 		const meanwhile = (change: () => void) => {
 			const ask = plane.getWorkItem.bind(plane);
@@ -444,7 +450,7 @@ describe('ThreadLinks.incoming', () => {
 describe('ThreadLinks echo and webhooks', () => {
 	test('isOwnActor is true for the bot only', async () => {
 		const { links } = setup();
-		const rt = { plane: new FakePlane() } as unknown as TenantRuntime;
+		const rt = runtimeOver(new FakePlane());
 		expect(await links.isOwnActor(rt, 'bot-1')).toBe(true);
 		expect(await links.isOwnActor(rt, 'person-1')).toBe(false);
 	});

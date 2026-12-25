@@ -98,7 +98,7 @@ export function setup(
 ) {
 	const plane = new SpyPlane();
 	plane.botId = BOT;
-	plane.projects = [{ id: PROJECT, identifier: 'LAB', name: 'Lab' }];
+	plane.projects = [{ id: PROJECT, identifier: 'LAB', name: 'Lab', archived: false }];
 	plane.states.set(PROJECT, [
 		{ id: S_STARTED, name: 'In Progress', group: 'started' },
 		{ id: S_DONE, name: 'Done', group: 'completed' },

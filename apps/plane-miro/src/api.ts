@@ -9,7 +9,6 @@ import { type Messages, messages } from './i18n.ts';
 import { verifyIdToken } from './miro/jwt.ts';
 import { MiroApiError, MiroNotConnected } from './miro/rest.ts';
 import { PlaneAuthError } from './plane/auth.ts';
-import type { SearchHit } from './plane/client.ts';
 import { type TenantRuntime, UnknownProject } from './runtime.ts';
 import type { Store } from './store.ts';
 
@@ -29,7 +28,6 @@ const AUTHOR_MAX = 100;
 const BOARD_ID = /^[A-Za-z0-9_=-]{1,64}$/;
 const ITEM_ID = /^\d{1,24}$/;
 const WORK_ITEM_ID = /^[A-Za-z0-9_-]{1,64}$/;
-const WORK_ITEM_KEY = /^[A-Za-z][A-Za-z0-9]{0,11}-\d{1,9}$/;
 const METHODS: Record<string, string> = {
 	locale: 'GET',
 	projects: 'GET',
@@ -99,9 +97,7 @@ export function createApi(deps: ApiDeps): (req: Request, url: URL) => Promise<Re
 	/** The board must be visible to the service account and the project one the tenant offers. */
 	async function boardAndProject(rt: TenantRuntime, boardId: string, projectId: unknown) {
 		const id = text(projectId, /^.{1,64}$/);
-		const offered = (list: { id: string }[]) => list.some((p) => p.id === id);
-		if (!offered(await rt.projects()) && !offered(await rt.projects({ refresh: true })))
-			throw new Reject(400, 'unknown_project');
+		if (!(await rt.offers(id))) throw new Reject(400, 'unknown_project');
 		const board = await rt.miro.getBoard(boardId);
 		if (board === null) throw new Reject(409, 'board_no_access');
 		return { projectId: id, boardName: board.name };
@@ -114,17 +110,7 @@ export function createApi(deps: ApiDeps): (req: Request, url: URL) => Promise<Re
 	async function search(rt: TenantRuntime, url: URL): Promise<Response> {
 		const q = (url.searchParams.get('q') ?? '').trim();
 		if (q === '' || Array.from(q).length > QUERY_MAX) throw badRequest();
-		const visible = new Set((await rt.projects()).map((p) => p.id));
-		let hits: SearchHit[];
-		if (WORK_ITEM_KEY.test(q)) {
-			const key = q.toUpperCase();
-			const found = await rt.plane.getWorkItemByKey(key);
-			hits =
-				found === null ? [] : [{ id: found.id, projectId: found.projectId, key, name: found.name }];
-		} else {
-			hits = await rt.plane.searchWorkItems(q);
-		}
-		return reply(200, { items: hits.filter((h) => visible.has(h.projectId)).slice(0, SEARCH_MAX) });
+		return reply(200, { items: (await rt.search(q)).slice(0, SEARCH_MAX) });
 	}
 
 	async function convert(rt: TenantRuntime, req: Request): Promise<Response> {

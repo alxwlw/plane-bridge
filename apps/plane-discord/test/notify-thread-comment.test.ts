@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import type { GatewayMessage } from '../src/discord/gateway.ts';
 import { DiscordApiError } from '../src/discord/rest.ts';
 import { webhookAvatar } from '../src/notify.ts';
-import { userMap } from '../src/text.ts';
+import { createRuntime } from '../src/runtime.ts';
 import { createThreadSync } from '../src/thread-sync.ts';
 import {
 	agentMention,
@@ -254,14 +254,7 @@ describe('createNotifier: comment.created → тред', () => {
 		const w = bound();
 		await runAll(await w.notify(comment('<p>из Plane</p>')));
 		const made = w.links.webhookOf(FORUM)!;
-		const rt = {
-			tenant: w.tenant,
-			plane: w.plane,
-			users: userMap(w.tenant.users),
-			projects: async () => w.plane.projects,
-			states: async () => [],
-			members: async () => w.plane.members,
-		};
+		const rt = createRuntime(w.tenant, { planeUrl: PLANE_URL, plane: w.plane });
 		const sync = createThreadSync({
 			runtimes: new Map([['initech', rt]]),
 			links: w.links,

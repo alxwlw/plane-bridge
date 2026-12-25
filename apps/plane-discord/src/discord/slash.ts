@@ -4,7 +4,7 @@ import type { Log } from '@alxwlw/plane-kit/log';
 
 import { workItemCard } from '../card.ts';
 import { messages } from '../i18n.ts';
-import type { TenantRuntime } from '../notify.ts';
+import type { TenantRuntime } from '../runtime.ts';
 import type { ThreadLink } from '../thread-links.ts';
 import { isHidden, isItemHidden } from '../visibility.ts';
 import { PLANE_KEY_OPTION } from './commands.ts';
@@ -17,7 +17,6 @@ import {
 	json,
 	KEY_MAX,
 	KEY_RE,
-	keyOf,
 	mdLabel,
 	own,
 	type Rec,
@@ -57,29 +56,23 @@ export function createSlashCommands(env: SlashEnv): {
 		// A hidden project or item answers like a missing one: a public card must not confirm its keys.
 		if (item === null || isHidden(rt.tenant, item.projectId) || isItemHidden(rt.tenant, item))
 			throw new Failure(m.keyNotFound(key));
-		let states = await rt.states(item.projectId);
-		// A state created after the cache was filled: ask again, as notify does.
-		if (!states.some((s) => s.id === item.stateId))
-			states = await rt.states(item.projectId, { refresh: true });
-		// Names are fetched only when somebody is not in the user table.
-		let members: Awaited<ReturnType<TenantRuntime['members']>> | null = null;
-		const assignees: string[] = [];
-		for (const planeId of item.assignees) {
+		const state = await rt.state(item.projectId, item.stateId);
+		// Names are fetched only for those who are not in the user table.
+		const members = await rt.members(
+			item.assignees.filter((id) => rt.users.toDiscord(id) === null),
+		);
+		const assignees = item.assignees.map((planeId) => {
 			const discordId = rt.users.toDiscord(planeId);
-			if (discordId !== null) {
-				assignees.push(`<@${discordId}>`);
-				continue;
-			}
-			members ??= await rt.members();
-			const name = members.find((m) => m.id === planeId)?.displayName ?? '';
+			if (discordId !== null) return `<@${discordId}>`;
+			const name = members.get(planeId)?.displayName ?? '';
 			// Discord renders markdown and masked links in embed field values.
-			assignees.push(name === '' ? m.someone : mdLabel(name));
-		}
+			return name === '' ? m.someone : mdLabel(name);
+		});
 		const card = workItemCard(m, {
 			key,
 			url: workItemUrl(deps.planeWebUrl, rt.tenant.workspace, key),
 			name: item.name,
-			stateName: mdState(states.find((s) => s.id === item.stateId)?.name),
+			stateName: mdState(state?.name),
 			assignees,
 			priority: item.priority,
 		});
@@ -140,7 +133,7 @@ export function createSlashCommands(env: SlashEnv): {
 			if (projectId === null || isHidden(rt.tenant, projectId)) return null;
 			const other = await rt.plane.getWorkItem(projectId, holder.workItemId);
 			if (isItemHidden(rt.tenant, other)) return null;
-			return await keyOf(rt, other.projectId, other.sequenceId);
+			return await rt.keyOf(other.projectId, other.sequenceId);
 		} catch {
 			return null;
 		}

@@ -1,4 +1,4 @@
-// Lookups against a filled cache, after Plane has got something new. `failing`: what today's code gets wrong.
+// Lookups against a filled cache, after Plane has got something new. the runtime asks again.
 import { describe, expect, test } from 'bun:test';
 
 import { chatInputPayload } from './discord-harness.ts';
@@ -55,9 +55,12 @@ const item = (id: string, projectId: string, sequenceId: number, assignees: stri
 });
 
 describe('what appeared in Plane after the cache was filled', () => {
-	test.failing('/plane-link names the item of a new project that holds the thread', async () => {
+	test('/plane-link names the item of a new project that holds the thread', async () => {
 		const w = await interactions();
-		w.plane.projects = [...w.plane.projects, { id: P_NEW, identifier: 'NEW', name: 'New' }];
+		w.plane.projects = [
+			...w.plane.projects,
+			{ id: P_NEW, identifier: 'NEW', name: 'New', archived: false },
+		];
 		w.plane.items.set('w40', item('w40', P_LAB, 40));
 		w.plane.items.set('new1', item('new1', P_NEW, 1));
 		w.links.bind({
@@ -75,7 +78,7 @@ describe('what appeared in Plane after the cache was filled', () => {
 		]);
 	});
 
-	test.failing('a new member is named in a channel message', async () => {
+	test('a new member is named in a channel message', async () => {
 		const w = notifier([route(TEXT)]);
 		await runAll(await w.notify(created({}, CAROL)));
 		w.plane.members = [...w.plane.members, member(DAVE, 'Dave')];
@@ -85,7 +88,7 @@ describe('what appeared in Plane after the cache was filled', () => {
 		expect(content).not.toContain('кто-то');
 	});
 
-	test.failing('a new member is named in a thread comment', async () => {
+	test('a new member is named in a thread comment', async () => {
 		const w = notifier([route(FORUM)]);
 		bindThread(w.links, FORUM, NOTIFY_THREAD);
 		await runAll(await w.notify(comment('<p>раз</p>', CAROL)));
@@ -99,7 +102,7 @@ describe('what appeared in Plane after the cache was filled', () => {
 		});
 	});
 
-	test.failing('/plane names a new assignee', async () => {
+	test('/plane names a new assignee', async () => {
 		const w = await interactions();
 		w.plane.members = [member('plane-user-2', 'Мира')];
 		w.plane.items.set('w40', item('w40', P_LAB, 40, ['plane-user-2']));

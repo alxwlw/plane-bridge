@@ -1,11 +1,10 @@
 // Which work item a Discord thread belongs to, and which messages and Plane changes are our own echo.
-import { PlaneApiError } from '@alxwlw/plane-app/http';
 import type { Log } from '@alxwlw/plane-kit/log';
 import type { Database } from 'bun:sqlite';
 
 import type { GatewayMessage } from './discord/gateway.ts';
 import { DiscordApiError } from './discord/rest.ts';
-import type { TenantRuntime } from './notify.ts';
+import type { TenantRuntime } from './runtime.ts';
 
 export type ThreadLink = {
 	tenant: string;
@@ -129,7 +128,7 @@ export class ThreadLinks {
 	}
 
 	/** The project of the item; asks Plane once for a row written before projects were recorded. */
-	async projectOf(rt: TenantRuntime, link: ThreadLink): Promise<string | null> {
+	async projectOf(rt: Pick<TenantRuntime, 'locate'>, link: ThreadLink): Promise<string | null> {
 		const row = this.#db
 			.query<{ project_id: string | null }, [string, string]>(
 				'SELECT project_id FROM threads WHERE thread_id = ? AND work_item_id = ?',
@@ -137,22 +136,15 @@ export class ThreadLinks {
 			.get(link.threadId, link.workItemId);
 		const recorded = row?.project_id ?? null;
 		if (recorded !== null) return recorded;
-		for (const project of await rt.projects()) {
-			try {
-				await rt.plane.getWorkItem(project.id, link.workItemId);
-			} catch (error) {
-				if (error instanceof PlaneApiError && error.status === 404) continue;
-				throw error;
-			}
-			// Only a row still without a project and still of this item: a rebinding made while Plane was asked survives.
-			this.#db
-				.query(
-					'UPDATE threads SET project_id = ? WHERE thread_id = ? AND work_item_id = ? AND project_id IS NULL',
-				)
-				.run(project.id, link.threadId, link.workItemId);
-			return project.id;
-		}
-		return null;
+		const found = await rt.locate(link.workItemId);
+		if (found === null) return null;
+		// Only a row still without a project and still of this item: a rebinding made while Plane was asked survives.
+		this.#db
+			.query(
+				'UPDATE threads SET project_id = ? WHERE thread_id = ? AND work_item_id = ? AND project_id IS NULL',
+			)
+			.run(found, link.threadId, link.workItemId);
+		return found;
 	}
 
 	/** The link of a message somebody wrote in a bound thread; null elsewhere and for our own messages. */

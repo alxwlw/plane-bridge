@@ -270,20 +270,18 @@ describe('/plane KEY', () => {
 		expect(byEvent('ix.reply_failed')).toMatchObject({ level: 'error', kind: 'card' });
 	});
 
-	test('состояние, созданное после заполнения кэша → повтор с refresh', async () => {
+	test('состояние, созданное после заполнения кэша → Plane спрошен ещё раз', async () => {
 		const w = await setup();
 		seed(w);
-		w.plane.items.get('w40')!.stateId = 's-new';
-		const asked: (boolean | undefined)[] = [];
-		w.rt.states = async (_p, opts) => {
-			asked.push(opts?.refresh);
-			return opts?.refresh ? [{ id: 's-new', name: 'Ревью', group: 'started' }] : [];
-		};
 		await slash(w, 'LAB-40');
 		await w.settle();
-		const embed = (w.discord.callsOf('editOriginal')[0]?.[1] as { embeds: any[] }).embeds[0];
+		w.plane.states.get(P_LAB)?.push({ id: 's-new', name: 'Ревью', group: 'started' });
+		w.plane.items.get('w40')!.stateId = 's-new';
+		await slash(w, 'LAB-40');
+		await w.settle();
+		const embed = (w.discord.callsOf('editOriginal')[1]?.[1] as { embeds: any[] }).embeds[0];
 		expect(embed.fields[0].value).toBe('Ревью');
-		expect(asked).toEqual([undefined, true]);
+		expect(w.planeCalls.filter((c) => c === 'listStates')).toHaveLength(2);
 	});
 
 	test('нет такого ключа и скрытый проект → ровно одна запись лога ix.done/not_found, без текстов', async () => {
@@ -321,10 +319,10 @@ describe('/plane KEY', () => {
 		]);
 	});
 
-	test('без исполнителей, которых нужно называть, members() не вызывается', async () => {
+	test('без исполнителей, которых нужно называть, участники не спрашиваются', async () => {
 		const w = await setup();
 		seed(w, ['plane-user-1']);
-		w.rt.members = async () => {
+		w.plane.listMembers = async () => {
 			throw new PlaneApiError(503, 'GET', '/x');
 		};
 		await slash(w, 'LAB-40');
@@ -336,27 +334,23 @@ describe('/plane KEY', () => {
 		await w.settle();
 		expect(w.discord.callsOf('editOriginal')).toHaveLength(2);
 		expect(w.discord.callsOf('followup')).toEqual([]);
+		expect(w.planeCalls).not.toContain('listMembers');
 	});
 
-	test('members() запрашивается один раз на карточку, сколько бы ни было неизвестных исполнителей', async () => {
+	test('участники запрашиваются один раз на карточку, сколько бы ни было неизвестных исполнителей', async () => {
 		const w = await setup();
 		seed(w, ['plane-user-2', 'plane-user-3']);
-		let calls = 0;
-		const refreshes: (boolean | undefined)[] = [];
-		const known = w.rt.states;
-		w.rt.states = async (p, opts) => {
-			refreshes.push(opts?.refresh);
-			return known(p, opts);
-		};
-		w.rt.members = async () => {
-			calls += 1;
-			return w.plane.members;
-		};
+		w.plane.members = [
+			{ id: 'plane-user-2', displayName: 'Мира', avatarUrl: null },
+			{ id: 'plane-user-3', displayName: 'Дана', avatarUrl: null },
+		];
 		await slash(w, 'LAB-40');
 		await w.settle();
-		expect(calls).toBe(1);
-		// The state is known: no second, refreshing, request.
-		expect(refreshes).toEqual([undefined]);
+		const embed = (w.discord.callsOf('editOriginal')[0]?.[1] as { embeds: any[] }).embeds[0];
+		expect(embed.fields[1].value).toBe('Мира, Дана');
+		expect(w.planeCalls.filter((c) => c === 'listMembers')).toHaveLength(1);
+		// The state is known: no second request for it either.
+		expect(w.planeCalls.filter((c) => c === 'listStates')).toHaveLength(1);
 	});
 
 	test('markdown в имени состояния и исполнителя приходит в поля экранированным', async () => {

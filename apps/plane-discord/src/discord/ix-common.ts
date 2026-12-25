@@ -5,9 +5,8 @@ import { workItemUrl } from '@alxwlw/plane-kit/links';
 import type { Log } from '@alxwlw/plane-kit/log';
 
 import { type Messages, messages } from '../i18n.ts';
-import type { TenantRuntime } from '../notify.ts';
 import { PlaneAuthError } from '../plane/auth.ts';
-import { workItemKey } from '../text.ts';
+import type { TenantRuntime } from '../runtime.ts';
 import { CHANNEL, DiscordApiError } from './rest.ts';
 
 export const REPLY = { PONG: 1, MESSAGE: 4, DEFERRED: 5, MODAL: 9 } as const;
@@ -85,9 +84,9 @@ export async function keyOf(
 	projectId: string,
 	sequenceId: number,
 ): Promise<string> {
-	const project = (await rt.projects()).find((p) => p.id === projectId);
-	if (!project) throw new Failure(messages(rt.tenant.locale).projectNotInPlane);
-	return workItemKey(project.identifier, sequenceId);
+	const key = await rt.keyOf(projectId, sequenceId);
+	if (key === null) throw new Failure(messages(rt.tenant.locale).projectNotInPlane);
+	return key;
 }
 
 export const itemLink = (webUrl: string, rt: TenantRuntime, key: string): string =>

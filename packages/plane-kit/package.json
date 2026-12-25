@@ -9,6 +9,7 @@
 		"./queue": "./src/queue.ts",
 		"./rate": "./src/rate.ts",
 		"./ttl": "./src/ttl.ts",
+		"./cache": "./src/cache.ts",
 		"./log": "./src/log.ts",
 		"./service": "./src/service.ts",
 		"./capture": "./src/capture.ts",

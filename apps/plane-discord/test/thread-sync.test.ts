@@ -62,9 +62,9 @@ function setup(
 ) {
 	const plane = new FakePlane();
 	plane.projects = [
-		{ id: P_LAB, identifier: 'LAB', name: 'Lab' },
-		{ id: P_ENG, identifier: 'ENG', name: 'Eng' },
-		{ id: P_HIDDEN, identifier: 'ZEN', name: 'Hidden' },
+		{ id: P_LAB, identifier: 'LAB', name: 'Lab', archived: false },
+		{ id: P_ENG, identifier: 'ENG', name: 'Eng', archived: false },
+		{ id: P_HIDDEN, identifier: 'ZEN', name: 'Hidden', archived: false },
 	];
 	plane.items.set(ITEM, {
 		id: ITEM,

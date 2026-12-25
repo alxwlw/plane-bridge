@@ -2,7 +2,7 @@ import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
 import type { Tenant } from '../src/config.ts';
-import type { TenantRuntime } from '../src/notify.ts';
+import type { TenantRuntime } from '../src/runtime.ts';
 import { isHidden, isItemHidden, isItemHiddenById, mentionOwner } from '../src/visibility.ts';
 import { FakePlane } from './fake-plane.ts';
 import { ID, tenantOf } from './notify-world.ts';
