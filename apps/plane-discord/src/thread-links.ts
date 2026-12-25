@@ -27,7 +27,8 @@ const toLink = (row: Row): ThreadLink => ({
 });
 
 /**
- * Decides whose a thread is, what its parent channel is and whether it is gone, and keeps the bindings.
+ * Decides whose a thread is, what its parent channel is and, from Discord's answer, whether it is gone, and keeps
+ * the bindings. A refused comment does not tell that by itself: the poster asks Discord about the thread first.
  * It also decides what is our own echo, so the webhooks the service posts through are kept here.
  */
 export class ThreadLinks {

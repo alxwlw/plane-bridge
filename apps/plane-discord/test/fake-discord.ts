@@ -1,6 +1,9 @@
+import { truncate } from '@alxwlw/plane-kit/html';
+
 import {
 	CHANNEL,
 	type ChannelInfo,
+	CONTENT_MAX,
 	type DiscordApi,
 	DiscordApiError,
 	DISCORD_ERR,
@@ -163,7 +166,8 @@ export class FakeDiscord implements DiscordApi {
 		const id = this.#snowflake();
 		this.posted.set(threadId, [
 			...(this.posted.get(threadId) ?? []),
-			{ id, webhookId, content: message.content },
+			// Held as Discord would hold it: cut the way `rest.ts` sends it.
+			{ id, webhookId, content: truncate(message.content, CONTENT_MAX) },
 		]);
 		this.#lose('executeWebhook');
 		return { id };

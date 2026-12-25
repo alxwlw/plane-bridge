@@ -38,6 +38,7 @@ export type NotifyDeps = {
 type Item = { id: string; projectId: string; sequenceId: number; name: string };
 
 const QUOTE_MAX = 1000;
+
 /** A project missing from the cached list may be new: ask again, past the cache, before giving up. */
 async function findProject(
 	rt: TenantRuntime,

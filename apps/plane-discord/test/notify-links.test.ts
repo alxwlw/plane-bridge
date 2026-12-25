@@ -1,4 +1,5 @@
-// What the notifier does with the thread of a work item: who keeps a binding, what drops it, what is our own echo.
+// What the notifier decides about the thread of a work item and about its own changes: a mention made outside a
+// comment goes into the thread, and the bot's own change is skipped.
 import { describe, expect, test } from 'bun:test';
 
 import {

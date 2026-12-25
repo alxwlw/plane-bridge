@@ -12,6 +12,7 @@ describe('DiscordApiError.reason', () => {
 		[404, 10003, 'no_channel'],
 		[400, 10003, 'no_channel'],
 		[404, 10015, 'no_webhook'],
+		[400, 10015, 'no_webhook'],
 		[403, 50007, 'dm_closed'],
 		[403, null, 'no_access'],
 		[403, 50013, 'no_access'],

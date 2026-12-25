@@ -54,14 +54,14 @@ const sentTo = (discord: FakeDiscord) => discord.callsOf('sendMessage').map((a) 
 
 describe('channel types', () => {
 	test('an announcement channel gets a plain message, a media channel gets a post', async () => {
-		const w = posterWorld([ANNOUNCE, FORUM_2]);
+		const w = posterWorld();
 		await w.deliver(await w.toChannel(ANNOUNCE), await w.toChannel(FORUM_2));
 		expect(sent(w.discord)).toEqual([[ANNOUNCE, { content: CHANNEL_TEXT }]]);
 		expect(w.discord.callsOf('createForumPost').map(([channel]) => channel)).toEqual([FORUM_2]);
 	});
 
 	test('a channel of an unsupported type: notify.bad_channel, nothing is sent', async () => {
-		const w = posterWorld([VOICE]);
+		const w = posterWorld();
 		await (await w.toChannel(VOICE)).run();
 		expect(w.logs).toContainEqual({
 			event: 'notify.bad_channel',
@@ -78,7 +78,7 @@ describe('channel types', () => {
 describe('DMs and Discord errors', () => {
 	for (const failing of ['openDm', 'sendMessage'] as const)
 		test(`a closed DM (50007 on ${failing}) is dm.closed, the other deliveries are done, nothing is thrown`, async () => {
-			const w = posterWorld([TEXT]);
+			const w = posterWorld();
 			await (await w.toChannel(TEXT)).run();
 			w.discord.failures.set(
 				failing,
@@ -99,7 +99,7 @@ describe('DMs and Discord errors', () => {
 		});
 
 	test('another DM error (403 without code 50007) is thrown: the queue decides whether to retry', async () => {
-		const w = posterWorld([]);
+		const w = posterWorld();
 		const dm = await w.toPerson();
 		w.discord.failures.set('openDm', new DiscordApiError(403, 'POST', '/x', 40333));
 		await expect(dm.run()).rejects.toMatchObject({ status: 403, code: 40333 });
@@ -108,7 +108,7 @@ describe('DMs and Discord errors', () => {
 
 describe('deliveries through the queue', () => {
 	test('no access (403, 50013) to one channel: the others get theirs, no retry', async () => {
-		const w = posterWorld([TEXT, ANNOUNCE]);
+		const w = posterWorld();
 		scripted(w.discord).set(TEXT, [
 			new DiscordApiError(403, 'POST', '/channels/:id/messages', DISCORD_ERR.MISSING_PERMISSIONS),
 		]);
@@ -119,7 +119,7 @@ describe('deliveries through the queue', () => {
 	});
 
 	test('5xx on the second channel: only it is retried, what was sent is not repeated', async () => {
-		const w = posterWorld([TEXT, ANNOUNCE]);
+		const w = posterWorld();
 		scripted(w.discord).set(ANNOUNCE, [new DiscordApiError(503, 'POST', '/channels/:id/messages')]);
 		await w.deliver(await w.toChannel(TEXT), await w.toChannel(ANNOUNCE));
 		expect(sentTo(w.discord)).toEqual([TEXT, ANNOUNCE, ANNOUNCE]);
@@ -127,7 +127,7 @@ describe('deliveries through the queue', () => {
 	});
 
 	test('a POST that timed out (status 0) is retried with the same nonce; another delivery has another', async () => {
-		const w = posterWorld([TEXT, ANNOUNCE]);
+		const w = posterWorld();
 		scripted(w.discord).set(TEXT, [new DiscordApiError(0, 'POST', '/channels/:id/messages')]);
 		await w.deliver(await w.toChannel(TEXT), await w.toChannel(ANNOUNCE), await w.toPerson());
 		expect(w.queueLogs).toEqual([expect.objectContaining({ event: 'job.retry', attempt: 1 })]);
@@ -155,7 +155,7 @@ describe('deliveries through the queue', () => {
 	});
 
 	test('a transport failure (status 0) of openDm once: the retry delivers the DM', async () => {
-		const w = posterWorld([]);
+		const w = posterWorld();
 		w.discord.failOnce.set('openDm', new DiscordApiError(0, 'POST', '/users/@me/channels'));
 		await w.deliver(await w.toPerson());
 		expect(w.discord.callsOf('openDm')).toEqual([[D_BOB], [D_BOB]]);
@@ -185,7 +185,7 @@ describe('a deleted forum post', () => {
 	});
 
 	test('404 in a text channel and 5xx in a thread are thrown, no post is made', async () => {
-		const w = posterWorld([TEXT, FORUM]);
+		const w = posterWorld();
 		bindThread(w.links, FORUM, 'live-thread');
 		const text = await w.toChannel(TEXT);
 		const forum = await w.toChannel(FORUM);
@@ -211,7 +211,7 @@ describe('errors not from Discord are not taken for 404 and 50007', () => {
 	});
 
 	test('an error with code 50007 that is not a DiscordApiError in a DM is thrown', async () => {
-		const w = posterWorld([]);
+		const w = posterWorld();
 		const dm = await w.toPerson();
 		w.discord.failures.set('openDm', foreign({ code: DISCORD_ERR.CANNOT_DM }));
 		await expect(dm.run()).rejects.toThrow('boom');
@@ -219,7 +219,7 @@ describe('errors not from Discord are not taken for 404 and 50007', () => {
 	});
 
 	test('an error naming the reason of a closed DM that is not a DiscordApiError is thrown', async () => {
-		const w = posterWorld([]);
+		const w = posterWorld();
 		const dm = await w.toPerson();
 		w.discord.failures.set('openDm', foreign({ reason: 'dm_closed' }));
 		await expect(dm.run()).rejects.toThrow('boom');
@@ -274,7 +274,7 @@ describe('the thread of a forum post', () => {
 		});
 
 	test('each forum gets a post of its own and keeps its own thread', async () => {
-		const w = posterWorld([FORUM, FORUM_2]);
+		const w = posterWorld();
 		await w.deliver(await w.toChannel(FORUM), await w.toChannel(FORUM_2));
 		expect(w.discord.callsOf('createForumPost')).toHaveLength(2);
 		expect(boundThreads(w.links)).toEqual([
@@ -487,14 +487,14 @@ describe('looking for the post of an earlier attempt', () => {
 
 describe('the type of a channel', () => {
 	test('it is asked once for two deliveries', async () => {
-		const w = posterWorld([TEXT]);
+		const w = posterWorld();
 		await w.deliver(await w.toChannel(TEXT), await w.toChannel(TEXT, 'issue.updated:x'));
 		expect(w.discord.callsOf('getChannel')).toEqual([[TEXT]]);
 		expect(sentTo(w.discord)).toEqual([TEXT, TEXT]);
 	});
 
 	test('a failed answer is not kept: the retry asks again and delivers', async () => {
-		const w = posterWorld([TEXT]);
+		const w = posterWorld();
 		w.discord.failOnce.set('getChannel', refusal(503));
 		await w.deliver(await w.toChannel(TEXT));
 		expect(w.discord.callsOf('getChannel')).toEqual([[TEXT], [TEXT]]);

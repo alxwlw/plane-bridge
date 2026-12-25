@@ -103,7 +103,7 @@ describe('the webhook of a channel', () => {
 			new DiscordApiError(429, 'POST', '/webhooks/x/:token', 10003),
 			new DiscordApiError(0, 'POST', '/webhooks/x/:token', 10003),
 			new DiscordApiError(500, 'POST', '/webhooks/x/:token', null),
-			// the code alone is not enough: only a 404 means the webhook is gone
+			// a 5xx is doubt, whatever code it carries
 			new DiscordApiError(500, 'POST', '/webhooks/x/:token', 10015),
 		]) {
 			const w = hooked({ alive: true });
@@ -233,6 +233,14 @@ describe('a deleted thread', () => {
 });
 
 describe('a repeat of a thread delivery', () => {
+	test('a comment longer than Discord takes is found by the cut it was sent with', async () => {
+		const w = hooked({ alive: true });
+		w.discord.lostResponse.set('executeWebhook', new DiscordApiError(0, 'POST', '/x'));
+		await once(w, 'a'.repeat(2500));
+		expect(w.discord.posted.get(THREAD)).toHaveLength(1);
+		expect(w.queueLogs.map((l) => [l.event, l.attempt])).toEqual([['job.retry', 1]]);
+	});
+
 	test('the answer is lost but Discord took the post: the retry does not repeat the message', async () => {
 		const w = hooked({ alive: true });
 		w.discord.lostResponse.set(
@@ -405,7 +413,7 @@ describe('a webhook moved to another channel', () => {
 		});
 
 	test('the moved webhook is adopted by its new channel', async () => {
-		const w = posterWorld([FORUM, TEXT]);
+		const w = posterWorld();
 		w.thread(THREAD, FORUM, { bind: true });
 		w.thread(OTHER_THREAD, TEXT, { bind: true });
 		w.links.rememberWebhook(FORUM, OLD_HOOK);

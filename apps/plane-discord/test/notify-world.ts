@@ -229,7 +229,7 @@ export const agentMention = (commentId: string | null = ID(200)): PlaneEvent => 
 	commentId,
 	runId: ID(300),
 });
-/** Every recorded sendMessage as [channel, message], the message exactly as the notifier passed it (nonce included). */
+/** Every recorded sendMessage as [channel, message], the message exactly as sent: the poster adds the nonce. */
 export const sentRaw = (discord: FakeDiscord) =>
 	discord.callsOf('sendMessage') as Array<[string, OutMessage]>;
 /** The same without the delivery nonce: the nonce has its own tests, the rest of the suite pins content. */

@@ -28,7 +28,7 @@ export const PERSON_TEXT = `**LAB-41** Название\nТебя назначи
 export const refusal = (status: number, code: number | null = null) =>
 	new DiscordApiError(status, 'POST', '/channels/:id', code);
 
-export function posterWorld(channelIds: readonly string[] = [FORUM]): {
+export function posterWorld(): {
 	discord: FakeDiscord;
 	links: ThreadLinks;
 	logs: LogEntry[];
@@ -41,7 +41,7 @@ export function posterWorld(channelIds: readonly string[] = [FORUM]): {
 	/** Runs the deliveries through a real queue: three retries, no waiting. */
 	deliver: (...deliveries: Delivery[]) => Promise<void>;
 } {
-	const { discord, links, logs, poster } = setup(channelIds.map((id) => route(id)));
+	const { discord, links, logs, poster } = setup([]);
 	const queueLogs: { event: string; label: string; attempt: number; error: string }[] = [];
 	const queue = new SerialQueue({ log: (e) => queueLogs.push(e), sleep: async () => {} });
 	return {
