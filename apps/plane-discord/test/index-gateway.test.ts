@@ -106,8 +106,9 @@ describe('startService: Gateway', () => {
 			seed.close();
 			const w = world();
 			const reached = w.options.fetch;
+			// The thread is gone: the webhook's post and the question about the thread get the same answer.
 			w.options.fetch = async (url, init) =>
-				url.includes('?') && url.includes('thread_id=777777777777777771')
+				url.includes('thread_id=777777777777777771') || url.endsWith('/channels/777777777777777771')
 					? json({ code: 10003, message: 'Unknown Channel' }, 404)
 					: reached(url, init);
 			const { service, url } = start(w, { ...ENV, PLANE_DISCORD_DB: db });

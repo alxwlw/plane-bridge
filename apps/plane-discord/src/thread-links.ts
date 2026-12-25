@@ -181,12 +181,18 @@ export class ThreadLinks {
 
 	/** To be called before the first post through the webhook: its messages come back through the Gateway. */
 	rememberWebhook(channelId: string, webhook: Webhook): void {
-		this.#db
-			.query(
-				`INSERT INTO webhooks (channel_id, webhook_id, token) VALUES (?, ?, ?)
-				ON CONFLICT (channel_id) DO UPDATE SET webhook_id = excluded.webhook_id, token = excluded.token`,
-			)
-			.run(channelId, webhook.id, webhook.token);
+		this.#db.transaction(() => {
+			// A webhook moved by hand to this channel is still recorded for its former one.
+			this.#db
+				.query('DELETE FROM webhooks WHERE webhook_id = ? AND channel_id <> ?')
+				.run(webhook.id, channelId);
+			this.#db
+				.query(
+					`INSERT INTO webhooks (channel_id, webhook_id, token) VALUES (?, ?, ?)
+					ON CONFLICT (channel_id) DO UPDATE SET webhook_id = excluded.webhook_id, token = excluded.token`,
+				)
+				.run(channelId, webhook.id, webhook.token);
+		})();
 	}
 
 	#find(threadId: string): ThreadLink | null {

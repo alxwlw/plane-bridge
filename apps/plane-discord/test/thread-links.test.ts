@@ -427,6 +427,18 @@ describe('ThreadLinks.incoming', () => {
 		expect(links.incoming(message({ webhookId: 'wh-own' }))).toEqual(LINK);
 		expect(links.incoming(message({ webhookId: 'wh-new' }))).toBeNull();
 	});
+
+	test('a webhook remembered for another channel leaves the former one', () => {
+		const world = setup();
+		world.links.bind(BOUND);
+		world.links.rememberWebhook('chan-1', { id: 'wh-1', token: 'tok-1' });
+		world.links.rememberWebhook('chan-3', { id: 'wh-3', token: 'tok-3' });
+		world.links.rememberWebhook('chan-2', { id: 'wh-1', token: 'tok-1' });
+		expect(world.links.webhookOf('chan-2')).toEqual({ id: 'wh-1', token: 'tok-1' });
+		expect(world.links.webhookOf('chan-1')).toBeNull();
+		expect(world.links.webhookOf('chan-3')).toEqual({ id: 'wh-3', token: 'tok-3' });
+		expect(world.links.incoming(message({ webhookId: 'wh-1' }))).toBeNull();
+	});
 });
 
 describe('ThreadLinks echo and webhooks', () => {

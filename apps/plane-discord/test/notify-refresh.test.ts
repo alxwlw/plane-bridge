@@ -3,8 +3,9 @@ import type { LogEntry } from '@alxwlw/plane-kit/log';
 import { describe, expect, test } from 'bun:test';
 
 import type { Tenant } from '../src/config.ts';
+import { createPoster, type Delivery } from '../src/discord/poster.ts';
 import { CHANNEL, type OutMessage } from '../src/discord/rest.ts';
-import { createNotifier, type Delivery, type TenantRuntime } from '../src/notify.ts';
+import { createNotifier, type TenantRuntime } from '../src/notify.ts';
 import type { ProjectSummary, StateSummary } from '../src/plane/client.ts';
 import type { PlaneEvent } from '../src/plane/webhook.ts';
 import { Store } from '../src/store.ts';
@@ -86,17 +87,21 @@ function world(opts: { staleProjects: ProjectSummary[]; freshProjects: ProjectSu
 		members: async () => plane.members,
 	};
 	const logs: LogEntry[] = [];
+	const links = new Store(':memory:').threadLinks({
+		applicationId: discord.applicationId,
+		log: (e) => logs.push(e),
+	});
 	const notify = createNotifier({
 		runtimes: new Map([['initech', runtime]]),
-		discord,
-		applicationId: discord.applicationId,
-		links: new Store(':memory:').threadLinks({
+		poster: createPoster({
+			discord,
 			applicationId: discord.applicationId,
+			links,
 			log: (e) => logs.push(e),
 		}),
+		links,
 		planeUrl: 'https://plane.example.com',
 		planeWebUrl: 'https://plane.example.com',
-		channelType: async () => CHANNEL.TEXT,
 		log: (e) => logs.push(e),
 	});
 	return {

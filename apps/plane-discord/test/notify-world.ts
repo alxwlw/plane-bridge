@@ -1,8 +1,9 @@
 import type { LogEntry } from '@alxwlw/plane-kit/log';
 
 import type { ChannelRoute, Tenant } from '../src/config.ts';
+import { createPoster, type Delivery } from '../src/discord/poster.ts';
 import { CHANNEL, type OutMessage } from '../src/discord/rest.ts';
-import { createNotifier, type Delivery, type TenantRuntime } from '../src/notify.ts';
+import { createNotifier, type TenantRuntime } from '../src/notify.ts';
 import type { PlaneEvent, WorkItemSnapshot } from '../src/plane/webhook.ts';
 import { Store } from '../src/store.ts';
 import { userMap } from '../src/text.ts';
@@ -158,23 +159,22 @@ export function build(
 		states: (projectId) => plane.listStates(projectId),
 		members: () => plane.listMembers(),
 	});
-	const notify = createNotifier({
-		runtimes: new Map(all.map((t) => [t.id, runtimeOf(t)])),
+	const poster = createPoster({
 		discord,
 		applicationId: discord.applicationId,
 		links,
-		planeUrl: urls.planeUrl ?? PLANE_URL,
-		planeWebUrl: urls.planeWebUrl ?? PLANE_URL,
-		// not a recorded Discord call: tests count calls
-		channelType: async (id) => {
-			const found = discord.channels.get(id);
-			if (!found) throw new Error('no channel');
-			return found.type;
-		},
 		log: (e) => logs.push(e),
 		now: () => clock.t,
 	});
-	return { plane, discord, links, logs, notify, tenant };
+	const notify = createNotifier({
+		runtimes: new Map(all.map((t) => [t.id, runtimeOf(t)])),
+		poster,
+		links,
+		planeUrl: urls.planeUrl ?? PLANE_URL,
+		planeWebUrl: urls.planeWebUrl ?? PLANE_URL,
+		log: (e) => logs.push(e),
+	});
+	return { plane, discord, links, logs, notify, poster, tenant };
 }
 
 /** Binds a thread the way `/plane-link` does. */

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import type { GatewayMessage } from '../src/discord/gateway.ts';
 import { DiscordApiError } from '../src/discord/rest.ts';
-import { webhookAvatar, webhookUsername } from '../src/notify.ts';
+import { webhookAvatar } from '../src/notify.ts';
 import { userMap } from '../src/text.ts';
 import { createThreadSync } from '../src/thread-sync.ts';
 import {
@@ -164,9 +164,7 @@ describe('createNotifier: comment.created → тред', () => {
 		]);
 	});
 
-	test('имя и аватар: длинное имя режется до 80, не-https и относительный аватар отбрасываются', () => {
-		expect(webhookUsername('я'.repeat(100))).toBe('я'.repeat(79) + '…');
-		expect(webhookUsername(undefined)).toBe('Plane');
+	test('аватар: не-https и относительный отбрасываются', () => {
 		expect(webhookAvatar(AVATAR, PLANE_URL)).toBe(AVATAR);
 		expect(webhookAvatar('http://cdn.example.com/a.png', PLANE_URL)).toBeUndefined();
 		expect(webhookAvatar('media/a.png', PLANE_URL)).toBeUndefined();
@@ -188,12 +186,6 @@ describe('createNotifier: comment.created → тред', () => {
 		expect(
 			webhookAvatar('http://plane.example.com/a.png', 'http://plane.example.com'),
 		).toBeUndefined();
-	});
-
-	test('имя: остатки после вычистки не склеиваются в запрещённое слово', () => {
-		for (const n of ['disdiscordcord', 'DiscClydeord', 'clclydeyde'])
-			expect(webhookUsername(n)).not.toMatch(/discord|clyde/i);
-		expect(webhookUsername('disdiscordcord')).toBe('Plane');
 	});
 
 	test('аватар: возвращается разобранный href, а не исходная строка', () => {

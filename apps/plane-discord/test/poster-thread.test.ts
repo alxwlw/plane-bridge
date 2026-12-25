@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { GatewayMessage } from '../src/discord/gateway.ts';
+import { webhookUsername } from '../src/discord/poster.ts';
 import { DiscordApiError } from '../src/discord/rest.ts';
 import { bindThread, boundThreads, clock, FORUM, ID, ITEM, TEXT } from './notify-world.ts';
 import { OLD_HOOK, OTHER_THREAD, posterWorld, refusal, THREAD } from './poster-world.ts';
@@ -151,6 +152,7 @@ describe('the webhook of a channel: foreign and lost answers', () => {
 			new DiscordApiError(0, 'POST', '/channels/x/webhooks'),
 		);
 		await once(w);
+		expect(w.queueLogs.map((l) => [l.event, l.attempt])).toEqual([['job.retry', 1]]);
 		expect(w.discord.callsOf('createWebhook')).toHaveLength(1);
 		const listed = w.discord.webhooks.get(FORUM)!;
 		expect(listed).toHaveLength(1);
@@ -220,7 +222,7 @@ describe('a deleted thread', () => {
 		expect(w.discord.callsOf('recentMessages')).toHaveLength(1);
 	});
 
-	test.failing('a thread found deleted by the retry is unbound', async () => {
+	test('a thread found deleted by the retry is unbound', async () => {
 		const w = hooked();
 		w.discord.failOnce.set('executeWebhook', new DiscordApiError(502, 'POST', '/x'));
 		w.discord.failures.set('recentMessages', refusal(404, 10003));
@@ -238,6 +240,7 @@ describe('a repeat of a thread delivery', () => {
 			new DiscordApiError(0, 'POST', '/webhooks/wh-old/:token'),
 		);
 		await once(w);
+		expect(w.queueLogs.map((l) => [l.event, l.attempt])).toEqual([['job.retry', 1]]);
 		expect(w.discord.posted.get(THREAD)).toHaveLength(1);
 		expect(w.discord.callsOf('recentMessages')).toEqual([[THREAD, 10]]);
 		expect(w.logs.filter((l) => l.event === 'notify.thread_dup_skipped')).toEqual([
@@ -252,6 +255,7 @@ describe('a repeat of a thread delivery', () => {
 			new DiscordApiError(502, 'POST', '/webhooks/wh-old/:token'),
 		);
 		await once(w);
+		expect(w.queueLogs.map((l) => [l.event, l.attempt])).toEqual([['job.retry', 1]]);
 		expect(w.discord.posted.get(THREAD)).toHaveLength(1);
 		expect(w.discord.callsOf('recentMessages')).toHaveLength(1);
 		expect(w.logs.filter((l) => l.event === 'notify.thread_dup_skipped')).toEqual([]);
@@ -281,6 +285,7 @@ describe('a repeat of a thread delivery', () => {
 		// the first «ok» was posted a minute ago
 		clock.t += 60_000;
 		await once(w, 'ok');
+		expect(w.queueLogs.map((l) => [l.event, l.attempt])).toEqual([['job.retry', 1]]);
 		expect(w.discord.posted.get(THREAD)).toHaveLength(2);
 		expect(w.logs.filter((l) => l.event === 'notify.thread_dup_skipped')).toEqual([]);
 	});
@@ -296,6 +301,7 @@ describe('a repeat of a thread delivery', () => {
 			]);
 			w.discord.failOnce.set('executeWebhook', new DiscordApiError(0, 'POST', '/x'));
 			await once(w);
+			expect(w.queueLogs.map((l) => [l.event, l.attempt])).toEqual([['job.retry', 1]]);
 			expect(w.discord.posted.get(THREAD)).toHaveLength(expected);
 		}
 	});
@@ -307,6 +313,7 @@ describe('a repeat of a thread delivery', () => {
 			new DiscordApiError(502, 'POST', '/channels/x/webhooks'),
 		);
 		await once(w);
+		expect(w.queueLogs.map((l) => [l.event, l.attempt])).toEqual([['job.retry', 1]]);
 		expect(w.discord.posted.get(THREAD)).toHaveLength(1);
 		expect(w.discord.callsOf('recentMessages')).toEqual([]);
 		expect(w.logs.filter((l) => l.event === 'notify.thread_dup_skipped')).toEqual([]);
@@ -334,6 +341,7 @@ describe('a repeat of a thread delivery', () => {
 			new DiscordApiError(429, 'POST', '/webhooks/wh-old/:token'),
 		);
 		await once(w);
+		expect(w.queueLogs.map((l) => [l.event, l.attempt])).toEqual([['job.retry', 1]]);
 		expect(w.discord.posted.get(THREAD)).toHaveLength(1);
 		expect(w.discord.callsOf('recentMessages')).toEqual([]);
 	});
@@ -349,12 +357,13 @@ describe('a repeat of a thread delivery', () => {
 			new DiscordApiError(0, 'POST', '/webhooks/wh-old/:token'),
 		);
 		await once(w);
+		expect(w.queueLogs.map((l) => [l.event, l.attempt])).toEqual([['job.retry', 1]]);
 		expect(w.discord.posted.get(THREAD)).toHaveLength(3);
 	});
 });
 
 describe('the thread is chosen when the delivery runs', () => {
-	test.failing('a comment follows the item to the thread linked meanwhile', async () => {
+	test('a comment follows the item to the thread linked meanwhile', async () => {
 		const w = hooked({ alive: true });
 		const d = await w.toThread();
 		w.thread(OTHER_THREAD, FORUM, { bind: true });
@@ -362,7 +371,7 @@ describe('the thread is chosen when the delivery runs', () => {
 		expect([...w.discord.posted.keys()]).toEqual([OTHER_THREAD]);
 	});
 
-	test.failing('a comment does not reach a thread another item has taken', async () => {
+	test('a comment does not reach a thread another item has taken', async () => {
 		const w = hooked({ alive: true });
 		const d = await w.toThread();
 		w.thread(OTHER_THREAD, FORUM, { bind: true });
@@ -371,7 +380,7 @@ describe('the thread is chosen when the delivery runs', () => {
 		expect(w.discord.posted.get(THREAD) ?? []).toEqual([]);
 	});
 
-	test.failing('a comment of an item without a thread goes nowhere', async () => {
+	test('a comment of an item without a thread goes nowhere', async () => {
 		const w = hooked();
 		const d = await w.toThread();
 		w.links.dropIfGone(w.links.ofItem('initech', ITEM)[0]!, refusal(404, 10003));
@@ -383,21 +392,18 @@ describe('the thread is chosen when the delivery runs', () => {
 
 describe('a webhook moved to another channel', () => {
 	for (const status of [400, 404])
-		test.failing(
-			`a live thread stays bound and gets the comment through a new webhook (${status})`,
-			async () => {
-				const w = hooked({ alive: true });
-				w.discord.failOnce.set('executeWebhook', refusal(status, 10003));
-				await w.deliver(await w.toThread());
-				expect(boundThreads(w.links)).toEqual([[FORUM, THREAD]]);
-				const posts = w.discord.posted.get(THREAD) ?? [];
-				expect(posts).toHaveLength(1);
-				expect(posts[0]?.webhookId).not.toBe(OLD_HOOK.id);
-				expect(w.discord.callsOf('createWebhook')).toHaveLength(1);
-			},
-		);
+		test(`a live thread stays bound and gets the comment through a new webhook (${status})`, async () => {
+			const w = hooked({ alive: true });
+			w.discord.failOnce.set('executeWebhook', refusal(status, 10003));
+			await w.deliver(await w.toThread());
+			expect(boundThreads(w.links)).toEqual([[FORUM, THREAD]]);
+			const posts = w.discord.posted.get(THREAD) ?? [];
+			expect(posts).toHaveLength(1);
+			expect(posts[0]?.webhookId).not.toBe(OLD_HOOK.id);
+			expect(w.discord.callsOf('createWebhook')).toHaveLength(1);
+		});
 
-	test.failing('the moved webhook is adopted by its new channel', async () => {
+	test('the moved webhook is adopted by its new channel', async () => {
 		const w = posterWorld([FORUM, TEXT]);
 		w.thread(THREAD, FORUM, { bind: true });
 		w.thread(OTHER_THREAD, TEXT, { bind: true });
@@ -407,5 +413,146 @@ describe('a webhook moved to another channel', () => {
 		expect(w.discord.posted.get(OTHER_THREAD)).toHaveLength(1);
 		expect(w.links.webhookOf(TEXT)).toEqual(OLD_HOOK);
 		expect(w.links.webhookOf(FORUM)).toBeNull();
+	});
+});
+
+describe('a repeat after the thread changed or could not be read', () => {
+	test('a comment that reached the old thread is not repeated in the new one', async () => {
+		const w = hooked({ alive: true });
+		const d = await w.toThread();
+		w.discord.lostResponse.set('executeWebhook', new DiscordApiError(0, 'POST', '/x'));
+		await expect(d.run()).rejects.toBeInstanceOf(DiscordApiError);
+		w.thread(OTHER_THREAD, FORUM, { bind: true });
+		await d.run();
+		expect([...w.discord.posted.keys()]).toEqual([THREAD]);
+		expect(w.discord.posted.get(THREAD)).toHaveLength(1);
+		expect(w.logs.filter((l) => l.event === 'notify.thread_dup_skipped')).toEqual([
+			{ event: 'notify.thread_dup_skipped', level: 'warn', tenant: 'initech', thread: THREAD },
+		]);
+	});
+
+	test('the doubt follows the thread the second attempt went to', async () => {
+		const w = hooked({ alive: true });
+		const d = await w.toThread();
+		w.discord.failOnce.set('executeWebhook', new DiscordApiError(502, 'POST', '/x'));
+		await expect(d.run()).rejects.toBeInstanceOf(DiscordApiError);
+		w.thread(OTHER_THREAD, FORUM, { bind: true });
+		w.discord.lostResponse.set('executeWebhook', new DiscordApiError(0, 'POST', '/x'));
+		await expect(d.run()).rejects.toBeInstanceOf(DiscordApiError);
+		await d.run();
+		expect([...w.discord.posted.keys()]).toEqual([OTHER_THREAD]);
+		expect(w.discord.posted.get(OTHER_THREAD)).toHaveLength(1);
+	});
+
+	test('the doubt dates from the first doubtful attempt in the thread', async () => {
+		const w = hooked({ alive: true });
+		const d = await w.toThread();
+		w.discord.lostResponse.set('executeWebhook', new DiscordApiError(0, 'POST', '/x'));
+		await expect(d.run()).rejects.toBeInstanceOf(DiscordApiError);
+		clock.t += 60_000;
+		// the history does not show the post yet, and the second attempt is doubtful too
+		const recent = w.discord.recentMessages.bind(w.discord);
+		w.discord.recentMessages = async () => {
+			w.discord.recentMessages = recent;
+			return [];
+		};
+		w.discord.failOnce.set('executeWebhook', new DiscordApiError(502, 'POST', '/x'));
+		await expect(d.run()).rejects.toBeInstanceOf(DiscordApiError);
+		await d.run();
+		expect(w.discord.posted.get(THREAD)).toHaveLength(1);
+	});
+
+	test('a retry that finds the thread deleted goes to the thread linked instead', async () => {
+		const w = hooked();
+		const d = await w.toThread();
+		w.discord.failOnce.set('executeWebhook', new DiscordApiError(502, 'POST', '/x'));
+		await expect(d.run()).rejects.toBeInstanceOf(DiscordApiError);
+		w.thread(OTHER_THREAD, FORUM, { bind: true });
+		w.discord.failures.set('recentMessages', refusal(404, 10003));
+		await d.run();
+		expect([...w.discord.posted.keys()]).toEqual([OTHER_THREAD]);
+		expect(w.discord.posted.get(OTHER_THREAD)).toHaveLength(1);
+		expect(boundThreads(w.links)).toEqual([[FORUM, OTHER_THREAD]]);
+	});
+
+	test('a history that cannot be read for another reason: the error goes to the queue', async () => {
+		const w = hooked({ alive: true });
+		const d = await w.toThread();
+		w.discord.failOnce.set('executeWebhook', new DiscordApiError(502, 'POST', '/x'));
+		await expect(d.run()).rejects.toBeInstanceOf(DiscordApiError);
+		w.discord.failOnce.set('recentMessages', refusal(503));
+		await expect(d.run()).rejects.toMatchObject({ status: 503 });
+		expect(webhookCalls(w)).toHaveLength(1);
+		expect(boundThreads(w.links)).toEqual([[FORUM, THREAD]]);
+	});
+
+	test('an item without a thread is logged with the thread the delivery was built for', async () => {
+		const w = hooked();
+		const d = await w.toThread();
+		w.links.dropIfGone(w.links.ofItem('initech', ITEM)[0]!, refusal(404, 10003));
+		await d.run();
+		expect(w.logs.filter((l) => l.event === 'notify.thread_unlinked')).toStrictEqual([
+			{
+				event: 'notify.thread_unlinked',
+				tenant: 'initech',
+				item: ITEM,
+				channel: FORUM,
+				thread: THREAD,
+			},
+		]);
+	});
+});
+
+describe('the webhook refused for a thread', () => {
+	test('no answer about the thread: the link stays and the retry posts once', async () => {
+		const w = hooked({ alive: true });
+		w.discord.failOnce.set('executeWebhook', refusal(400, 10003));
+		w.discord.failOnce.set('getChannel', refusal(503));
+		await w.deliver(await w.toThread());
+		expect(w.discord.posted.get(THREAD)).toHaveLength(1);
+		expect(boundThreads(w.links)).toEqual([[FORUM, THREAD]]);
+		expect(w.queueLogs.map((l) => [l.event, l.attempt])).toEqual([['job.retry', 1]]);
+	});
+
+	test('a thread the bot may not read is a live one', async () => {
+		const w = hooked({ alive: true });
+		w.discord.failOnce.set('executeWebhook', refusal(400, 10003));
+		w.discord.failOnce.set('getChannel', refusal(403, 50001));
+		await w.deliver(await w.toThread());
+		expect(w.discord.callsOf('createWebhook')).toHaveLength(1);
+		expect(w.discord.posted.get(THREAD)).toHaveLength(1);
+		expect(boundThreads(w.links)).toEqual([[FORUM, THREAD]]);
+		expect(w.queueLogs).toEqual([]);
+	});
+
+	test('a new webhook is refused too: the error goes to the queue, the link stays', async () => {
+		const w = hooked({ alive: true });
+		w.discord.failures.set('executeWebhook', refusal(400, 10003));
+		await w.deliver(await w.toThread());
+		expect(webhookCalls(w)).toHaveLength(2);
+		expect(w.queueLogs.map((l) => l.event)).toEqual(['job.dropped']);
+		expect(boundThreads(w.links)).toEqual([[FORUM, THREAD]]);
+	});
+
+	test('a moved webhook that cannot be replaced keeps the link', async () => {
+		const w = hooked({ alive: true });
+		w.discord.failOnce.set('executeWebhook', refusal(400, 10003));
+		w.discord.failOnce.set('createWebhook', refusal(400, 30007));
+		await w.deliver(await w.toThread());
+		expect(w.queueLogs.map((l) => l.event)).toEqual(['job.dropped']);
+		expect(boundThreads(w.links)).toEqual([[FORUM, THREAD]]);
+	});
+});
+
+describe('webhookUsername', () => {
+	test('a long name is cut to 80 characters; no name gives Plane', () => {
+		expect(webhookUsername('я'.repeat(100))).toBe('я'.repeat(79) + '…');
+		expect(webhookUsername(undefined)).toBe('Plane');
+	});
+
+	test('the halves left by one pass do not join into a banned word', () => {
+		for (const n of ['disdiscordcord', 'DiscClydeord', 'clclydeyde'])
+			expect(webhookUsername(n)).not.toMatch(/discord|clyde/i);
+		expect(webhookUsername('disdiscordcord')).toBe('Plane');
 	});
 });

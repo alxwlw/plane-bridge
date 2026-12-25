@@ -16,6 +16,7 @@ import { type Config, describeTenants, loadConfig } from './config.ts';
 import { deferredWork } from './discord/deferred.ts';
 import { Gateway, type GatewayMessage, INTENTS } from './discord/gateway.ts';
 import { createInteractionHandler } from './discord/interactions.ts';
+import { createPoster } from './discord/poster.ts';
 import { DiscordRest } from './discord/rest.ts';
 import { createNotifier } from './notify.ts';
 import type { Fetch } from './plane/auth.ts';
@@ -74,30 +75,20 @@ export function createApp(config: Config, deps: AppDeps): App {
 		applicationId: config.discord.applicationId,
 		fetch: deps.fetch,
 	});
-	const channelTypes = new Map<string, Promise<number>>();
-	const channelType = (channelId: string): Promise<number> => {
-		let known = channelTypes.get(channelId);
-		if (known === undefined) {
-			const pending = discord.getChannel(channelId).then((channel) => channel.type);
-			known = pending;
-			channelTypes.set(channelId, pending);
-			// A failed lookup is not remembered.
-			pending.catch(() => {
-				if (channelTypes.get(channelId) === pending) channelTypes.delete(channelId);
-			});
-		}
-		return known;
-	};
-
 	const links = store.threadLinks({ applicationId: config.discord.applicationId, log });
-	const notify = createNotifier({
-		runtimes,
+	const poster = createPoster({
 		discord,
 		applicationId: config.discord.applicationId,
 		links,
+		log,
+		now,
+	});
+	const notify = createNotifier({
+		runtimes,
+		links,
+		poster,
 		planeUrl: config.planeUrl,
 		planeWebUrl: config.planeWebUrl,
-		channelType,
 		log,
 	});
 	const queue = new SerialQueue({

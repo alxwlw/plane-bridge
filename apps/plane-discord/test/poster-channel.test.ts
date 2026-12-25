@@ -1,7 +1,9 @@
 // Delivery into a channel and into a person's DMs.
 import { describe, expect, test } from 'bun:test';
 
+import { createPoster } from '../src/discord/poster.ts';
 import {
+	CHANNEL,
 	deliveryNonce,
 	DISCORD_ERR,
 	DiscordApiError,
@@ -12,9 +14,13 @@ import {
 	ANNOUNCE,
 	bindThread,
 	boundThreads,
+	clock,
 	D_BOB,
 	FORUM,
 	FORUM_2,
+	GUILD,
+	ITEM,
+	PROJECT,
 	sent,
 	sentRaw,
 	TEXT,
@@ -282,7 +288,7 @@ describe('the thread of a forum post', () => {
 
 describe('a forum post whose answer was lost', () => {
 	for (const status of [0, 500])
-		test.failing(`the retry finds the post Discord has made (${status})`, async () => {
+		test(`the retry finds the post Discord has made (${status})`, async () => {
 			const w = posterWorld();
 			w.discord.realIds = true;
 			w.discord.lostResponse.set(
@@ -298,7 +304,7 @@ describe('a forum post whose answer was lost', () => {
 });
 
 describe('a deleted thread', () => {
-	test.failing('a thread linked while the old one is dropped gets the message', async () => {
+	test('a thread linked while the old one is dropped gets the message', async () => {
 		const w = posterWorld();
 		bindThread(w.links, FORUM, THREAD);
 		w.links.rememberWebhook(FORUM, OLD_HOOK);
@@ -314,5 +320,166 @@ describe('a deleted thread', () => {
 		expect(sentTo(w.discord)).toEqual([THREAD, OTHER_THREAD]);
 		expect(w.discord.callsOf('createForumPost')).toEqual([]);
 		expect(w.logs.filter((e) => e.event === 'thread.not_bound')).toEqual([]);
+	});
+});
+
+/** Discord snowflake of a thread created at `ms`. */
+// The fake numbers its own ids from 1: 999 keeps a seeded thread apart from them.
+const snowflake = (ms: number) => ((BigInt(ms) - 1420070400000n) * 4194304n + 999n).toString();
+const lost = () => new DiscordApiError(0, 'POST', '/channels/:id/threads');
+/** A forum whose thread ids carry their creation time. */
+function forum() {
+	const w = posterWorld();
+	w.discord.realIds = true;
+	return w;
+}
+/** A thread already in the forum `FORUM` of the server, unless `parentId` says otherwise. */
+function seed(
+	w: ReturnType<typeof posterWorld>,
+	over: { name: string; parentId?: string; ownerId?: string; age?: number },
+): string {
+	const id = snowflake(clock.t - (over.age ?? 0));
+	w.discord.channels.set(id, {
+		id,
+		type: CHANNEL.PUBLIC_THREAD,
+		parentId: over.parentId ?? FORUM,
+		guildId: GUILD,
+		name: over.name,
+	});
+	w.discord.threadOwners.set(id, over.ownerId ?? w.discord.applicationId);
+	return id;
+}
+/** The post of the item `key`, the first attempt of which was refused with 502 before Discord made anything. */
+function opening(w: ReturnType<typeof posterWorld>, key: string) {
+	w.discord.failOnce.set('createForumPost', new DiscordApiError(502, 'POST', '/x'));
+	return createPoster({
+		discord: w.discord,
+		applicationId: w.discord.applicationId,
+		links: w.links,
+		log: (e) => w.logs.push(e),
+		now: () => clock.t,
+	}).toChannel(
+		'issue.created:x',
+		{
+			tenant: { id: 'initech', guildId: GUILD },
+			channelId: FORUM,
+			item: { id: ITEM, projectId: PROJECT, key, name: 'Название' },
+		},
+		{ content: CHANNEL_TEXT },
+	);
+}
+
+describe('looking for the post of an earlier attempt', () => {
+	test('a failure before the post was made: the retry makes it once', async () => {
+		const w = forum();
+		w.discord.failOnce.set('createForumPost', new DiscordApiError(502, 'POST', '/x'));
+		await w.deliver(await w.toChannel());
+		expect(w.discord.callsOf('createForumPost')).toHaveLength(2);
+		expect(w.discord.callsOf('activeThreads')).toEqual([[GUILD]]);
+		const posts = [...w.discord.channels.values()].filter((c) => c.parentId === FORUM);
+		expect(posts).toHaveLength(1);
+		expect(boundThreads(w.links)).toEqual([[FORUM, posts[0]!.id]]);
+	});
+
+	for (const [what, key, other] of [
+		['the post of LAB-41 when ours is LAB-4', 'LAB-4', { name: 'LAB-41 Название' }],
+		['a post of another forum', 'LAB-41', { name: 'LAB-41 Название', parentId: FORUM_2 }],
+		['a post of another owner', 'LAB-41', { name: 'LAB-41 Название', ownerId: 'other-app' }],
+		['a post made 5 s + 1 ms before', 'LAB-41', { name: 'LAB-41 Название', age: 5001 }],
+	] as const)
+		test(`another post is not taken for ours: ${what}`, async () => {
+			const w = forum();
+			const theirs = seed(w, other);
+			await w.deliver(opening(w, key));
+			expect(w.discord.callsOf('createForumPost')).toHaveLength(2);
+			const bound = boundThreads(w.links);
+			expect(bound).toHaveLength(1);
+			expect(bound[0]![1]).not.toBe(theirs);
+			expect(w.logs.filter((e) => e.event === 'notify.post_dup_skipped')).toEqual([]);
+		});
+
+	for (const [what, ours] of [
+		['made exactly 5 s before the attempt', { name: 'LAB-41 Название', age: 5000 }],
+		['named by the key alone', { name: 'LAB-41' }],
+	] as const)
+		test(`a post ${what} is ours`, async () => {
+			const w = forum();
+			const found = seed(w, ours);
+			await w.deliver(opening(w, 'LAB-41'));
+			expect(w.discord.callsOf('createForumPost')).toHaveLength(1);
+			expect(boundThreads(w.links)).toEqual([[FORUM, found]]);
+			expect(w.logs.filter((e) => e.event === 'notify.post_dup_skipped')).toEqual([
+				{
+					event: 'notify.post_dup_skipped',
+					level: 'warn',
+					tenant: 'initech',
+					channel: FORUM,
+					thread: found,
+				},
+			]);
+		});
+
+	test('a thread linked by a person while the answer was lost keeps its place', async () => {
+		const w = forum();
+		w.discord.lostResponse.set('createForumPost', lost());
+		const d = await w.toChannel();
+		await expect(d.run()).rejects.toBeInstanceOf(DiscordApiError);
+		const made = [...w.discord.channels.values()].find((c) => c.parentId === FORUM)!.id;
+		bindThread(w.links, FORUM, OTHER_THREAD);
+		await d.run();
+		expect(boundThreads(w.links)).toEqual([[FORUM, OTHER_THREAD]]);
+		expect(w.discord.callsOf('sendMessage')).toEqual([]);
+		expect(w.discord.callsOf('createForumPost')).toHaveLength(1);
+		expect(w.logs.map((e) => [e.event, e.thread])).toEqual([
+			['thread.not_bound', made],
+			['notify.post_dup_skipped', made],
+		]);
+	});
+
+	test('the doubt dates from the first attempt that may have made the post', async () => {
+		const w = forum();
+		w.discord.lostResponse.set('createForumPost', lost());
+		const d = await w.toChannel();
+		await expect(d.run()).rejects.toBeInstanceOf(DiscordApiError);
+		clock.t += 60_000;
+		// the list does not show the post yet, and the second attempt is doubtful too
+		const active = w.discord.activeThreads.bind(w.discord);
+		w.discord.activeThreads = async () => {
+			w.discord.activeThreads = active;
+			return [];
+		};
+		w.discord.failOnce.set('createForumPost', new DiscordApiError(502, 'POST', '/x'));
+		await expect(d.run()).rejects.toBeInstanceOf(DiscordApiError);
+		await d.run();
+		expect(w.discord.callsOf('createForumPost')).toHaveLength(2);
+		expect([...w.discord.channels.values()].filter((c) => c.parentId === FORUM)).toHaveLength(1);
+		expect(boundThreads(w.links)).toHaveLength(1);
+	});
+
+	test('active threads are read only after a lost answer', async () => {
+		const w = forum();
+		w.discord.failOnce.set('createForumPost', refusal(403, 50013));
+		const d = await w.toChannel();
+		await expect(d.run()).rejects.toMatchObject({ status: 403 });
+		await d.run();
+		await (await w.toChannel(FORUM, 'issue.updated:x')).run();
+		expect(w.discord.callsOf('activeThreads')).toEqual([]);
+	});
+});
+
+describe('the type of a channel', () => {
+	test('it is asked once for two deliveries', async () => {
+		const w = posterWorld([TEXT]);
+		await w.deliver(await w.toChannel(TEXT), await w.toChannel(TEXT, 'issue.updated:x'));
+		expect(w.discord.callsOf('getChannel')).toEqual([[TEXT]]);
+		expect(sentTo(w.discord)).toEqual([TEXT, TEXT]);
+	});
+
+	test('a failed answer is not kept: the retry asks again and delivers', async () => {
+		const w = posterWorld([TEXT]);
+		w.discord.failOnce.set('getChannel', refusal(503));
+		await w.deliver(await w.toChannel(TEXT));
+		expect(w.discord.callsOf('getChannel')).toEqual([[TEXT], [TEXT]]);
+		expect(sentTo(w.discord)).toEqual([TEXT]);
 	});
 });
