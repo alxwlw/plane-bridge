@@ -212,6 +212,14 @@ describe('ThreadLinks.dropIfGone', () => {
 		);
 	});
 
+	test('a link that is no longer current: the thread bound since stays', () => {
+		const { links } = setup();
+		links.bind(BOUND);
+		links.bind({ ...BOUND, threadId: 'thread-2' });
+		expect(links.dropIfGone(LINK, failureOf(400, 10003))).toBe(true);
+		expect(links.ofItem('acme', 'item-1')).toEqual([{ ...LINK, threadId: 'thread-2' }]);
+	});
+
 	test('an error that is not from the Discord API', () => {
 		const { links, lines } = setup();
 		links.bind(BOUND);

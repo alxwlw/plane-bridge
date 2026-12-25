@@ -62,8 +62,8 @@ whose projects hold the work item, else the first in the file.
 exist for that server. It gets no channel topics, DMs or relayed comments, `/plane`, `/plane-link`, "Add to work item"
 and "Create Plane work item" answer as for a missing item, a message in its old thread does not reach Plane, and a
 mention gets the neutral answer. The labels at the time an event is handled decide, not the ones the item was created
-with. The price is one more request to Plane for each event of a project named in `hiddenLabels`, and for each message
-written in a thread bound to an item of such a project. When that request fails, nothing is sent to Discord and no
+with. The price is one more request to Plane for each event of a project named in `hiddenLabels` (the bot's own changes
+are skipped before the label is read), and for each message written in a thread bound to an item of such a project. When that request fails, nothing is sent to Discord and no
 comment is written. The work is retried only after no answer, a 429 or a 5xx, three times (after 1, 5 and 30 seconds),
 and then dropped; any other failure drops it at once. A mention for which Plane refuses
 that request with a 4xx other than 429 (a 403, a 404) still gets the neutral answer.

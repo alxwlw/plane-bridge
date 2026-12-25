@@ -8,6 +8,7 @@ import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { Store } from '../src/store.ts';
 import {
 	CHANNEL,
+	delivery,
 	ENV,
 	GUILD,
 	json,
@@ -175,6 +176,56 @@ describe('startService: Gateway', () => {
 			]);
 		} finally {
 			push.mockRestore();
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test('тред перепривязан, пока сообщение ждало в очереди → комментарий уходит новой задаче', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'idx-'));
+		try {
+			const db = join(dir, 'state.sqlite');
+			const seed = new Store(db);
+			const links = seed.threadLinks({ applicationId: '123456789012345678', log: () => {} });
+			const bind = (workItemId: string, threadId: string) =>
+				links.bind({
+					tenant: 'acme',
+					workItemId,
+					channelId: CHANNEL,
+					threadId,
+					projectId: PROJECT,
+				});
+			bind('w1', '777777777777777771');
+			const w = world();
+			const gate = Promise.withResolvers<void>();
+			w.behaviour.gate = gate.promise;
+			const { service, url } = start(w, { ...ENV, PLANE_DISCORD_DB: db });
+			// The channel message of a Plane event is held at Discord, and the serial queue behind it.
+			await post(url(''), delivery('00000000-0000-4000-8000-0000000000a1'));
+			await w.reachedGate;
+			w.gateways[0]!.opts.onMessage({
+				id: '888888888888888886',
+				channelId: '777777777777777771',
+				guildId: GUILD,
+				type: 0,
+				content: 'из треда',
+				author: { id: '555555555555555551', name: 'Мира', bot: false },
+				webhookId: null,
+				applicationId: null,
+				attachments: [],
+				mentions: [],
+			});
+			// The item takes another thread, and the thread of the queued message goes to another item.
+			bind('w1', '777777777777777772');
+			bind('w2', '777777777777777771');
+			seed.close();
+			gate.resolve();
+			await service.idle();
+			const posts = w.planeRequests.filter(
+				(r) => r.method === 'POST' && r.path.endsWith('/comments/'),
+			);
+			expect(posts.map((r) => JSON.parse(r.body).external_id)).toEqual(['w2:888888888888888886']);
+			expect(posts[0]!.path).toEndWith('/work-items/w2/comments/');
+		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
 	});

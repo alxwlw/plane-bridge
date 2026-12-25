@@ -59,8 +59,8 @@ async function withOldRow(run: (w: World) => Promise<void>): Promise<void> {
 const refusal = (content: string) => [['tok-900000000000000001', { content, ephemeral: true }]];
 const elsewhere = 'Тред уже привязан к другой задаче.';
 
-describe('/plane-link на тред старой строки без проекта', () => {
-	test('тред держит другая задача → её ключ назван', async () => {
+describe('/plane-link on a thread of an old row without a project', () => {
+	test('another item holds the thread → its key is named', async () => {
 		await withOldRow(async (w) => {
 			await link(w, 'LAB-40');
 			await w.settle();
@@ -70,7 +70,7 @@ describe('/plane-link на тред старой строки без проек�
 		});
 	});
 
-	test('Plane не отвечает о задаче старой строки → текст без ключа', async () => {
+	test('Plane fails to answer about the old row item → a reply without a key', async () => {
 		await withOldRow(async (w) => {
 			w.plane.getWorkItem = async () => {
 				throw new PlaneApiError(500, 'GET', '/x/');
@@ -84,7 +84,7 @@ describe('/plane-link на тред старой строки без проек�
 		});
 	});
 
-	test('задачи старой строки нет ни в одном проекте → текст без ключа, пустой проект в Plane не уходит', async () => {
+	test('the old row item is in no project → a reply without a key, no empty project goes to Plane', async () => {
 		await withOldRow(async (w) => {
 			w.plane.items.delete('w41');
 			const ask = spyOn(w.plane, 'getWorkItem');
