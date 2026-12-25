@@ -28,8 +28,8 @@ export const BASE_PULL: Pull = {
 
 /**
  * FakePlane + FakeGitHub behind the service's own assembly of the delivery deps, for the `acme` tenant unless
- * another is given; no App covers repos under `other/`. Projects and states are cached as in the service: a test
- * that changes them after the first event moves the clock with `advance`.
+ * another is given; no App covers repos under `other/`. Projects and states are cached as in the service, and the
+ * clock stands still: a test prepares them before the first event.
  */
 export function deliveryWorld(
 	options: {
@@ -47,14 +47,13 @@ export function deliveryWorld(
 	const warns: Array<{ reason: string; entry: Record<string, string> }> = [];
 	const own = new Store(':memory:');
 	const store = options.store ?? own;
-	let time = Date.parse('2026-10-28T12:00:00.000Z');
 	const ports: DeliveryPorts = {
 		tenant,
 		plane: options.wrapPlane?.(plane) ?? plane,
 		github: options.github?.(gh) ?? (async (repo) => (repo.startsWith('other/') ? null : gh)),
 		store,
 		warnOnce: (reason, entry) => warns.push({ reason, entry }),
-		now: () => time,
+		now: () => Date.parse('2026-10-28T12:00:00.000Z'),
 	};
 	const delivery: Delivery = createDelivery(ports);
 	/** Fresh deps of one event, as the handlers get them. */
@@ -73,10 +72,6 @@ export function deliveryWorld(
 		get: (repo: string, env: string) => deployCursor.get(repo, env)?.sha ?? null,
 		set: (repo: string, env: string, sha: string, at = '2026-10-28T09:00:00.000Z') =>
 			deployCursor.set(repo, env, sha, at),
-	};
-	/** Moves the clock of the ports. */
-	const advance = (ms: number) => {
-		time += ms;
 	};
 	/** A work item in `state`, linked to each `[repo, number]`; returns its id. */
 	const item = (key: string, state: string, pulls: Array<[string, number]> = []) => {
@@ -110,7 +105,6 @@ export function deliveryWorld(
 		warns,
 		moves,
 		cursor,
-		advance,
 		item,
 		stateOf,
 		linksOf,
