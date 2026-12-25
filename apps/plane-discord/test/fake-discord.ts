@@ -2,7 +2,8 @@ import {
 	CHANNEL,
 	type ChannelInfo,
 	type DiscordApi,
-	type DiscordApiError,
+	DiscordApiError,
+	DISCORD_ERR,
 	type OutMessage,
 } from '../src/discord/rest.ts';
 
@@ -19,7 +20,7 @@ export class FakeDiscord implements DiscordApi {
 	failOnce = new Map<keyof DiscordApi, DiscordApiError>();
 	/**
 	 * Like `failOnce`, but for a call whose effect happened: Discord took the post and the response was lost.
-	 * `executeWebhook` stores the message, then throws.
+	 * `createForumPost` makes the post, `createWebhook` the webhook and `executeWebhook` the message, then throws.
 	 */
 	lostResponse = new Map<keyof DiscordApi, DiscordApiError>();
 	/** What webhooks posted, per thread, oldest first. */
@@ -33,8 +34,10 @@ export class FakeDiscord implements DiscordApi {
 		string,
 		{ id: string; token: string | null; applicationId: string | null }[]
 	>();
-	/** Clock for snowflake ids of webhook posts. */
+	/** Clock for snowflake ids. */
 	now: () => number = Date.now;
+	/** Threads and messages get snowflakes of `now()`, as webhook posts do, instead of `d1`, `d2`, …. */
+	realIds = false;
 
 	#enter(method: keyof DiscordApi, ...args: unknown[]): void {
 		this.calls.push({ method, args });
@@ -48,7 +51,19 @@ export class FakeDiscord implements DiscordApi {
 	}
 
 	#id(): string {
-		return `d${++this.#seq}`;
+		return this.realIds ? this.#snowflake() : `d${++this.#seq}`;
+	}
+
+	#snowflake(): string {
+		return ((BigInt(this.now()) - 1420070400000n) * 4194304n + BigInt(++this.#seq)).toString();
+	}
+
+	#lose(method: keyof DiscordApi): void {
+		const lost = this.lostResponse.get(method);
+		if (lost) {
+			this.lostResponse.delete(method);
+			throw lost;
+		}
 	}
 
 	callsOf(method: keyof DiscordApi): unknown[][] {
@@ -58,7 +73,8 @@ export class FakeDiscord implements DiscordApi {
 	async getChannel(channelId: string): Promise<ChannelInfo> {
 		this.#enter('getChannel', channelId);
 		const found = this.channels.get(channelId);
-		if (!found) throw new Error(`fake discord: no channel ${channelId}`);
+		if (!found)
+			throw new DiscordApiError(404, 'GET', `/channels/${channelId}`, DISCORD_ERR.UNKNOWN_CHANNEL);
 		return found;
 	}
 
@@ -82,6 +98,7 @@ export class FakeDiscord implements DiscordApi {
 			guildId,
 			name,
 		});
+		this.#lose('createForumPost');
 		return { threadId, messageId: threadId };
 	}
 
@@ -115,17 +132,13 @@ export class FakeDiscord implements DiscordApi {
 
 	async createWebhook(channelId: string, name: string): Promise<{ id: string; token: string }> {
 		this.#enter('createWebhook', channelId, name);
-		const n = this.#id();
+		const n = `d${++this.#seq}`;
 		const made = { id: `wh-${n}`, token: `tok-${n}` };
 		this.webhooks.set(channelId, [
 			...(this.webhooks.get(channelId) ?? []),
 			{ ...made, applicationId: this.applicationId },
 		]);
-		const lost = this.lostResponse.get('createWebhook');
-		if (lost) {
-			this.lostResponse.delete('createWebhook');
-			throw lost;
-		}
+		this.#lose('createWebhook');
 		return made;
 	}
 
@@ -144,16 +157,12 @@ export class FakeDiscord implements DiscordApi {
 	): Promise<{ id: string }> {
 		this.#enter('executeWebhook', webhookId, token, threadId, message);
 		// A real snowflake: the code under test reads the creation time out of it.
-		const id = ((BigInt(this.now()) - 1420070400000n) * 4194304n + BigInt(++this.#seq)).toString();
+		const id = this.#snowflake();
 		this.posted.set(threadId, [
 			...(this.posted.get(threadId) ?? []),
 			{ id, webhookId, content: message.content },
 		]);
-		const lost = this.lostResponse.get('executeWebhook');
-		if (lost) {
-			this.lostResponse.delete('executeWebhook');
-			throw lost;
-		}
+		this.#lose('executeWebhook');
 		return { id };
 	}
 

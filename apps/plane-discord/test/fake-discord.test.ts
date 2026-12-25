@@ -45,11 +45,38 @@ describe('FakeDiscord', () => {
 			name: 'other',
 		});
 		expect((await fake.getChannel('f1')).type).toBe(CHANNEL.FORUM);
-		expect(await fake.getChannel('nope').catch((e: unknown) => String(e))).toContain('nope');
+		const unknown = await fake.getChannel('nope').catch((e: unknown) => e);
+		expect(unknown).toBeInstanceOf(DiscordApiError);
+		expect(unknown).toMatchObject({ status: 404, code: 10003, route: '/channels/nope' });
 		const post = await fake.createForumPost('f1', 'title', { content: 'c' });
 		expect(post.messageId).toBe(post.threadId);
 		const inGuild = await fake.listGuildChannels('g1');
 		expect(inGuild.map((c) => c.id).sort()).toEqual(['f1', post.threadId].sort());
 		expect((await fake.getChannel(post.threadId)).parentId).toBe('f1');
+	});
+
+	test('a lost response of createForumPost: the call is refused, the post is there; once', async () => {
+		const fake = new FakeDiscord();
+		const lost = new DiscordApiError(502, 'POST', '/channels/f1/threads');
+		fake.lostResponse.set('createForumPost', lost);
+		await expect(fake.createForumPost('f1', 'title', { content: 'c' })).rejects.toBe(lost);
+		expect([...fake.channels.values()].map((c) => [c.parentId, c.name])).toEqual([['f1', 'title']]);
+		await fake.createForumPost('f1', 'again', { content: 'c' });
+		expect(fake.channels.size).toBe(2);
+	});
+
+	test('realIds: ids of threads and messages are snowflakes of now()', async () => {
+		const fake = new FakeDiscord();
+		const at = 1_800_000_000_000;
+		fake.now = () => at;
+		fake.realIds = true;
+		const post = await fake.createForumPost('f1', 'title', { content: 'c' });
+		const sent = await fake.sendMessage('c1', { content: 'c' });
+		const opened = await fake.startThreadFromMessage('c1', sent.id, 'n');
+		for (const id of [post.threadId, sent.id, opened]) {
+			expect(id).toMatch(/^\d+$/);
+			expect(Number((BigInt(id) >> 22n) + 1420070400000n)).toBe(at);
+		}
+		expect(new Set([post.threadId, sent.id, opened]).size).toBe(3);
 	});
 });

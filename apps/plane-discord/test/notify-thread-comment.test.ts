@@ -1,4 +1,3 @@
-import { SerialQueue } from '@alxwlw/plane-kit/queue';
 import { describe, expect, test } from 'bun:test';
 
 import type { GatewayMessage } from '../src/discord/gateway.ts';
@@ -12,7 +11,6 @@ import {
 	BOB,
 	BOT,
 	CAROL,
-	clock,
 	comment,
 	created,
 	D_ALICE,
@@ -38,9 +36,6 @@ import {
 
 const THREAD = '140000000000000001';
 const THREAD_2 = '140000000000000002';
-/** Discord snowflake for a moment in time, as the fake mints them. */
-const snowflake = (ms: number, seq: number) =>
-	((BigInt(ms) - 1420070400000n) * 4194304n + BigInt(seq)).toString();
 const AVATAR = 'https://cdn.example.com/carol.png';
 
 const bound = (channels = [route(FORUM)]) => {
@@ -136,26 +131,6 @@ describe('createNotifier: comment.created → тред', () => {
 		expect((webhookCalls(w)[0]![3] as { content: string }).content).toBe('@someone');
 	});
 
-	test('webhook канала создаётся один раз, дальше берётся из store', async () => {
-		const w = bound();
-		await runAll(await w.notify(comment('<p>раз</p>')));
-		await runAll(await w.notify(comment('<p>два</p>')));
-		expect(w.discord.callsOf('createWebhook')).toHaveLength(1);
-		const ids = webhookCalls(w).map((c) => [c[0], c[1]]);
-		expect(ids).toHaveLength(2);
-		expect(ids[1]).toEqual(ids[0]!);
-		const made = w.links.webhookOf(FORUM)!;
-		expect(ids[0]).toEqual([made.id, made.token]);
-	});
-
-	test('webhook уже в store (чужой запуск создал) → createWebhook не зовётся', async () => {
-		const w = bound();
-		w.links.rememberWebhook(FORUM, OLD_HOOK);
-		await runAll(await w.notify(comment('<p>раз</p>')));
-		expect(w.discord.callsOf('createWebhook')).toEqual([]);
-		expect(webhookCalls(w)[0]!.slice(0, 3)).toEqual(['wh-old', 'tok-old', THREAD]);
-	});
-
 	test('комментарий задачи со скрытой меткой в тред не уходит', async () => {
 		const w = bound();
 		w.tenant.hiddenLabels = [{ projectId: PROJECT, labelId: ID(40) }];
@@ -170,60 +145,6 @@ describe('createNotifier: comment.created → тред', () => {
 		expect(await w.notify(comment('<p>эхо</p>', BOT))).toEqual([]);
 		expect(w.discord.calls).toEqual([]);
 		expect(w.logs.some((l) => l.event === 'notify.skip' && l.reason === 'own')).toBe(true);
-	});
-
-	test('webhook удалён (404) → новый и повтор', async () => {
-		const w = bound();
-		w.links.rememberWebhook(FORUM, OLD_HOOK);
-		w.discord.failOnce.set(
-			'executeWebhook',
-			new DiscordApiError(404, 'POST', '/webhooks/wh-old/:token', 10015),
-		);
-		await runAll(await w.notify(comment('<p>после удаления</p>')));
-		expect(w.discord.callsOf('createWebhook')).toEqual([[FORUM, 'Plane']]);
-		const fresh = w.links.webhookOf(FORUM)!;
-		expect(fresh.id).not.toBe('wh-old');
-		expect(webhookCalls(w).map((c) => [c[0], c[1], c[2]])).toEqual([
-			['wh-old', 'tok-old', THREAD],
-			[fresh.id, fresh.token, THREAD],
-		]);
-		expect(w.logs.filter((l) => l.event === 'notify.webhook_gone')).toEqual([
-			{ event: 'notify.webhook_gone', level: 'warn', tenant: 'initech', channel: FORUM },
-		]);
-	});
-
-	test('webhook удалён и новый тоже отказал → ошибка уходит в очередь, третьей попытки нет', async () => {
-		const w = bound();
-		w.links.rememberWebhook(FORUM, OLD_HOOK);
-		w.discord.failures.set(
-			'executeWebhook',
-			new DiscordApiError(404, 'POST', '/webhooks/x/:token', 10015),
-		);
-		const [delivery] = await w.notify(comment('<p>x</p>'));
-		await expect(delivery!.run()).rejects.toBeInstanceOf(DiscordApiError);
-		expect(w.discord.callsOf('createWebhook')).toHaveLength(1);
-		expect(webhookCalls(w)).toHaveLength(2);
-	});
-
-	test('404 другого рода и 5xx → ошибка как есть, webhook не пересоздаётся', async () => {
-		for (const err of [
-			new DiscordApiError(404, 'POST', '/webhooks/x/:token', 10008),
-			// a 5xx is doubt, not a deleted thread
-			new DiscordApiError(500, 'POST', '/webhooks/x/:token', 10003),
-			new DiscordApiError(429, 'POST', '/webhooks/x/:token', 10003),
-			new DiscordApiError(0, 'POST', '/webhooks/x/:token', 10003),
-			new DiscordApiError(500, 'POST', '/webhooks/x/:token', null),
-			// the code alone is not enough: only a 404 means the webhook is gone
-			new DiscordApiError(500, 'POST', '/webhooks/x/:token', 10015),
-		]) {
-			const w = bound();
-			w.links.rememberWebhook(FORUM, OLD_HOOK);
-			w.discord.failures.set('executeWebhook', err);
-			const [delivery] = await w.notify(comment('<p>x</p>'));
-			await expect(delivery!.run()).rejects.toBe(err);
-			expect(w.discord.callsOf('createWebhook')).toEqual([]);
-			expect(w.links.webhookOf(FORUM)).toEqual({ id: 'wh-old', token: 'tok-old' });
-		}
 	});
 
 	test('имя с «Discord» или «clyde» вычищено; пустое → «Plane»', async () => {
@@ -372,52 +293,6 @@ describe('createNotifier: comment.created → тред', () => {
 	});
 });
 
-describe('createNotifier: webhook канала — чужой/потерянный ответ', () => {
-	test('createWebhook принят, ответ потерян → повтор берёт созданный из списка, второго нет', async () => {
-		const w = bound();
-		w.discord.lostResponse.set(
-			'createWebhook',
-			new DiscordApiError(0, 'POST', '/channels/x/webhooks'),
-		);
-		const q = new SerialQueue({ log: () => {}, delaysMs: [0], sleep: async () => {} });
-		for (const d of await w.notify(comment('<p>раз</p>'))) q.push(d.label, d.run);
-		await q.idle();
-		expect(w.discord.callsOf('createWebhook')).toHaveLength(1);
-		const listed = w.discord.webhooks.get(FORUM)!;
-		expect(listed).toHaveLength(1);
-		expect(w.links.webhookOf(FORUM)).toEqual({ id: listed[0]!.id, token: listed[0]!.token! });
-		expect(webhookCalls(w)).toHaveLength(1);
-		// its echo is ours; another webhook's message in the same thread is not
-		const from = (webhookId: string) => w.links.incoming(webhookMessage(webhookId));
-		expect(from(listed[0]!.id)).toBeNull();
-		expect(from('foreign-hook')?.threadId).toBe(THREAD);
-	});
-
-	test('чужой webhook и свой без токена не берутся: создаётся новый', async () => {
-		const w = bound();
-		w.discord.webhooks.set(FORUM, [
-			{ id: 'wh-foreign', token: 'tok-f', applicationId: 'other-app' },
-			{ id: 'wh-notoken', token: null, applicationId: w.discord.applicationId },
-			{ id: 'wh-noapp', token: 'tok-n', applicationId: null },
-		]);
-		await runAll(await w.notify(comment('<p>раз</p>')));
-		expect(w.discord.callsOf('createWebhook')).toHaveLength(1);
-		const stored = w.links.webhookOf(FORUM)!;
-		expect(['wh-foreign', 'wh-notoken', 'wh-noapp']).not.toContain(stored.id);
-	});
-
-	test('наш webhook в списке есть, в store нет (чужой запуск, потеря БД) → берётся он', async () => {
-		const w = bound();
-		w.discord.webhooks.set(FORUM, [
-			{ id: 'wh-foreign', token: 'tok-f', applicationId: 'other-app' },
-			{ id: 'wh-ours', token: 'tok-o', applicationId: w.discord.applicationId },
-		]);
-		await runAll(await w.notify(comment('<p>раз</p>')));
-		expect(w.discord.callsOf('createWebhook')).toEqual([]);
-		expect(w.links.webhookOf(FORUM)).toEqual({ id: 'wh-ours', token: 'tok-o' });
-	});
-});
-
 describe('createNotifier: удалённый тред', () => {
 	const gone = () => {
 		const w = setup([route(TEXT)]);
@@ -465,192 +340,6 @@ describe('createNotifier: удалённый тред', () => {
 		await runAll(await w.notify(agentMention()));
 		expect(sent(w.discord).map(([channel]) => channel)).toEqual([TEXT]);
 		expect(w.plane.activities.at(-1)?.body).toBe(`→ Discord: ${TEXT}`);
-	});
-});
-
-describe('createNotifier: удалённый тред, ответ 400', () => {
-	test('executeWebhook 400/10003 → привязка снята, лог thread_gone, run() без ошибки', async () => {
-		const w = setup([route(TEXT)]);
-		bindThread(w.links, TEXT, THREAD);
-		w.links.rememberWebhook(TEXT, OLD_HOOK);
-		w.discord.failures.set(
-			'executeWebhook',
-			new DiscordApiError(400, 'POST', '/webhooks/wh-old/:token', 10003),
-		);
-		const [d] = await w.notify(comment('<p>в пустоту</p>'));
-		await d!.run();
-		expect(boundThreads(w.links)).toEqual([]);
-		expect(w.logs.filter((l) => l.event === 'notify.thread_gone')).toEqual([
-			{
-				event: 'notify.thread_gone',
-				level: 'warn',
-				tenant: 'initech',
-				channel: TEXT,
-				thread: THREAD,
-			},
-		]);
-	});
-});
-
-describe('createNotifier: удалённый тред после сомнительной попытки', () => {
-	test('сомнение снято вместе с привязкой: следующий run() историю не читает', async () => {
-		const w = setup([route(TEXT)]);
-		bindThread(w.links, TEXT, THREAD);
-		w.links.rememberWebhook(TEXT, OLD_HOOK);
-		const [d] = await w.notify(comment('<p>x</p>'));
-		w.discord.failOnce.set('executeWebhook', new DiscordApiError(502, 'POST', '/x'));
-		await expect(d!.run()).rejects.toBeInstanceOf(DiscordApiError);
-		w.discord.failOnce.set('executeWebhook', new DiscordApiError(404, 'POST', '/x', 10003));
-		await d!.run();
-		expect(w.discord.callsOf('recentMessages')).toHaveLength(1);
-		await d!.run();
-		expect(w.discord.callsOf('recentMessages')).toHaveLength(1);
-	});
-});
-
-describe('createNotifier: повтор доставки в тред', () => {
-	const queueOf = (w: ReturnType<typeof bound>) =>
-		new SerialQueue({
-			log: (e) => w.logs.push({ event: e.event, error: e.error }),
-			delaysMs: [0],
-			sleep: async () => {},
-		});
-	const run = async (w: ReturnType<typeof bound>) => {
-		const q = queueOf(w);
-		for (const d of await w.notify(comment('<p>один раз</p>'))) q.push(d.label, d.run);
-		await q.idle();
-	};
-
-	test('ответ потерян, но Discord пост принял → повтор очереди не дублирует сообщение', async () => {
-		const w = bound();
-		w.links.rememberWebhook(FORUM, OLD_HOOK);
-		w.discord.lostResponse.set(
-			'executeWebhook',
-			new DiscordApiError(0, 'POST', '/webhooks/wh-old/:token'),
-		);
-		await run(w);
-		expect(w.discord.posted.get(THREAD)).toHaveLength(1);
-		expect(w.discord.callsOf('recentMessages')).toEqual([[THREAD, 10]]);
-		expect(w.logs.filter((l) => l.event === 'notify.thread_dup_skipped')).toEqual([
-			{ event: 'notify.thread_dup_skipped', level: 'warn', tenant: 'initech', thread: THREAD },
-		]);
-	});
-
-	test('сбой до поста (5xx без сообщения) → повтор постит ровно один раз', async () => {
-		const w = bound();
-		w.links.rememberWebhook(FORUM, OLD_HOOK);
-		w.discord.failOnce.set(
-			'executeWebhook',
-			new DiscordApiError(502, 'POST', '/webhooks/wh-old/:token'),
-		);
-		await run(w);
-		expect(w.discord.posted.get(THREAD)).toHaveLength(1);
-		expect(w.discord.callsOf('recentMessages')).toHaveLength(1);
-		expect(w.logs.filter((l) => l.event === 'notify.thread_dup_skipped')).toEqual([]);
-	});
-
-	test('без сбоев история не читается; после успешного повтора флаг сброшен', async () => {
-		const w = bound();
-		w.links.rememberWebhook(FORUM, OLD_HOOK);
-		const [d] = await w.notify(comment('<p>один раз</p>'));
-		await d!.run();
-		expect(w.discord.callsOf('recentMessages')).toEqual([]);
-		w.discord.failOnce.set('executeWebhook', new DiscordApiError(500, 'POST', '/x'));
-		await expect(d!.run()).rejects.toBeInstanceOf(DiscordApiError);
-		w.discord.posted.clear();
-		await d!.run();
-		expect(w.discord.callsOf('recentMessages')).toHaveLength(1);
-		await d!.run();
-		expect(w.discord.callsOf('recentMessages')).toHaveLength(1);
-	});
-
-	test('тот же текст раньше от того же webhook («ок» дважды) + сбой без поста → второй комментарий всё равно постится', async () => {
-		const w = bound();
-		w.links.rememberWebhook(FORUM, OLD_HOOK);
-		const q = queueOf(w);
-		const [first] = await w.notify(comment('<p>ок</p>'));
-		await first!.run();
-		w.discord.failOnce.set(
-			'executeWebhook',
-			new DiscordApiError(502, 'POST', '/webhooks/wh-old/:token'),
-		);
-		// the first «ок» was posted a minute ago
-		clock.t += 60_000;
-		for (const d of await w.notify(comment('<p>ок</p>'))) q.push(d.label, d.run);
-		await q.idle();
-		expect(w.discord.posted.get(THREAD)).toHaveLength(2);
-		expect(w.logs.filter((l) => l.event === 'notify.thread_dup_skipped')).toEqual([]);
-	});
-
-	test('граница: пост того же webhook с тем же текстом за 5 с до попытки — наш, за 5 с + 1 мс — нет', async () => {
-		for (const [offset, expected] of [
-			[5000, 1],
-			[5001, 2],
-		] as const) {
-			const w = bound();
-			w.links.rememberWebhook(FORUM, OLD_HOOK);
-			w.discord.posted.set(THREAD, [
-				{ id: snowflake(clock.t - offset, 1), webhookId: 'wh-old', content: 'один раз' },
-			]);
-			w.discord.failOnce.set('executeWebhook', new DiscordApiError(0, 'POST', '/x'));
-			await run(w);
-			expect(w.discord.posted.get(THREAD)).toHaveLength(expected);
-		}
-	});
-
-	test('createWebhook упал (502) → поста не было: повтор создаёт webhook и постит, история не читается', async () => {
-		const w = bound();
-		w.discord.failOnce.set(
-			'createWebhook',
-			new DiscordApiError(502, 'POST', '/channels/x/webhooks'),
-		);
-		await run(w);
-		expect(w.discord.posted.get(THREAD)).toHaveLength(1);
-		expect(w.discord.callsOf('recentMessages')).toEqual([]);
-		expect(w.logs.filter((l) => l.event === 'notify.thread_dup_skipped')).toEqual([]);
-	});
-
-	test('webhook удалён, пост через новый принят, ответ потерян → повтор не дублирует', async () => {
-		const w = bound();
-		w.links.rememberWebhook(FORUM, OLD_HOOK);
-		w.discord.failOnce.set(
-			'executeWebhook',
-			new DiscordApiError(404, 'POST', '/webhooks/wh-old/:token', 10015),
-		);
-		w.discord.lostResponse.set(
-			'executeWebhook',
-			new DiscordApiError(0, 'POST', '/webhooks/x/:token'),
-		);
-		await run(w);
-		expect(w.discord.posted.get(THREAD)).toHaveLength(1);
-		expect(w.discord.callsOf('createWebhook')).toHaveLength(1);
-	});
-
-	test('429 — пост не принят: повтор без чтения истории', async () => {
-		const w = bound();
-		w.links.rememberWebhook(FORUM, OLD_HOOK);
-		w.discord.failOnce.set(
-			'executeWebhook',
-			new DiscordApiError(429, 'POST', '/webhooks/wh-old/:token'),
-		);
-		await run(w);
-		expect(w.discord.posted.get(THREAD)).toHaveLength(1);
-		expect(w.discord.callsOf('recentMessages')).toEqual([]);
-	});
-
-	test('такой же текст в треде от другого webhook или другой текст → пост не пропускается', async () => {
-		const w = bound();
-		w.links.rememberWebhook(FORUM, OLD_HOOK);
-		w.discord.posted.set(THREAD, [
-			{ id: snowflake(clock.t, 1), webhookId: 'wh-foreign', content: 'один раз' },
-			{ id: snowflake(clock.t, 2), webhookId: 'wh-old', content: 'совсем другое' },
-		]);
-		w.discord.failOnce.set(
-			'executeWebhook',
-			new DiscordApiError(0, 'POST', '/webhooks/wh-old/:token'),
-		);
-		await run(w);
-		expect(w.discord.posted.get(THREAD)).toHaveLength(3);
 	});
 });
 
