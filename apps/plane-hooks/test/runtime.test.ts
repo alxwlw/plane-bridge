@@ -161,9 +161,35 @@ describe('runtime: кеши и предупреждения', () => {
 		await delivery.pullRequest(pullEvent());
 		await delivery.pullRequest(pullEvent());
 		expect([count('listProjects'), count('listStates')]).toEqual([1, 1]);
-		w.advance(CACHE_TTL_MS);
+		// Ten minutes to the millisecond, written out: the constant is under test here.
+		w.advance(10 * 60_000 - 1);
+		await delivery.pullRequest(pullEvent());
+		expect([count('listProjects'), count('listStates')]).toEqual([1, 1]);
+		w.advance(1);
 		await delivery.pullRequest(pullEvent());
 		expect([count('listProjects'), count('listStates')]).toEqual([2, 2]);
+	});
+
+	test('a warning of delivery reaches the log of the runtime', async () => {
+		// The App of the owner is installed nowhere.
+		const w = setup([tenantOf()]);
+		await acme(w).delivery.deploy({
+			repo: 'acme/api',
+			environment: 'staging',
+			sha: 's1',
+			deploymentId: null,
+			logUrl: null,
+			at: '2026-10-28T12:00:00.000Z',
+		});
+		expect(w.logs).toEqual([
+			{
+				event: 'warning',
+				level: 'warn',
+				tenant: 'acme',
+				reason: 'no_app:acme/api',
+				repo: 'acme/api',
+			},
+		]);
 	});
 
 	test('warnOnce — одна строка на причину на процесс', () => {
