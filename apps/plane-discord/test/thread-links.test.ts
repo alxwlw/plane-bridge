@@ -185,7 +185,7 @@ describe('ThreadLinks.dropIfGone', () => {
 		[403, 10003, true],
 		[429, 10003, false],
 		[500, 10003, false],
-		[399, 10003, false],
+		[399, 10003, true],
 		[0, null, false],
 		[404, null, false],
 		[404, 10008, false],
@@ -223,7 +223,11 @@ describe('ThreadLinks.dropIfGone', () => {
 	test('an error that is not from the Discord API', () => {
 		const { links, lines } = setup();
 		links.bind(BOUND);
-		const error = Object.assign(new Error('gone'), { status: 404, code: 10003 });
+		const error = Object.assign(new Error('gone'), {
+			status: 404,
+			code: 10003,
+			reason: 'no_channel',
+		});
 		expect(links.dropIfGone(LINK, error)).toBe(false);
 		expect(links.ofItem('acme', 'item-1')).toEqual([LINK]);
 		expect(lines).toEqual([]);
@@ -422,6 +426,18 @@ describe('ThreadLinks.incoming', () => {
 		links.rememberWebhook('chan-1', { id: 'wh-new', token: 'tok-2' });
 		expect(links.incoming(message({ webhookId: 'wh-own' }))).toEqual(LINK);
 		expect(links.incoming(message({ webhookId: 'wh-new' }))).toBeNull();
+	});
+
+	test('a webhook remembered for another channel leaves the former one', () => {
+		const world = setup();
+		world.links.bind(BOUND);
+		world.links.rememberWebhook('chan-1', { id: 'wh-1', token: 'tok-1' });
+		world.links.rememberWebhook('chan-3', { id: 'wh-3', token: 'tok-3' });
+		world.links.rememberWebhook('chan-2', { id: 'wh-1', token: 'tok-1' });
+		expect(world.links.webhookOf('chan-2')).toEqual({ id: 'wh-1', token: 'tok-1' });
+		expect(world.links.webhookOf('chan-1')).toBeNull();
+		expect(world.links.webhookOf('chan-3')).toEqual({ id: 'wh-3', token: 'tok-3' });
+		expect(world.links.incoming(message({ webhookId: 'wh-1' }))).toBeNull();
 	});
 });
 

@@ -4,7 +4,7 @@ import type { Log } from '@alxwlw/plane-kit/log';
 import type { Database } from 'bun:sqlite';
 
 import type { GatewayMessage } from './discord/gateway.ts';
-import { DISCORD_ERR, DiscordApiError } from './discord/rest.ts';
+import { DiscordApiError } from './discord/rest.ts';
 import type { TenantRuntime } from './notify.ts';
 
 export type ThreadLink = {
@@ -27,7 +27,8 @@ const toLink = (row: Row): ThreadLink => ({
 });
 
 /**
- * Decides whose a thread is, what its parent channel is and whether it is gone, and keeps the bindings.
+ * Decides whose a thread is, what its parent channel is and, from Discord's answer, whether it is gone, and keeps
+ * the bindings. A refused comment does not tell that by itself: the poster asks Discord about the thread first.
  * It also decides what is our own echo, so the webhooks the service posts through are kept here.
  */
 export class ThreadLinks {
@@ -114,13 +115,7 @@ export class ThreadLinks {
 
 	/** True when Discord says the thread no longer exists; its binding is dropped. */
 	dropIfGone(link: ThreadLink, error: unknown): boolean {
-		// Live Discord answers 400, not 404, for a deleted thread. A 5xx or status 0 is doubt, not a fact.
-		const gone =
-			error instanceof DiscordApiError &&
-			error.status >= 400 &&
-			error.status < 500 &&
-			error.status !== 429 &&
-			error.code === DISCORD_ERR.UNKNOWN_CHANNEL;
+		const gone = error instanceof DiscordApiError && error.reason === 'no_channel';
 		if (!gone) return false;
 		this.#db.query('DELETE FROM threads WHERE thread_id = ?').run(link.threadId);
 		this.#log({
@@ -187,12 +182,18 @@ export class ThreadLinks {
 
 	/** To be called before the first post through the webhook: its messages come back through the Gateway. */
 	rememberWebhook(channelId: string, webhook: Webhook): void {
-		this.#db
-			.query(
-				`INSERT INTO webhooks (channel_id, webhook_id, token) VALUES (?, ?, ?)
-				ON CONFLICT (channel_id) DO UPDATE SET webhook_id = excluded.webhook_id, token = excluded.token`,
-			)
-			.run(channelId, webhook.id, webhook.token);
+		this.#db.transaction(() => {
+			// A webhook moved by hand to this channel is still recorded for its former one.
+			this.#db
+				.query('DELETE FROM webhooks WHERE webhook_id = ? AND channel_id <> ?')
+				.run(webhook.id, channelId);
+			this.#db
+				.query(
+					`INSERT INTO webhooks (channel_id, webhook_id, token) VALUES (?, ?, ?)
+					ON CONFLICT (channel_id) DO UPDATE SET webhook_id = excluded.webhook_id, token = excluded.token`,
+				)
+				.run(channelId, webhook.id, webhook.token);
+		})();
 	}
 
 	#find(threadId: string): ThreadLink | null {

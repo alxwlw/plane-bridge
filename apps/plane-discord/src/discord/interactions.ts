@@ -275,7 +275,7 @@ export function createInteractionHandler(
 			});
 		} catch (error) {
 			if (!(error instanceof DiscordApiError)) throw error;
-			const reason = error.status === 403 ? m.noPostPermission : describe(m, error);
+			const reason = error.reason === 'no_access' ? m.noPostPermission : describe(m, error);
 			return edit(token, m.createdWithProblem(target, reason));
 		}
 		if (ctx.channelType === CHANNEL.TEXT || ctx.channelType === CHANNEL.ANNOUNCEMENT) {

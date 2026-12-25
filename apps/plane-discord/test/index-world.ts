@@ -48,6 +48,9 @@ export const ENV = {
 };
 
 export const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+/** A Discord id made at `ms`: the service reads the creation time out of it. */
+export const snowflake = (ms: number, n = 0) =>
+	(((BigInt(ms) - 1420070400000n) << 22n) + BigInt(n)).toString();
 
 export type Discord = {
 	method: string;
@@ -58,10 +61,18 @@ export type Discord = {
 export function world() {
 	const discord: Discord[] = [];
 	const planeHits: string[] = [];
+	/** Forum posts created in `CHANNEL`, as `GET /guilds/{GUILD}/threads/active` lists them. */
+	const threads: Array<{ id: string; parent_id: string; owner_id: string; name: string }> = [];
 	const planeHosts: string[] = [];
 	const planeRequests: Array<{ method: string; path: string; headers: Headers; body: string }> = [];
 	const behaviour = {
 		channelStatus: 200,
+		/** The type of `CHANNEL`: 0 is a text channel, 15 a forum. */
+		channelType: 0,
+		/** When set, the next forum post is created, but its answer is lost. */
+		loseAnswer: false,
+		/** What `GET /channels/{id}/messages` lists. */
+		history: [] as unknown[],
 		planeDown: false,
 		/** What `GET /channels/{id}/webhooks` lists. */
 		webhooks: [] as unknown[],
@@ -87,8 +98,24 @@ export function world() {
 			});
 			if (path === `/channels/${CHANNEL}` && init.method === 'GET')
 				return behaviour.channelStatus === 200
-					? json({ id: CHANNEL, type: 0, guild_id: GUILD, name: 'general' })
+					? json({ id: CHANNEL, type: behaviour.channelType, guild_id: GUILD, name: 'general' })
 					: json({ message: 'x' }, behaviour.channelStatus);
+			if (path === `/channels/${CHANNEL}/threads` && init.method === 'POST') {
+				const id = snowflake(clock, threads.length + 1);
+				threads.push({
+					id,
+					parent_id: CHANNEL,
+					owner_id: ENV.PLANE_DISCORD_DISCORD_APPLICATION_ID,
+					name: String(discord.at(-1)?.body?.name),
+				});
+				if (behaviour.loseAnswer) {
+					behaviour.loseAnswer = false;
+					throw new TypeError('network down');
+				}
+				return json({ id });
+			}
+			if (path === `/guilds/${GUILD}/threads/active`) return json({ threads });
+			if (path.endsWith('/messages') && init.method === 'GET') return json(behaviour.history);
 			if (path.endsWith('/messages') && init.method === 'POST') {
 				if (behaviour.gate) {
 					gateReached();
@@ -193,6 +220,7 @@ export function world() {
 		planeHits,
 		planeHosts,
 		planeRequests,
+		threads,
 		reachedGate,
 		until,
 		behaviour,

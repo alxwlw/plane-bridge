@@ -41,10 +41,18 @@ Phases 1 to 3 (this version; a bound thread and its work item are synced both wa
   mentioned in the comment appear as `<@id>` or `@name`, but the message never pings. Comments of the bot itself are
   not sent. A bot mention made in a comment is not repeated as a 1a message in a channel where the item already has a
   thread; a mention made elsewhere is.
-  A deleted webhook is created again once per delivery. A deleted thread (any 4xx but 429 with code 10003; live
-  Discord answers 400) is unbound with `notify.thread_gone`, by one rule for a notification and for a comment: in a
-  forum channel the notification opens a new post, the comment is lost. A 404 without that code fails the delivery and
-  the link stays; a 5xx or a transport error is retried.
+  The thread is the one bound when the message is sent: a comment still waiting to be sent when `/plane-link` moves
+  the item goes to the new thread. If the item has no thread in that channel by then, the comment goes nowhere
+  (`notify.thread_unlinked`).
+  A deleted webhook is replaced; if the new one is refused in the same way, the comment is dropped (`job.dropped`). A
+  webhook moved by hand to another channel is replaced too, and the threads stay bound.
+  A deleted thread (any 4xx but 429 with code 10003; live Discord answers 400) is unbound with `notify.thread_gone`.
+  For a notification that refusal is enough: in a forum channel it then goes to the thread bound meanwhile, or opens a
+  new post. A moved webhook gets the same refusal, so for a comment the bot first asks Discord for the thread itself
+  and unbinds it only when the thread is gone. The comment is then lost; only a retry that finds the thread gone while
+  looking for its own earlier message sends it to another thread bound by then. A thread that is still there, or that
+  the bot may not read, stays bound and gets the comment through a new webhook. A 404 without that code fails the
+  delivery and the link stays.
 
 Hidden projects (`hiddenProjects`) are hidden completely: no channel topics, no DMs, no modal, no
 forwarded mentions.
@@ -376,14 +384,24 @@ docker exec <container> bun scripts/list-channels.ts       # id, type, parent an
   the text of messages, descriptions and comments never reach them.
 - **State** is one SQLite file (`/data`, a named volume): deduplication keys, links between work items and
   Discord threads or messages, the ids and tokens of the webhooks the bot created for thread messages, the
-  watchdog heartbeat. It is not backed up. Losing it costs the deduplication window (a retried delivery can
-  post twice), the thread links of existing posts (new events open new posts) and the links of threads bound
+  watchdog heartbeat. It is not backed up. Losing it costs the deduplication window (a webhook Plane sends again
+  can be posted twice), the thread links of existing posts (new events open new posts) and the links of threads bound
   by `Create Plane work item` or `/plane-link`: their sync stops until `/plane-link` is run again. The bot
   adopts its own webhook found in a channel, or creates a new one; webhooks created earlier stay in the
   channels (Discord allows 15 per channel, so remove stale ones by hand). Nothing in Plane or Discord is
   lost.
-- **Queue** is in memory: a restart drops the deliveries not sent within the 8 s of the stop. A Discord form open in a modal is
-  also in memory; after a restart it answers "The form has expired, run the command again.", and the command is run again.
+- **Queue** is in memory: a restart drops the deliveries not sent within the 8 s of the stop. A send that gets no
+  answer, a 429 that outlasts the waits Discord asks for, or a 5xx is tried three more times (after 1, 5 and
+  30 seconds) and then dropped with `job.dropped`: a Discord outage longer than that loses the message. Any
+  refusal not described here or under thread sync drops it at once. A Discord form open in a modal is also in memory;
+  after a restart it answers "The form has expired, run the command again.", and the command is run again.
+- **Retries do not post twice.** Discord may have done the work of an attempt whose answer was lost. A DM, a message
+  into a text channel and a message into an existing forum post carry a nonce, by which Discord drops a repeat for a
+  few minutes. A new forum post takes no nonce: the retry looks for it among the server's active threads (made by the
+  bot in that forum, named with the item's key) and binds it to the item instead of opening another
+  (`notify.post_dup_skipped`). A comment in a thread takes none either: the retry looks for it among the last
+  10 messages of the thread (needs Read Message History) and does not repeat it (`notify.thread_dup_skipped`). In a
+  thread that got 10 or more messages in between, it is posted a second time.
 
 ## Image
 

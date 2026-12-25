@@ -1,16 +1,8 @@
-import { SerialQueue } from '@alxwlw/plane-kit/queue';
 import { CYRILLIC } from '@alxwlw/plane-kit/testing';
 import { describe, expect, test } from 'bun:test';
 
-import type { ChannelRoute } from '../src/config.ts';
-import {
-	deliveryNonce,
-	DISCORD_ERR,
-	DiscordApiError,
-	type OutMessage,
-} from '../src/discord/rest.ts';
-import { type Delivery, routesFor } from '../src/notify.ts';
-import { FakeDiscord } from './fake-discord.ts';
+import { DiscordApiError } from '../src/discord/rest.ts';
+import { routesFor } from '../src/notify.ts';
 import {
 	ALICE,
 	ANNOUNCE,
@@ -42,13 +34,11 @@ import {
 	S_DONE_2,
 	S_STARTED,
 	sent,
-	sentRaw,
 	setup,
 	tenantOf,
 	TEXT,
 	updated,
 	VOICE,
-	bindThread,
 	boundThreads,
 } from './notify-world.ts';
 import type { TenantRuntime } from '../src/notify.ts';
@@ -98,25 +88,11 @@ describe('createNotifier: workitem.created', () => {
 		expect(discord.callsOf('createForumPost')).toEqual([]);
 	});
 
-	test('канал-объявления — обычное сообщение, медиа-канал — пост', async () => {
-		const { notify, discord } = setup([route(ANNOUNCE), route(FORUM_2)]);
-		await runAll(await notify(created()));
-		expect(sent(discord).map(([channel]) => channel)).toEqual([ANNOUNCE]);
-		expect(discord.callsOf('createForumPost').map(([channel]) => channel)).toEqual([FORUM_2]);
-	});
-
-	test('канал неподдерживаемого типа → notify.bad_channel, вызовов Discord нет, остальные доставки идут', async () => {
-		const { notify, discord, logs } = setup([route(VOICE), route(TEXT)]);
+	test('канал неподдерживаемого типа не мешает остальным доставкам', async () => {
+		const { notify, discord } = setup([route(VOICE), route(TEXT)]);
 		const deliveries = await notify(created());
 		expect(deliveries).toHaveLength(2);
 		await runAll(deliveries);
-		expect(logs).toContainEqual({
-			event: 'notify.bad_channel',
-			level: 'error',
-			tenant: 'initech',
-			channel: VOICE,
-			type: 2,
-		});
 		expect(sent(discord).map(([channel]) => channel)).toEqual([TEXT]);
 	});
 
@@ -167,6 +143,12 @@ describe('createNotifier: workitem.created', () => {
 		expect(sent(discord)[0]?.[1].content).toBe(
 			`**LAB-41** Название\nЗадача создана · кто-то\n${LINK}`,
 		);
+	});
+
+	test('метки доставок: id события и адресат, без названия и текста', async () => {
+		const { notify } = setup([route(TEXT)]);
+		const labels = (await notify(created({ assignees: [BOB] }))).map((d) => d.label);
+		expect(labels).toEqual([`issue.created:x→channel:${TEXT}`, `issue.created:x→dm:${D_BOB}`]);
 	});
 });
 
@@ -399,6 +381,18 @@ describe('createNotifier: личка при создании', () => {
 		expect(sent(discord)[0]?.[1].content.split('\n')[1]).toBe(`Тебя назначили · <@${D_ALICE}>`);
 	});
 
+	test('закрытая личка пишется в лог с id тенанта', async () => {
+		const { notify, discord, logs } = setup([]);
+		discord.failures.set('openDm', new DiscordApiError(403, 'POST', '/x', 50007));
+		await runAll(await notify(created({ assignees: [BOB] }, ALICE)));
+		expect(logs).toContainEqual({
+			event: 'dm.closed',
+			level: 'warn',
+			tenant: 'initech',
+			user: D_BOB,
+		});
+	});
+
 	test('только упомянут в описании → «упомянули в описании»', async () => {
 		const { notify, discord } = setup([]);
 		await runAll(await notify(created({ descriptionHtml: mentionHtml(BOB) }, ALICE)));
@@ -462,205 +456,6 @@ describe('createNotifier: comment.created', () => {
 		expect(discord.callsOf('openDm')).toEqual([[D_BOB]]);
 		expect(sent(discord).map(([channel]) => channel)).toEqual([`dm-${D_BOB}`]);
 		expect(discord.callsOf('createForumPost')).toEqual([]);
-	});
-});
-
-describe('createNotifier: личка и ошибки Discord', () => {
-	for (const failing of ['openDm', 'sendMessage'] as const) {
-		test(`личка закрыта (50007 на ${failing}) → dm.closed, остальные доставки выполнены, исключения нет`, async () => {
-			const { notify, discord, logs } = setup([route(TEXT)]);
-			const deliveries = await notify(created({ assignees: [ALICE, BOB] }, CAROL));
-			// channel, DM Alice, DM Bob
-			expect(deliveries).toHaveLength(3);
-			const [toChannel, toAlice, toBob] = deliveries as [Delivery, Delivery, Delivery];
-			await toChannel.run();
-			discord.failures.set(failing, new DiscordApiError(403, 'POST', '/x', DISCORD_ERR.CANNOT_DM));
-			await toAlice.run();
-			discord.failures.delete(failing);
-			await toBob.run();
-			expect(logs).toContainEqual({
-				event: 'dm.closed',
-				level: 'warn',
-				tenant: 'initech',
-				user: D_ALICE,
-			});
-			expect(sent(discord).map(([channel]) => channel)).toEqual(
-				failing === 'openDm' ? [TEXT, `dm-${D_BOB}`] : [TEXT, `dm-${D_ALICE}`, `dm-${D_BOB}`],
-			);
-		});
-	}
-
-	test('другая ошибка лички (403 без кода 50007) пробрасывается: очередь решит, повторять ли', async () => {
-		const { notify, discord } = setup([]);
-		const [dm] = await notify(created({ assignees: [BOB] }));
-		discord.failures.set('openDm', new DiscordApiError(403, 'POST', '/x', 40333));
-		await expect((dm as Delivery).run()).rejects.toMatchObject({ status: 403, code: 40333 });
-	});
-});
-
-class ScriptedDiscord extends FakeDiscord {
-	/** channelId → errors to throw on the next sendMessage calls to it, in order */
-	script = new Map<string, DiscordApiError[]>();
-	override async sendMessage(channelId: string, message: OutMessage) {
-		const next = this.script.get(channelId)?.shift();
-		if (next) {
-			this.calls.push({ method: 'sendMessage', args: [channelId, message] });
-			throw next;
-		}
-		return super.sendMessage(channelId, message);
-	}
-}
-
-function setupQueue(channels: ChannelRoute[]) {
-	const base = setup(channels);
-	const discord = new ScriptedDiscord();
-	discord.channels = base.discord.channels;
-	const { notify, logs } = build(base.plane, discord, base.tenant);
-	const queueLogs: unknown[] = [];
-	const queue = new SerialQueue({ log: (e) => queueLogs.push(e), sleep: async () => {} });
-	return { notify, discord, logs, queue, queueLogs };
-}
-
-describe('доставки через очередь', () => {
-	test('нет доступа (403, 50013) к одному каналу → остальные получают, повтора нет', async () => {
-		const { notify, discord, queue, queueLogs } = setupQueue([route(TEXT), route(ANNOUNCE)]);
-		discord.script.set(TEXT, [
-			new DiscordApiError(403, 'POST', '/channels/:id/messages', DISCORD_ERR.MISSING_PERMISSIONS),
-		]);
-		for (const d of await notify(created({ assignees: [BOB] }))) queue.push(d.label, d.run);
-		await queue.idle();
-		expect(discord.callsOf('sendMessage').map((a) => (a as string[])[0])).toEqual([
-			TEXT,
-			ANNOUNCE,
-			`dm-${D_BOB}`,
-		]);
-		expect(queueLogs).toHaveLength(1);
-		expect(queueLogs[0]).toMatchObject({ event: 'job.dropped', attempt: 1 });
-	});
-
-	test('5xx на втором канале → повторяется только он, уже отправленное не дублируется', async () => {
-		const { notify, discord, queue, queueLogs } = setupQueue([route(TEXT), route(ANNOUNCE)]);
-		discord.script.set(ANNOUNCE, [new DiscordApiError(503, 'POST', '/channels/:id/messages')]);
-		for (const d of await notify(created())) queue.push(d.label, d.run);
-		await queue.idle();
-		expect(discord.callsOf('sendMessage').map((a) => (a as string[])[0])).toEqual([
-			TEXT,
-			ANNOUNCE,
-			ANNOUNCE,
-		]);
-		expect(queueLogs).toEqual([expect.objectContaining({ event: 'job.retry', attempt: 1 })]);
-	});
-
-	test('таймаут POST (status 0) после того, как Discord сообщение создал → повтор с тем же nonce; другая доставка — другой nonce', async () => {
-		const { notify, discord, queue, queueLogs } = setupQueue([route(TEXT), route(ANNOUNCE)]);
-		discord.script.set(TEXT, [new DiscordApiError(0, 'POST', '/channels/:id/messages')]);
-		for (const d of await notify(created({ assignees: [BOB] }))) queue.push(d.label, d.run);
-		await queue.idle();
-		expect(queueLogs).toEqual([expect.objectContaining({ event: 'job.retry', attempt: 1 })]);
-		const calls = sentRaw(discord);
-		expect(calls.map(([channel]) => channel)).toEqual([TEXT, TEXT, ANNOUNCE, `dm-${D_BOB}`]);
-		const [first, retry, other, dm] = calls.map(([, message]) => message.nonce);
-		expect(first).toBe(deliveryNonce(`issue.created:x→channel:${TEXT}`));
-		expect(retry).toBe(first);
-		expect(other).toBe(deliveryNonce(`issue.created:x→channel:${ANNOUNCE}`));
-		expect(dm).toBe(deliveryNonce(`issue.created:x→dm:${D_BOB}`));
-		expect(new Set([first, other, dm]).size).toBe(3);
-		for (const n of [first, other, dm]) expect(n?.length).toBeLessThanOrEqual(25);
-	});
-
-	test('форум: сообщение в существующий пост несёт nonce, createForumPost — нет (эндпоинт его не принимает)', async () => {
-		const { notify, discord } = setup([route(FORUM)]);
-		await runAll(await notify(created({}, ALICE)));
-		await runAll(await notify(updated({ stateId: S_STARTED }, { stateId: S_DONE }, ALICE)));
-		const [post] = discord.callsOf('createForumPost') as Array<[string, string, OutMessage]>;
-		expect(post?.[2]).not.toHaveProperty('nonce');
-		expect(sentRaw(discord).map(([, message]) => message.nonce)).toEqual([
-			deliveryNonce(`issue.updated:x→channel:${FORUM}`),
-		]);
-	});
-
-	test('транспортный сбой (status 0) на openDm один раз → повтор, DM доставлен', async () => {
-		const { notify, discord, queue, queueLogs } = setupQueue([]);
-		let failed = false;
-		const open = discord.openDm.bind(discord);
-		discord.openDm = async (id) => {
-			if (!failed) {
-				failed = true;
-				throw new DiscordApiError(0, 'POST', '/users/@me/channels');
-			}
-			return open(id);
-		};
-		for (const d of await notify(created({ assignees: [BOB] }))) queue.push(d.label, d.run);
-		await queue.idle();
-		expect(failed).toBe(true);
-		expect(sent(discord)).toHaveLength(1);
-		expect(sent(discord)[0]?.[0]).toBe(`dm-${D_BOB}`);
-		expect(queueLogs).toEqual([expect.objectContaining({ event: 'job.retry', attempt: 1 })]);
-	});
-
-	test('метки доставок: id события и адресат, без названия и текста', async () => {
-		const { notify } = setupQueue([route(TEXT)]);
-		const labels = (await notify(created({ assignees: [BOB] }))).map((d) => d.label);
-		expect(labels).toEqual([`issue.created:x→channel:${TEXT}`, `issue.created:x→dm:${D_BOB}`]);
-	});
-});
-
-describe('форум: удалённый пост', () => {
-	test('пост форума удалён (404) → новый пост, связь перезаписана', async () => {
-		const { notify, discord, links, logs } = setup([route(FORUM)]);
-		bindThread(links, FORUM, 'gone-thread');
-		discord.failures.set('sendMessage', new DiscordApiError(404, 'POST', '/x', 10003));
-		await runAll(await notify(updated({ stateId: S_STARTED }, { stateId: S_DONE })));
-		discord.failures.delete('sendMessage');
-		expect(discord.callsOf('sendMessage').map((a) => (a as string[])[0])).toEqual(['gone-thread']);
-		expect(discord.callsOf('createForumPost')).toEqual([
-			[
-				FORUM,
-				'LAB-41 Название',
-				{ content: `**LAB-41** Название\nЗадача закрыта · Carol\n${LINK}` },
-			],
-		]);
-		expect(boundThreads(links)).toEqual([[FORUM, 'd1']]);
-		expect(logs).toContainEqual({
-			event: 'notify.thread_gone',
-			level: 'warn',
-			tenant: 'initech',
-			channel: FORUM,
-			thread: 'gone-thread',
-		});
-	});
-
-	test('404 в текстовом канале и 5xx в треде не пересоздают пост, а пробрасываются', async () => {
-		const { notify, discord, links } = setup([route(TEXT), route(FORUM)]);
-		bindThread(links, FORUM, 'live-thread');
-		const [text, forum] = await notify(created());
-		discord.failures.set('sendMessage', new DiscordApiError(404, 'POST', '/x', 10003));
-		await expect((text as Delivery).run()).rejects.toMatchObject({ status: 404 });
-		discord.failures.set('sendMessage', new DiscordApiError(503, 'POST', '/x'));
-		await expect((forum as Delivery).run()).rejects.toMatchObject({ status: 503 });
-		expect(discord.callsOf('createForumPost')).toEqual([]);
-		expect(boundThreads(links)).toEqual([[FORUM, 'live-thread']]);
-	});
-});
-
-describe('ошибки не из Discord не принимаются за 404 и 50007', () => {
-	const foreign = (extra: object) => Object.assign(new Error('boom'), extra);
-
-	test('ошибка с status 404 не из DiscordApiError в треде — проброс, поста нет', async () => {
-		const { notify, discord, links } = setup([route(FORUM)]);
-		bindThread(links, FORUM, 'live-thread');
-		const [forum] = await notify(created());
-		discord.failures.set('sendMessage', foreign({ status: 404 }) as DiscordApiError);
-		await expect((forum as Delivery).run()).rejects.toThrow('boom');
-		expect(discord.callsOf('createForumPost')).toEqual([]);
-	});
-
-	test('ошибка с code 50007 не из DiscordApiError в личке — проброс', async () => {
-		const { notify, discord, logs } = setup([]);
-		const [dm] = await notify(created({ assignees: [BOB] }));
-		discord.failures.set('openDm', foreign({ code: DISCORD_ERR.CANNOT_DM }) as DiscordApiError);
-		await expect((dm as Delivery).run()).rejects.toThrow('boom');
-		expect(logs.filter((e) => e.event === 'dm.closed')).toEqual([]);
 	});
 });
 

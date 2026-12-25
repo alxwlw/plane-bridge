@@ -106,8 +106,9 @@ describe('startService: Gateway', () => {
 			seed.close();
 			const w = world();
 			const reached = w.options.fetch;
+			// The thread is gone: the webhook's post and the question about the thread get the same answer.
 			w.options.fetch = async (url, init) =>
-				url.includes('?') && url.includes('thread_id=777777777777777771')
+				url.includes('thread_id=777777777777777771') || url.endsWith('/channels/777777777777777771')
 					? json({ code: 10003, message: 'Unknown Channel' }, 404)
 					: reached(url, init);
 			const { service, url } = start(w, { ...ENV, PLANE_DISCORD_DB: db });
@@ -126,6 +127,23 @@ describe('startService: Gateway', () => {
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
+	});
+
+	test('канал неподдерживаемого типа: собранный сервис пишет notify.bad_channel', async () => {
+		const w = world();
+		const reached = w.options.fetch;
+		// a voice channel
+		w.options.fetch = async (url, init) =>
+			url.endsWith(`/channels/${CHANNEL}`)
+				? json({ id: CHANNEL, type: 2, guild_id: GUILD, name: 'voice' })
+				: reached(url, init);
+		const { service, url } = start(w);
+		await post(url(''), delivery('00000000-0000-4000-8000-0000000000a2'));
+		await service.idle();
+		expect(w.entries().filter((e) => e.event === 'notify.bad_channel')).toMatchObject([
+			{ tenant: 'acme', channel: CHANNEL, type: 2 },
+		]);
+		expect(w.entries().some((e) => e.event === 'job.dropped')).toBe(false);
 	});
 
 	test('gateway.fatal не останавливает HTTP-сервис', async () => {

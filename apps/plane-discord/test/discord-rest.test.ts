@@ -623,3 +623,35 @@ describe('DiscordRest: listChannelWebhooks', () => {
 		expect(String(await failure(rest.listChannelWebhooks('c1')))).toContain('not an array');
 	});
 });
+
+describe('DiscordRest: activeThreads', () => {
+	test('GET /guilds/{id}/threads/active: id, parentId, ownerId and name, absent ones null', async () => {
+		const { calls, rest } = stub([
+			{
+				status: 200,
+				body: {
+					threads: [
+						{ id: 't2', parent_id: 'f1', owner_id: 'u1', name: 'LAB-2 Login', type: 11 },
+						{ id: 't1' },
+					],
+					members: [],
+				},
+			},
+		]);
+		expect(await rest.activeThreads('g/1')).toEqual([
+			{ id: 't2', parentId: 'f1', ownerId: 'u1', name: 'LAB-2 Login' },
+			{ id: 't1', parentId: null, ownerId: null, name: null },
+		]);
+		expect(calls[0]).toMatchObject({ url: `${API}/guilds/g%2F1/threads/active`, method: 'GET' });
+		expect(calls[0]!.headers.Authorization).toBe('Bot BOTSECRET');
+	});
+
+	test('a reply without a threads array is an error', async () => {
+		for (const body of [{}, [], { threads: {} }]) {
+			const { rest } = stub([{ status: 200, body }]);
+			expect(String(await failure(rest.activeThreads('g1')))).toContain(
+				'Discord response: thread list is not an array',
+			);
+		}
+	});
+});

@@ -1,6 +1,6 @@
-// Plane events → Discord topics and DMs (design §3 1a, 1b, §5 noise).
+// Plane events → Discord topics and DMs (design §3 1a, 1b, §5 noise): which event, to whom, what text.
 // The notifier does not send anything itself: Plane lookups happen in the returned promise (the caller retries
-// the event as a whole when one fails), every Discord send is its own Delivery (the queue retries only that one).
+// the event as a whole when one fails), every send is a Delivery of the poster (the queue retries only that one).
 import { PlaneApiError, planeFailure } from '@alxwlw/plane-app/http';
 import { truncate } from '@alxwlw/plane-kit/html';
 import { workItemUrl } from '@alxwlw/plane-kit/links';
@@ -8,20 +8,12 @@ import type { Log } from '@alxwlw/plane-kit/log';
 import { isRetryable } from '@alxwlw/plane-kit/queue';
 
 import type { ChannelRoute, EventKind, Tenant } from './config.ts';
-import {
-	CHANNEL,
-	CONTENT_MAX,
-	deliveryNonce,
-	DISCORD_ERR,
-	type DiscordApi,
-	DiscordApiError,
-	type OutMessage,
-} from './discord/rest.ts';
+import type { Delivery, Poster } from './discord/poster.ts';
 import { type Messages, messages } from './i18n.ts';
 import type { MemberSummary, PlaneApi, ProjectSummary, StateSummary } from './plane/client.ts';
 import type { PlaneEvent } from './plane/webhook.ts';
 import { planeHtmlToDiscord, planeMentions, type UserMap, workItemKey } from './text.ts';
-import type { ThreadLink, ThreadLinks, Webhook } from './thread-links.ts';
+import type { ThreadLinks } from './thread-links.ts';
 import { isHidden, isItemHidden, isItemHiddenById, mentionOwner } from './visibility.ts';
 
 export type TenantRuntime = {
@@ -33,38 +25,19 @@ export type TenantRuntime = {
 	states: (projectId: string, opts?: { refresh?: boolean }) => Promise<StateSummary[]>;
 	members: () => Promise<MemberSummary[]>;
 };
-export type Delivery = { label: string; run: () => Promise<void> };
 export type NotifyDeps = {
 	runtimes: ReadonlyMap<string, TenantRuntime>;
-	discord: DiscordApi;
-	/** The bot's application id: the webhooks it owns carry it. */
-	applicationId: string;
 	links: ThreadLinks;
+	poster: Poster;
 	planeUrl: string;
 	/** Plane web address, for work-item links (`planeUrl` is the API host: avatars). */
 	planeWebUrl: string;
-	channelType: (channelId: string) => Promise<number>;
 	log: Log;
-	/** Clock in ms (default `Date.now`); tests inject one. */
-	now?: () => number;
 };
 
 type Item = { id: string; projectId: string; sequenceId: number; name: string };
 
 const QUOTE_MAX = 1000;
-const WEBHOOK_NAME = 'Plane';
-// Discord refuses a webhook username that holds these (case-insensitive) and caps it at 80 characters.
-const USERNAME_BANNED = /discord|clyde/gi;
-const USERNAME_MAX = 80;
-// How far back a retry looks for its own post that Discord took before the response was lost.
-const DUP_LOOKBACK = 10;
-const DUP_CLOCK_SKEW_MS = 5000;
-const DISCORD_EPOCH_MS = 1420070400000n;
-
-/** Creation time of a Discord snowflake id, ms since the Unix epoch; NaN for anything that is not one. */
-function snowflakeMs(id: string): number {
-	return /^\d+$/.test(id) ? Number((BigInt(id) >> 22n) + DISCORD_EPOCH_MS) : Number.NaN;
-}
 
 /** A project missing from the cached list may be new: ask again, past the cache, before giving up. */
 async function findProject(
@@ -73,18 +46,6 @@ async function findProject(
 ): Promise<ProjectSummary | undefined> {
 	const hit = (await rt.projects()).find((p) => p.id === projectId);
 	return hit ?? (await rt.projects({ refresh: true })).find((p) => p.id === projectId);
-}
-
-/** The author's Plane name made acceptable as a webhook username; empty after cleaning → `Plane`. */
-export function webhookUsername(displayName: string | undefined): string {
-	// Repeat: the halves left by one pass can join into a new banned word («disdiscordcord»).
-	let name = displayName ?? '';
-	for (let prev = ''; prev !== name;) {
-		prev = name;
-		name = name.replace(USERNAME_BANNED, '');
-	}
-	const clean = name.replace(/\s+/g, ' ').trim();
-	return clean === '' ? WEBHOOK_NAME : truncate(clean, USERNAME_MAX);
 }
 
 /**
@@ -122,7 +83,7 @@ export function routesFor(
 	return picked.filter((r, i) => picked.findIndex((o) => o.channelId === r.channelId) === i);
 }
 
-/** Plane lookups happen here (retried as a whole); every Discord send is its own Delivery. */
+/** Plane lookups happen here (retried as a whole); every send is its own Delivery, made by the poster. */
 export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise<Delivery[]> {
 	const skip = (event: PlaneEvent, reason: string, level?: 'error', status?: number) =>
 		deps.log({
@@ -185,89 +146,20 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 		}
 	}
 
-	async function toForum(
+	function toChannel(
 		rt: TenantRuntime,
+		event: PlaneEvent,
 		item: Item,
 		key: string,
 		channelId: string,
-		message: OutMessage,
-		nonce: string,
-	): Promise<void> {
-		// Read at run time: an earlier delivery of another event may have created the post since this list was built.
-		const link = deps.links.ofItem(rt.tenant.id, item.id).find((l) => l.channelId === channelId);
-		if (link !== undefined) {
-			try {
-				await deps.discord.sendMessage(link.threadId, { ...message, nonce });
-				return;
-			} catch (err) {
-				if (!deps.links.dropIfGone(link, err)) throw err;
-			}
-		}
-		// No nonce here: Discord's forum-post endpoint does not take one, so a timed-out create may repeat (see rest.ts).
-		const post = await deps.discord.createForumPost(channelId, `${key} ${item.name}`, message);
-		deps.links.bindOpened({
-			tenant: rt.tenant.id,
-			workItemId: item.id,
+		message: { content: string },
+	): Delivery {
+		const target = {
+			tenant: rt.tenant,
 			channelId,
-			threadId: post.threadId,
-			projectId: item.projectId,
-		});
-	}
-
-	function channelDelivery(
-		rt: TenantRuntime,
-		event: PlaneEvent,
-		item: Item,
-		key: string,
-		channelId: string,
-		message: OutMessage,
-	): Delivery {
-		const label = `${event.eventKey}→channel:${channelId}`;
-		// Stable across the queue's retries of this job: a timed-out POST that Discord did complete is not repeated.
-		const nonce = deliveryNonce(label);
-		return {
-			label,
-			run: async () => {
-				const type = await deps.channelType(channelId);
-				if (type === CHANNEL.FORUM || type === CHANNEL.MEDIA)
-					await toForum(rt, item, key, channelId, message, nonce);
-				else if (type === CHANNEL.TEXT || type === CHANNEL.ANNOUNCEMENT)
-					await deps.discord.sendMessage(channelId, { ...message, nonce });
-				else
-					deps.log({
-						event: 'notify.bad_channel',
-						level: 'error',
-						tenant: rt.tenant.id,
-						channel: channelId,
-						type,
-					});
-			},
+			item: { id: item.id, projectId: item.projectId, key, name: item.name },
 		};
-	}
-
-	function dmDelivery(
-		rt: TenantRuntime,
-		event: PlaneEvent,
-		discordId: string,
-		message: OutMessage,
-	): Delivery {
-		const label = `${event.eventKey}→dm:${discordId}`;
-		return {
-			label,
-			run: async () => {
-				try {
-					const channelId = await deps.discord.openDm(discordId);
-					await deps.discord.sendMessage(channelId, { ...message, nonce: deliveryNonce(label) });
-				} catch (err) {
-					// The person closed DMs from server members: not an error of ours, and a retry cannot help.
-					if (err instanceof DiscordApiError && err.code === DISCORD_ERR.CANNOT_DM) {
-						deps.log({ event: 'dm.closed', level: 'warn', tenant: rt.tenant.id, user: discordId });
-						return;
-					}
-					throw err;
-				}
-			},
-		};
+		return deps.poster.toChannel(event.eventKey, target, message);
 	}
 
 	/** Channel messages (`what`) and DMs (one reason per person) for one work item. */
@@ -293,7 +185,7 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 		const url = workItemUrl(deps.planeWebUrl, rt.tenant.workspace, key);
 		const m = messages(rt.tenant.locale);
 		const who = await actors(rt, m).who(actorId);
-		const text = (action: string): OutMessage => ({
+		const text = (action: string) => ({
 			content: [
 				`**${key}** ${item.name}`,
 				`${action} · ${who}`,
@@ -303,9 +195,11 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 		const deliveries: Delivery[] = [];
 		if (what !== null)
 			for (const route of channels)
-				deliveries.push(channelDelivery(rt, event, item, key, route.channelId, text(what)));
-		for (const [discordId, reason] of recipients)
-			deliveries.push(dmDelivery(rt, event, discordId, text(reason)));
+				deliveries.push(toChannel(rt, event, item, key, route.channelId, text(what)));
+		for (const [userId, reason] of recipients)
+			deliveries.push(
+				deps.poster.toPerson(event.eventKey, { tenant: rt.tenant.id, userId }, text(reason)),
+			);
 		return deliveries;
 	}
 
@@ -381,98 +275,6 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 		return assemble(rt, event, item, event.actorId, what, channels, recipients);
 	}
 
-	/** One delivery per bound thread: the webhook of the thread's parent channel posts under the author's name. */
-	function threadDelivery(
-		rt: TenantRuntime,
-		event: PlaneEvent,
-		target: ThreadLink,
-		message: OutMessage & { username?: string; avatarUrl?: string },
-	): Delivery {
-		const create = async () => {
-			// createWebhook has no idempotency key: a retry after a lost response would orphan the first webhook
-			// (the channel holds 15), so one of ours that already exists is adopted instead.
-			const listed = await deps.discord.listChannelWebhooks(target.channelId);
-			let made: Webhook | undefined;
-			for (const h of listed)
-				if (h.applicationId === deps.applicationId && h.token !== null) {
-					made = { id: h.id, token: h.token };
-					break;
-				}
-			made ??= await deps.discord.createWebhook(target.channelId, WEBHOOK_NAME);
-			// Before the first post: its messages come back through the Gateway and must be known as ours.
-			deps.links.rememberWebhook(target.channelId, made);
-			return made;
-		};
-		// Execute Webhook takes no nonce: after a lost response the retry first looks for its own post in the thread.
-		// The queue calls this same `run` on each retry, so the state lives in the closure.
-		// `doubt`: start of the first execute that may have posted without our seeing the answer, and the webhooks
-		// those executes used (the 404 path may switch to a new one).
-		let doubt: { since: number; hooks: Set<string> } | null = null;
-		const now = deps.now ?? Date.now;
-		const post = async (hook: Webhook) => {
-			const startedAt = now();
-			try {
-				await deps.discord.executeWebhook(hook.id, hook.token, target.threadId, message);
-			} catch (err) {
-				// The thread was deleted in Discord: its binding goes, the next event for the item opens a new post or
-				// reaches the channel again. Retrying cannot help, so the delivery is done.
-				if (deps.links.dropIfGone(target, err)) return;
-				// Transport failure or 5xx: Discord may have taken the post. A 429 or 4xx did not.
-				if (err instanceof DiscordApiError && (err.status === 0 || err.status >= 500))
-					(doubt ??= { since: startedAt, hooks: new Set() }).hooks.add(hook.id);
-				throw err;
-			}
-		};
-		/** One webhook posts every author's comments: only a message made since the doubtful attempt is ours. */
-		const alreadyPosted = async (since: number, hooks: ReadonlySet<string>): Promise<boolean> => {
-			const recent = await deps.discord.recentMessages(target.threadId, DUP_LOOKBACK);
-			return recent.some(
-				(m) =>
-					m.webhookId !== null &&
-					hooks.has(m.webhookId) &&
-					m.content === truncate(message.content, CONTENT_MAX) &&
-					snowflakeMs(m.id) >= since - DUP_CLOCK_SKEW_MS,
-			);
-		};
-		const attempt = async () => {
-			// Read at run time: an earlier delivery of another event may have created it since.
-			const hook = deps.links.webhookOf(target.channelId) ?? (await create());
-			try {
-				await post(hook);
-			} catch (err) {
-				if (!(
-					err instanceof DiscordApiError &&
-					err.status === 404 &&
-					err.code === DISCORD_ERR.UNKNOWN_WEBHOOK
-				))
-					throw err;
-				deps.log({
-					event: 'notify.webhook_gone',
-					level: 'warn',
-					tenant: rt.tenant.id,
-					channel: target.channelId,
-				});
-				await post(await create());
-			}
-		};
-		return {
-			label: `${event.eventKey}→thread:${target.threadId}`,
-			run: async () => {
-				if (doubt !== null && (await alreadyPosted(doubt.since, doubt.hooks))) {
-					deps.log({
-						event: 'notify.thread_dup_skipped',
-						level: 'warn',
-						tenant: rt.tenant.id,
-						thread: target.threadId,
-					});
-					return;
-				}
-				await attempt();
-				doubt = null;
-			},
-		};
-	}
-
 	/** Comment → every bound thread of the item; empty text after the translation means no message. */
 	async function threadDeliveries(
 		rt: TenantRuntime,
@@ -493,10 +295,10 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 		const avatarUrl = webhookAvatar(author?.avatarUrl, deps.planeUrl);
 		const message = {
 			content,
-			username: webhookUsername(author?.displayName),
+			username: author?.displayName,
 			...(avatarUrl === undefined ? {} : { avatarUrl }),
 		};
-		return threads.map((t) => threadDelivery(rt, event, t, message));
+		return threads.map((t) => deps.poster.toThread(event.eventKey, t, message));
 	}
 
 	async function onComment(
@@ -596,7 +398,7 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 					.join('\n');
 		}
 		// The quote goes last: Discord's length cut then eats the quote, never the link.
-		const message: OutMessage = {
+		const message = {
 			content: [
 				`**${key}** ${item.name}`,
 				`${m.botMentioned} · ${who}`,
@@ -605,7 +407,7 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 			].join('\n'),
 		};
 		return [
-			...channels.map((r) => channelDelivery(rt, event, item, key, r.channelId, message)),
+			...channels.map((r) => toChannel(rt, event, item, key, r.channelId, message)),
 			answer(`→ Discord: ${channels.map((r) => r.channelId).join(', ')}`),
 		];
 	}
