@@ -89,11 +89,12 @@ export function createApp(config: Config, deps: AppDeps): App {
 		return known;
 	};
 
+	const links = store.threadLinks({ applicationId: config.discord.applicationId, log });
 	const notify = createNotifier({
 		runtimes,
 		discord,
 		applicationId: config.discord.applicationId,
-		store,
+		links,
 		planeUrl: config.planeUrl,
 		planeWebUrl: config.planeWebUrl,
 		channelType,

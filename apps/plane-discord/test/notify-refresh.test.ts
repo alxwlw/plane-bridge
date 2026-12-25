@@ -90,7 +90,10 @@ function world(opts: { staleProjects: ProjectSummary[]; freshProjects: ProjectSu
 		runtimes: new Map([['initech', runtime]]),
 		discord,
 		applicationId: discord.applicationId,
-		store: new Store(':memory:'),
+		links: new Store(':memory:').threadLinks({
+			applicationId: discord.applicationId,
+			log: (e) => logs.push(e),
+		}),
 		planeUrl: 'https://plane.example.com',
 		planeWebUrl: 'https://plane.example.com',
 		channelType: async () => CHANNEL.TEXT,

@@ -33,6 +33,7 @@ import {
 	PROJECT,
 	route,
 	runAll,
+	bindThread,
 	setup as notifySetup,
 	tenantOf as notifyTenantOf,
 } from './notify-world.ts';
@@ -68,7 +69,7 @@ describe('a tenant without locale sends no Cyrillic', () => {
 
 	test('discord: a Plane comment on a work item with a thread is relayed in English', async () => {
 		const w = notifyWorld();
-		w.store.putThread('initech', ITEM, FORUM, '140000000000000001', PROJECT);
+		bindThread(w.links, FORUM, '140000000000000001');
 		w.plane.members = [{ id: ID(98), displayName: '', avatarUrl: null }];
 		await runAll(await w.notify(comment(`<p>Looks good ${mentionTag(ID(98))}</p>`, BOB)));
 		expect(w.discord.callsOf('executeWebhook')).toHaveLength(1);

@@ -6,6 +6,7 @@ import { createNotifier, type Delivery, type TenantRuntime } from '../src/notify
 import type { PlaneEvent, WorkItemSnapshot } from '../src/plane/webhook.ts';
 import { Store } from '../src/store.ts';
 import { userMap } from '../src/text.ts';
+import type { ThreadLinks } from '../src/thread-links.ts';
 import { FakeDiscord } from './fake-discord.ts';
 import { FakePlane } from './fake-plane.ts';
 
@@ -145,6 +146,10 @@ export function build(
 	discord.now = () => clock.t;
 	const store = new Store(':memory:');
 	const logs: LogEntry[] = [];
+	const links = store.threadLinks({
+		applicationId: discord.applicationId,
+		log: (e) => logs.push(e),
+	});
 	const runtimeOf = (t: Tenant): TenantRuntime => ({
 		tenant: t,
 		plane,
@@ -157,7 +162,7 @@ export function build(
 		runtimes: new Map(all.map((t) => [t.id, runtimeOf(t)])),
 		discord,
 		applicationId: discord.applicationId,
-		store,
+		links,
 		planeUrl: urls.planeUrl ?? PLANE_URL,
 		planeWebUrl: urls.planeWebUrl ?? PLANE_URL,
 		// not a recorded Discord call: tests count calls
@@ -169,8 +174,20 @@ export function build(
 		log: (e) => logs.push(e),
 		now: () => clock.t,
 	});
-	return { plane, discord, store, logs, notify, tenant };
+	// `store` is for `createThreadSync` in the echo test; `links` is built on the same connection.
+	return { plane, discord, store, links, logs, notify, tenant };
 }
+
+/** Binds a thread the way `/plane-link` does. */
+export const bindThread = (
+	links: ThreadLinks,
+	channelId: string,
+	threadId: string,
+	workItemId = ITEM,
+) => links.bind({ tenant: 'initech', workItemId, channelId, threadId, projectId: PROJECT });
+/** The threads bound to `ITEM`, as [channel, thread]. */
+export const boundThreads = (links: ThreadLinks) =>
+	links.ofItem('initech', ITEM).map((l) => [l.channelId, l.threadId]);
 
 export const runAll = async (deliveries: Delivery[]) => {
 	for (const d of deliveries) await d.run();

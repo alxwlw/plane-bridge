@@ -20,8 +20,8 @@ import {
 import { type Messages, messages } from './i18n.ts';
 import type { MemberSummary, PlaneApi, ProjectSummary, StateSummary } from './plane/client.ts';
 import type { PlaneEvent } from './plane/webhook.ts';
-import type { Store } from './store.ts';
 import { planeHtmlToDiscord, planeMentions, type UserMap, workItemKey } from './text.ts';
+import type { ThreadLink, ThreadLinks, Webhook } from './thread-links.ts';
 import { isHidden, isItemHidden, isItemHiddenById, mentionOwner } from './visibility.ts';
 
 export type TenantRuntime = {
@@ -39,7 +39,7 @@ export type NotifyDeps = {
 	discord: DiscordApi;
 	/** The bot's application id: the webhooks it owns carry it. */
 	applicationId: string;
-	store: Store;
+	links: ThreadLinks;
 	planeUrl: string;
 	/** Plane web address, for work-item links (`planeUrl` is the API host: avatars). */
 	planeWebUrl: string;
@@ -194,25 +194,24 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 		nonce: string,
 	): Promise<void> {
 		// Read at run time: an earlier delivery of another event may have created the post since this list was built.
-		const threadId = deps.store.getThread(rt.tenant.id, item.id, channelId);
-		if (threadId !== null) {
+		const link = deps.links.ofItem(rt.tenant.id, item.id).find((l) => l.channelId === channelId);
+		if (link !== undefined) {
 			try {
-				await deps.discord.sendMessage(threadId, { ...message, nonce });
+				await deps.discord.sendMessage(link.threadId, { ...message, nonce });
 				return;
 			} catch (err) {
-				if (!(err instanceof DiscordApiError && err.status === 404)) throw err;
-				deps.log({
-					event: 'notify.thread_gone',
-					level: 'warn',
-					tenant: rt.tenant.id,
-					channel: channelId,
-					thread: threadId,
-				});
+				if (!deps.links.dropIfGone(link, err)) throw err;
 			}
 		}
 		// No nonce here: Discord's forum-post endpoint does not take one, so a timed-out create may repeat (see rest.ts).
 		const post = await deps.discord.createForumPost(channelId, `${key} ${item.name}`, message);
-		deps.store.putThread(rt.tenant.id, item.id, channelId, post.threadId, item.projectId);
+		deps.links.bindOpened({
+			tenant: rt.tenant.id,
+			workItemId: item.id,
+			channelId,
+			threadId: post.threadId,
+			projectId: item.projectId,
+		});
 	}
 
 	function channelDelivery(
@@ -315,7 +314,6 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 		event: Extract<PlaneEvent, { kind: 'workitem.created' }>,
 	): Promise<Delivery[]> {
 		const bot = await rt.plane.botUserId();
-		if (event.actorId === bot) return (skip(event, 'own'), []);
 		const m = messages(rt.tenant.locale);
 		const { item } = event;
 		const exclude = new Set([bot, event.actorId]);
@@ -337,7 +335,6 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 		event: Extract<PlaneEvent, { kind: 'workitem.updated' }>,
 	): Promise<Delivery[]> {
 		const bot = await rt.plane.botUserId();
-		if (event.actorId === bot) return (skip(event, 'own'), []);
 		const m = messages(rt.tenant.locale);
 		const { item, previous } = event;
 		const exclude = new Set([bot, event.actorId]);
@@ -388,22 +385,22 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 	function threadDelivery(
 		rt: TenantRuntime,
 		event: PlaneEvent,
-		target: { channelId: string; threadId: string },
+		target: ThreadLink,
 		message: OutMessage & { username?: string; avatarUrl?: string },
 	): Delivery {
 		const create = async () => {
 			// createWebhook has no idempotency key: a retry after a lost response would orphan the first webhook
 			// (the channel holds 15), so one of ours that already exists is adopted instead.
 			const listed = await deps.discord.listChannelWebhooks(target.channelId);
-			let made: { id: string; token: string } | undefined;
+			let made: Webhook | undefined;
 			for (const h of listed)
 				if (h.applicationId === deps.applicationId && h.token !== null) {
 					made = { id: h.id, token: h.token };
 					break;
 				}
 			made ??= await deps.discord.createWebhook(target.channelId, WEBHOOK_NAME);
-			// Recorded at once: the echo of this webhook's own messages is skipped by `isOwnWebhook`.
-			deps.store.putWebhook(target.channelId, made.id, made.token);
+			// Before the first post: its messages come back through the Gateway and must be known as ours.
+			deps.links.rememberWebhook(target.channelId, made);
 			return made;
 		};
 		// Execute Webhook takes no nonce: after a lost response the retry first looks for its own post in the thread.
@@ -412,21 +409,14 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 		// those executes used (the 404 path may switch to a new one).
 		let doubt: { since: number; hooks: Set<string> } | null = null;
 		const now = deps.now ?? Date.now;
-		let threadGone = false;
-		const post = async (hook: { id: string; token: string }) => {
+		const post = async (hook: Webhook) => {
 			const startedAt = now();
 			try {
 				await deps.discord.executeWebhook(hook.id, hook.token, target.threadId, message);
 			} catch (err) {
-				if (
-					err instanceof DiscordApiError &&
-					// Live Discord answers 400, not 404, for a deleted thread. A 5xx or status 0 is doubt, not a fact.
-					err.status >= 400 &&
-					err.status < 500 &&
-					err.status !== 429 &&
-					err.code === DISCORD_ERR.UNKNOWN_CHANNEL
-				)
-					threadGone = true;
+				// The thread was deleted in Discord: its binding goes, the next event for the item opens a new post or
+				// reaches the channel again. Retrying cannot help, so the delivery is done.
+				if (deps.links.dropIfGone(target, err)) return;
 				// Transport failure or 5xx: Discord may have taken the post. A 429 or 4xx did not.
 				if (err instanceof DiscordApiError && (err.status === 0 || err.status >= 500))
 					(doubt ??= { since: startedAt, hooks: new Set() }).hooks.add(hook.id);
@@ -446,7 +436,7 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 		};
 		const attempt = async () => {
 			// Read at run time: an earlier delivery of another event may have created it since.
-			const hook = deps.store.getWebhook(target.channelId) ?? (await create());
+			const hook = deps.links.webhookOf(target.channelId) ?? (await create());
 			try {
 				await post(hook);
 			} catch (err) {
@@ -477,23 +467,7 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 					});
 					return;
 				}
-				try {
-					await attempt();
-				} catch (err) {
-					if (!threadGone) throw err;
-					// The thread was deleted in Discord: the binding goes (as with a deleted forum post in `toForum`), and
-					// the next event for the item opens a new post or reaches the channel again. Retrying cannot help.
-					deps.log({
-						event: 'notify.thread_gone',
-						level: 'warn',
-						tenant: rt.tenant.id,
-						channel: target.channelId,
-						thread: target.threadId,
-					});
-					deps.store.deleteThread(target.threadId);
-					doubt = null;
-					return;
-				}
+				await attempt();
 				doubt = null;
 			},
 		};
@@ -505,7 +479,7 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 		event: Extract<PlaneEvent, { kind: 'comment.created' }>,
 		html: string,
 	): Promise<Delivery[]> {
-		const threads = deps.store.threadsOfItem(rt.tenant.id, event.workItemId);
+		const threads = deps.links.ofItem(rt.tenant.id, event.workItemId);
 		if (threads.length === 0) return [];
 		const m = messages(rt.tenant.locale);
 		const members = await rt.members();
@@ -530,7 +504,6 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 		event: Extract<PlaneEvent, { kind: 'comment.created' }>,
 	): Promise<Delivery[]> {
 		const bot = await rt.plane.botUserId();
-		if (event.actorId === bot) return (skip(event, 'own'), []);
 		const html =
 			event.commentHtml ??
 			(await rt.plane.getComment(event.projectId, event.workItemId, event.commentId)).html;
@@ -588,10 +561,11 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 			return (skip(event, 'label_unread', 'error', status), [answer(m.runHidden)]);
 		}
 		if (labelled) return (skip(event, 'hidden_label'), [answer(m.runHidden)]);
-		// A channel where the item has a bound thread is covered by the thread sync: sending here would duplicate.
-		const threaded = new Set(
-			deps.store.threadsOfItem(rt.tenant.id, event.workItemId).map((t) => t.channelId),
-		);
+		// A bound thread repeats the comment through the thread sync, so sending a mention made in a comment to its
+		// channel would duplicate it. A mention made elsewhere is repeated by nobody.
+		const inThreads =
+			event.commentId === null ? [] : deps.links.ofItem(rt.tenant.id, event.workItemId);
+		const threaded = new Set(inThreads.map((t) => t.channelId));
 		const routed = await channelsFor(rt, event.projectId, event.workItemId, 'mention');
 		if (routed.length === 0) return [answer(m.runNoChannel)];
 		const channels = routed.filter((r) => !threaded.has(r.channelId));
@@ -644,6 +618,8 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 		if (event.kind !== 'agent.mention') {
 			const projectId = 'item' in event ? event.item.projectId : event.projectId;
 			if (isHidden(rt.tenant, projectId)) return (skip(event, 'hidden_project'), []);
+			// Before the labels are read: our own change needs nothing from Plane about the item.
+			if (await deps.links.isOwnActor(rt, event.actorId)) return (skip(event, 'own'), []);
 			const workItemId = 'item' in event ? event.item.id : event.workItemId;
 			if (await isItemHiddenById(rt, projectId, workItemId))
 				return (skip(event, 'hidden_label'), []);
