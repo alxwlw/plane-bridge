@@ -144,7 +144,8 @@ const texts = (discord: FakeDiscord) =>
 
 describe('кэш проектов и состояний: обновление при промахе', () => {
 	test('проект есть в кэше → в обход кэша не спрашиваем', async () => {
-		const { notify, discord, asked } = world({ projects: [project] });
+		const { notify, discord, runtime, asked } = world({ projects: [project] });
+		await runtime.projects();
 		await runAll(await notify(created));
 		expect(asked.projects).toBe(1);
 		expect(texts(discord)).toHaveLength(1);
@@ -195,7 +196,8 @@ describe('кэш проектов и состояний: обновление п
 	});
 
 	test('состояние есть в кэше → в обход кэша не спрашиваем', async () => {
-		const { notify, asked } = world({ projects: [project] });
+		const { notify, runtime, asked } = world({ projects: [project] });
+		await runtime.states(PROJECT);
 		await notify(closed);
 		expect(asked.states).toBe(1);
 	});
