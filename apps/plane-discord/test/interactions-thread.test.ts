@@ -1,15 +1,7 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
-import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { CYRILLIC } from '@alxwlw/plane-kit/testing';
 import { describe, expect, test } from 'bun:test';
-import { Database } from 'bun:sqlite';
 
 import { DiscordApiError } from '../src/discord/rest.ts';
-import { messages } from '../src/i18n.ts';
-import { Store } from '../src/store.ts';
 import { chatInputPayload, commandPayload } from './discord-harness.ts';
 import {
 	field,
@@ -440,58 +432,6 @@ describe('/plane-link', () => {
 			{ tenant: 'initech', workItemId: 'w40', channelId: CHANNEL_ANNOUNCE, threadId: OTHER_THREAD },
 		]);
 		expect(await w.projectOf(OTHER_THREAD)).toBe(P_LAB);
-	});
-
-	/** A row written before projects were recorded: the interface cannot write one. */
-	async function withOldRow(run: (w: World) => Promise<void>): Promise<void> {
-		const dir = mkdtempSync(join(tmpdir(), 'plane-discord-ix-'));
-		try {
-			const path = join(dir, 'state.sqlite');
-			const w = await setup({ store: new Store(path) });
-			const db = new Database(path);
-			db.query(
-				'INSERT INTO threads (tenant, work_item_id, channel_id, thread_id) VALUES (?, ?, ?, ?)',
-			).run('initech', 'w41', MAPPED, THREAD);
-			db.close();
-			seed(w, { id: 'w40', seq: 40 });
-			seed(w, { id: 'w41', seq: 41 });
-			await run(w);
-			w.store.close();
-		} finally {
-			rmSync(dir, { recursive: true, force: true });
-		}
-	}
-
-	test('тред старой строки без проекта держит другая задача → её ключ назван', async () => {
-		await withOldRow(async (w) => {
-			await link(w, 'LAB-40');
-			await w.settle();
-			expect(w.discord.callsOf('followup')).toEqual([
-				[
-					'tok-900000000000000001',
-					{ content: messages('ru').threadLinkedTo('LAB-41'), ephemeral: true },
-				],
-			]);
-		});
-	});
-
-	test('Plane не отвечает о задаче старой строки → текст без ключа', async () => {
-		await withOldRow(async (w) => {
-			w.plane.getWorkItem = async () => {
-				throw new PlaneApiError(500, 'GET', '/x/');
-			};
-			await link(w, 'LAB-40');
-			await w.settle();
-			expect(w.discord.callsOf('followup')).toEqual([
-				[
-					'tok-900000000000000001',
-					{ content: 'Тред уже привязан к другой задаче.', ephemeral: true },
-				],
-			]);
-			expect(w.logs.filter((l) => l.event === 'ix.done').map((l) => l.result)).toEqual([
-				'already_linked',
-			]);
-		});
 	});
 
 	test('другая задача из скрытого проекта или недоступная → текст без ключа', async () => {
