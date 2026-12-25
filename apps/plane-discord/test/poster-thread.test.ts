@@ -330,6 +330,7 @@ describe('a repeat of a thread delivery', () => {
 			new DiscordApiError(0, 'POST', '/webhooks/x/:token'),
 		);
 		await once(w);
+		expect(w.queueLogs.map((l) => [l.event, l.attempt])).toEqual([['job.retry', 1]]);
 		expect(w.discord.posted.get(THREAD)).toHaveLength(1);
 		expect(w.discord.callsOf('createWebhook')).toHaveLength(1);
 	});
