@@ -26,7 +26,7 @@ import {
 	snowflake,
 	str,
 } from './ix-common.ts';
-import { DISCORD_ERR, DiscordApiError } from './rest.ts';
+import { DiscordApiError } from './rest.ts';
 
 export type SlashEnv = {
 	deps: InteractionDeps;
@@ -174,10 +174,7 @@ export function createSlashCommands(env: SlashEnv): {
 				status: error.status,
 				code: error.code,
 			});
-			const noAccess =
-				error.status === 403 ||
-				error.code === DISCORD_ERR.MISSING_ACCESS ||
-				error.code === DISCORD_ERR.UNKNOWN_CHANNEL;
+			const noAccess = error.reason === 'no_access' || error.reason === 'no_channel';
 			await withdraw(token, base, noAccess ? m.cannotJoinThread : m.failed(describe(m, error)));
 			return 'join_failed';
 		}

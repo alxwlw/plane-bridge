@@ -4,7 +4,7 @@ import type { Log } from '@alxwlw/plane-kit/log';
 import type { Database } from 'bun:sqlite';
 
 import type { GatewayMessage } from './discord/gateway.ts';
-import { DISCORD_ERR, DiscordApiError } from './discord/rest.ts';
+import { DiscordApiError } from './discord/rest.ts';
 import type { TenantRuntime } from './notify.ts';
 
 export type ThreadLink = {
@@ -114,13 +114,7 @@ export class ThreadLinks {
 
 	/** True when Discord says the thread no longer exists; its binding is dropped. */
 	dropIfGone(link: ThreadLink, error: unknown): boolean {
-		// Live Discord answers 400, not 404, for a deleted thread. A 5xx or status 0 is doubt, not a fact.
-		const gone =
-			error instanceof DiscordApiError &&
-			error.status >= 400 &&
-			error.status < 500 &&
-			error.status !== 429 &&
-			error.code === DISCORD_ERR.UNKNOWN_CHANNEL;
+		const gone = error instanceof DiscordApiError && error.reason === 'no_channel';
 		if (!gone) return false;
 		this.#db.query('DELETE FROM threads WHERE thread_id = ?').run(link.threadId);
 		this.#log({

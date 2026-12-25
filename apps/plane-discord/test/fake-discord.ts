@@ -26,6 +26,8 @@ export class FakeDiscord implements DiscordApi {
 	/** What webhooks posted, per thread, oldest first. */
 	posted = new Map<string, { id: string; webhookId: string | null; content: string }[]>();
 	calls: DiscordCall[] = [];
+	/** Who opened each thread, as `activeThreads` reports it; a thread without an entry has no owner. */
+	threadOwners = new Map<string, string>();
 	#seq = 0;
 	/** The fake's own application id: the webhooks `createWebhook` makes carry it. */
 	applicationId = '999000000000000001';
@@ -98,6 +100,7 @@ export class FakeDiscord implements DiscordApi {
 			guildId,
 			name,
 		});
+		this.threadOwners.set(threadId, this.applicationId);
 		this.#lose('createForumPost');
 		return { threadId, messageId: threadId };
 	}
@@ -177,6 +180,29 @@ export class FakeDiscord implements DiscordApi {
 	async openDm(userId: string): Promise<string> {
 		this.#enter('openDm', userId);
 		return `dm-${userId}`;
+	}
+
+	/** The server's channels of the thread types, the last one added first. */
+	async activeThreads(
+		guildId: string,
+	): Promise<
+		{ id: string; parentId: string | null; ownerId: string | null; name: string | null }[]
+	> {
+		this.#enter('activeThreads', guildId);
+		const threadTypes: number[] = [
+			CHANNEL.ANNOUNCEMENT_THREAD,
+			CHANNEL.PUBLIC_THREAD,
+			CHANNEL.PRIVATE_THREAD,
+		];
+		return [...this.channels.values()]
+			.filter((c) => c.guildId === guildId && threadTypes.includes(c.type))
+			.reverse()
+			.map((c) => ({
+				id: c.id,
+				parentId: c.parentId,
+				ownerId: this.threadOwners.get(c.id) ?? null,
+				name: c.name,
+			}));
 	}
 
 	async editOriginal(interactionToken: string, message: OutMessage): Promise<void> {

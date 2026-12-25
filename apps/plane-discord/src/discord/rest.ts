@@ -46,6 +46,18 @@ export const DISCORD_ERR = {
 	UNKNOWN_WEBHOOK: 10015,
 } as const;
 
+/** What a refusal means to a caller. */
+export type DiscordReason =
+	/** A transport failure, a timeout or a 5xx: Discord may have done the work. */
+	| 'no_answer'
+	/** 429: the work was not done. */
+	| 'busy'
+	| 'no_channel'
+	| 'no_webhook'
+	| 'no_access'
+	| 'dm_closed'
+	| 'other';
+
 export interface DiscordApi {
 	getChannel(channelId: string): Promise<ChannelInfo>;
 	listGuildChannels(guildId: string): Promise<ChannelInfo[]>;
@@ -78,6 +90,12 @@ export interface DiscordApi {
 		limit: number,
 	): Promise<{ id: string; webhookId: string | null; content: string }[]>;
 	openDm(userId: string): Promise<string>;
+	/** Active threads of a server: a forum post opened a moment ago is among them. */
+	activeThreads(
+		guildId: string,
+	): Promise<
+		{ id: string; parentId: string | null; ownerId: string | null; name: string | null }[]
+	>;
 	editOriginal(interactionToken: string, message: OutMessage): Promise<void>;
 	deleteOriginal(interactionToken: string): Promise<void>;
 	followup(interactionToken: string, message: OutMessage): Promise<void>;
@@ -95,6 +113,18 @@ export class DiscordApiError extends Error {
 		readonly code: number | null = null,
 	) {
 		super(`Discord ${method} ${route} → ${status}${code === null ? '' : ` (code ${code})`}`);
+	}
+
+	get reason(): DiscordReason {
+		// Doubt first: whatever code such an answer carries, it is not a fact about the channel or the webhook.
+		if (this.status === 0 || this.status >= 500) return 'no_answer';
+		if (this.status === 429) return 'busy';
+		// The code before the status: live Discord answers 400, not 404, for a deleted thread.
+		if (this.code === DISCORD_ERR.UNKNOWN_CHANNEL) return 'no_channel';
+		if (this.code === DISCORD_ERR.UNKNOWN_WEBHOOK) return 'no_webhook';
+		if (this.code === DISCORD_ERR.CANNOT_DM) return 'dm_closed';
+		if (this.code === DISCORD_ERR.MISSING_ACCESS || this.status === 403) return 'no_access';
+		return 'other';
 	}
 }
 
@@ -323,6 +353,22 @@ export class DiscordRest implements DiscordApi {
 
 	async openDm(userId: string): Promise<string> {
 		return str(await this.#bot('POST', '/users/@me/channels', { recipient_id: userId }), 'id');
+	}
+
+	async activeThreads(
+		guildId: string,
+	): Promise<
+		{ id: string; parentId: string | null; ownerId: string | null; name: string | null }[]
+	> {
+		const res = await this.#bot('GET', `/guilds/${encodeURIComponent(guildId)}/threads/active`);
+		const rows = isRecord(res) ? res.threads : undefined;
+		if (!Array.isArray(rows)) throw new Error('Discord response: thread list is not an array');
+		return rows.map((row) => ({
+			id: str(row, 'id'),
+			parentId: optStr(row, 'parent_id'),
+			ownerId: optStr(row, 'owner_id'),
+			name: optStr(row, 'name'),
+		}));
 	}
 
 	async editOriginal(interactionToken: string, message: OutMessage): Promise<void> {

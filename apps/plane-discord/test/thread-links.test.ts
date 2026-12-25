@@ -185,7 +185,7 @@ describe('ThreadLinks.dropIfGone', () => {
 		[403, 10003, true],
 		[429, 10003, false],
 		[500, 10003, false],
-		[399, 10003, false],
+		[399, 10003, true],
 		[0, null, false],
 		[404, null, false],
 		[404, 10008, false],

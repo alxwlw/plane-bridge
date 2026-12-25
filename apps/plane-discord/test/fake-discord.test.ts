@@ -79,4 +79,36 @@ describe('FakeDiscord', () => {
 		}
 		expect(new Set([post.threadId, sent.id, opened]).size).toBe(3);
 	});
+
+	test('activeThreads: the threads of the server, newest first; createForumPost records the owner', async () => {
+		const fake = new FakeDiscord();
+		const channel = (id: string, type: number, guildId: string) =>
+			fake.channels.set(id, { id, type, parentId: 'p1', guildId, name: `n-${id}` });
+		channel('f1', CHANNEL.FORUM, 'g1');
+		channel('a1', CHANNEL.ANNOUNCEMENT_THREAD, 'g1');
+		channel('x1', CHANNEL.PUBLIC_THREAD, 'g2');
+		channel('p1', CHANNEL.PRIVATE_THREAD, 'g1');
+		channel('t1', CHANNEL.TEXT, 'g1');
+		const post = await fake.createForumPost('f1', 'title', { content: 'c' });
+		expect(await fake.activeThreads('g1')).toEqual([
+			{ id: post.threadId, parentId: 'f1', ownerId: fake.applicationId, name: 'title' },
+			{ id: 'p1', parentId: 'p1', ownerId: null, name: 'n-p1' },
+			{ id: 'a1', parentId: 'p1', ownerId: null, name: 'n-a1' },
+		]);
+		expect(fake.callsOf('activeThreads')).toEqual([['g1']]);
+	});
+
+	test('a lost response of createForumPost leaves the post with its owner', async () => {
+		const fake = new FakeDiscord();
+		fake.channels.set('f1', {
+			id: 'f1',
+			type: CHANNEL.FORUM,
+			parentId: null,
+			guildId: 'g1',
+			name: 'forum',
+		});
+		fake.lostResponse.set('createForumPost', new DiscordApiError(502, 'POST', '/x'));
+		await expect(fake.createForumPost('f1', 'title', { content: 'c' })).rejects.toThrow('502');
+		expect((await fake.activeThreads('g1')).map((t) => t.ownerId)).toEqual([fake.applicationId]);
+	});
 });
