@@ -12,6 +12,9 @@ import type { Locale } from '@alxwlw/plane-kit/locale';
 
 import { DEFAULT_DB } from './store.ts';
 
+/** Projects, states, the incident project and App installations are reloaded after this long. */
+export const CACHE_TTL_MS = 10 * 60_000;
+
 // Grafana re-parses env-substituted provisioning values through YAML type
 // inference: a token that looks like a number would turn into an int (the
 // `chatid` trap in contact-points.yaml). The `ph_` prefix keeps it a string.

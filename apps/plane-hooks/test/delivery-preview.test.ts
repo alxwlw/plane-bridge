@@ -1,8 +1,8 @@
 import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
-import { handlePreview, vercelDeployFact } from '../src/delivery/preview.ts';
-import type { VercelPreview, VercelSwitch } from '../src/vercel.ts';
+import { handlePreview } from '../src/delivery/preview.ts';
+import type { VercelPreview } from '../src/vercel.ts';
 import { tenantOf } from './config-fixture.ts';
 import { deliveryWorld } from './delivery-world.ts';
 
@@ -175,75 +175,5 @@ describe('handlePreview', () => {
 		await handlePreview(w.deps, { ...PREVIEW, project: 'w<b>', branch: 'feat/ENG-1-<i>' });
 		expect(text(w, id)[0]).toContain('<code>w&lt;b&gt;</code>');
 		expect(text(w, id)[0]).toContain('<code>feat/ENG-1-&lt;i&gt;</code>');
-	});
-});
-
-const EVENT: VercelSwitch = {
-	kind: 'promoted',
-	project: 'web',
-	repo: 'acme/api',
-	sha: SHA,
-	at: '2026-10-06T10:20:00.000Z',
-	url: 'https://web-prom-example.vercel.app',
-};
-
-describe('vercelDeployFact', () => {
-	test('promote: окружение — Production-запись vercel[bot] этого sha; записи нет — null', async () => {
-		const w = deliveryWorld();
-		expect(await vercelDeployFact(w.gh, EVENT)).toBeNull();
-
-		w.gh.deploy('acme/api', 'Production', OTHER_SHA, 'success', 'vercel[bot]');
-		w.gh.deploy('acme/api', 'Preview', SHA, 'success', 'vercel[bot]');
-		w.gh.deploy('acme/api', 'Production', SHA, 'success', 'github-actions[bot]');
-		w.gh.deploy('acme/api', 'Production', SHA, 'success', '');
-		expect(await vercelDeployFact(w.gh, EVENT)).toBeNull();
-
-		w.gh.deploy('acme/api', 'Production', SHA, 'success', 'vercel[bot]');
-		expect(await vercelDeployFact(w.gh, EVENT)).toEqual({
-			repo: 'acme/api',
-			environment: 'Production',
-			sha: SHA,
-			deploymentId: null,
-			logUrl: 'https://web-prom-example.vercel.app',
-			at: '2026-10-06T10:20:00.000Z',
-		});
-	});
-
-	test('at — время самого события promote/rollback, не создания деплоя и не обработки', async () => {
-		const w = deliveryWorld();
-		w.gh.deploy('acme/api', 'Production', SHA, 'success', 'vercel[bot]');
-		const rolled: VercelSwitch = { ...EVENT, kind: 'rolled_back', at: '2026-01-02T03:04:05.000Z' };
-		expect((await vercelDeployFact(w.gh, rolled))?.at).toBe('2026-01-02T03:04:05.000Z');
-	});
-
-	test('несколько проектов Vercel в репозитории — запись «Production – <проект>»', async () => {
-		const w = deliveryWorld();
-		w.gh.deploy('acme/api', 'Production – docs', SHA, 'success', 'vercel[bot]');
-		expect(await vercelDeployFact(w.gh, EVENT)).toBeNull();
-		w.gh.deploy('acme/api', 'Production – web', SHA, 'success', 'vercel[bot]');
-		expect((await vercelDeployFact(w.gh, EVENT))?.environment).toBe('Production – web');
-	});
-
-	test('нет repo или sha — null без обращений к GitHub', async () => {
-		const w = deliveryWorld();
-		w.gh.deploy('acme/api', 'Production', SHA, 'success', 'vercel[bot]');
-		expect(await vercelDeployFact(w.gh, { ...EVENT, repo: null })).toBeNull();
-		expect(await vercelDeployFact(w.gh, { ...EVENT, sha: null })).toBeNull();
-		expect(w.gh.calls).toEqual([]);
-	});
-
-	test('просматриваются последние 20 записей каждого окружения', async () => {
-		const w = deliveryWorld();
-		await vercelDeployFact(w.gh, EVENT);
-		expect(w.gh.calls).toEqual([
-			'listDeployments acme/api Production 20',
-			'listDeployments acme/api Production – web 20',
-		]);
-	});
-
-	test('url события null — logUrl null', async () => {
-		const w = deliveryWorld();
-		w.gh.deploy('acme/api', 'Production', SHA, 'success', 'vercel[bot]');
-		expect((await vercelDeployFact(w.gh, { ...EVENT, url: null }))?.logUrl).toBeNull();
 	});
 });

@@ -23,7 +23,7 @@ describe('handleDeploy: ignored, релиз, сбои', () => {
 			synced: [],
 			release: null,
 			releaseError: null,
-			title: 'acme/api → Preview – docs · a1',
+			fact: fact('a1', { environment: 'Preview – docs' }),
 		});
 		expect(w.cursor.get(REPO, 'Preview – docs')).toBeNull();
 		expect(w.plane.calls).toHaveLength(planeCalls);

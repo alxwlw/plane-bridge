@@ -1,7 +1,8 @@
 import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
-import { type DeployCursor, handleDeploy } from '../src/delivery/deploy.ts';
+import { handleDeploy } from '../src/delivery/deploy.ts';
+import type { DeployCursor } from '../src/store.ts';
 import { tenantOf } from './config-fixture.ts';
 import { fact, keysOf, REPO, setup, squash } from './delivery-deploy-world.ts';
 
@@ -22,7 +23,7 @@ describe('handleDeploy: доставка', () => {
 			synced: [{ key: 'ENG-1', action: 'moved', from: 'In Review', to: 'On staging' }],
 			release: null,
 			releaseError: null,
-			title: 'acme/api → staging · a1',
+			fact: fact('a1', { deploymentId: id1 }),
 		});
 		expect(w.stateOf(id)).toBe('eng-on-staging');
 		expect(w.commentIds(id)).toEqual([
@@ -96,7 +97,7 @@ describe('handleDeploy: доставка', () => {
 			synced: [],
 			release: null,
 			releaseError: null,
-			title: 'acme/api → staging · a1',
+			fact: fact('a1'),
 		});
 		expect(w.plane.calls).toHaveLength(planeCalls);
 		expect(w.gh.calls).toEqual([]);
@@ -195,7 +196,7 @@ describe('handleDeploy: откат и диапазон', () => {
 			synced: [],
 			release: null,
 			releaseError: null,
-			title: 'acme/api → staging · a0',
+			fact: fact('a0', { deploymentId: back }),
 		});
 		expect(w.commentIds(ids[0] as string)).toEqual([`rolledback:${ids[0]}:acme/api:staging:a0`]);
 		expect(w.plane.commentsOf(ids[1] as string)[0]?.comment_html).toBe(
@@ -348,7 +349,7 @@ describe('handleDeploy: откат и диапазон', () => {
 		);
 	});
 
-	test('длинный sha: в title и в тексте Выкачено — первые 7 символов', async () => {
+	test('длинный sha: в тексте Выкачено — первые 7 символов', async () => {
 		const w = setup();
 		const sha = '0123456789abcdef0123456789abcdef01234567';
 		w.gh.commit('a0', [], 'init').commit(sha, ['a0'], 'ENG-1 direct');
@@ -356,9 +357,8 @@ describe('handleDeploy: откат и диапазон', () => {
 		w.cursor.set(REPO, 'staging', 'a0');
 		w.gh.deploy(REPO, 'staging', sha, 'success');
 
-		const result = await handleDeploy(w.deps, fact(sha, { logUrl: null }));
+		await handleDeploy(w.deps, fact(sha, { logUrl: null }));
 
-		expect(result.title).toBe('acme/api → staging · 0123456');
 		expect(w.plane.commentsOf(id)[0]?.comment_html).toBe(
 			'<p>Выкачено: <code>acme/api</code> → staging · <code>0123456</code></p>',
 		);

@@ -1,10 +1,7 @@
 import type { Log } from '@alxwlw/plane-kit/log';
 
 import { recordCheckDeploy } from './checks.ts';
-import { type DeployDeps, type DeployFact, handleDeploy } from './delivery/deploy.ts';
-import { handlePullRequest } from './delivery/pr.ts';
-import { handlePreview, vercelDeployFact } from './delivery/preview.ts';
-import { containsVia, type SyncResult } from './delivery/sync.ts';
+import type { DeployFact, DeployResult, SyncResult } from './delivery/index.ts';
 import { type DokployBuild, recordDokployDeploy } from './dokploy.ts';
 import { githubRollout } from './github/rollout.ts';
 import type { GitHubEvent } from './github/webhook.ts';
@@ -12,16 +9,11 @@ import type { IncidentReport } from './incident.ts';
 import { previousJob } from './previous-jobs.ts';
 import { reportIncident, type Rollout, settle, type Work } from './rollout.ts';
 import type { TenantRuntime } from './runtime.ts';
-import type { InboxJob, Store } from './store.ts';
+import type { InboxJob } from './store.ts';
 import type { VercelPreview, VercelSwitch } from './vercel.ts';
 
-export type JobDeps = { store: Store; log: Log; now: () => number };
+export type JobDeps = { log: Log; now: () => number };
 type GitHubJob = Exclude<GitHubEvent, { kind: 'ping' }>;
-
-/** The deps of one event: the runtime's, plus a `contains` memo that lives as long as the event (never per runtime). */
-export function eventDeps(runtime: TenantRuntime): DeployDeps {
-	return { ...runtime.sync, contains: containsVia(runtime.sync.github) };
-}
 
 /**
  * Runs one inbox job. Its payload is the normalised event this service wrote when it accepted the delivery
@@ -53,7 +45,7 @@ async function githubJob(
 	deps: JobDeps,
 ): Promise<void> {
 	if (event.kind === 'pull_request') {
-		const { linked, synced } = await handlePullRequest(eventDeps(runtime), event);
+		const { linked, synced } = await runtime.delivery.pullRequest(event);
 		logSynced(runtime, synced, deps);
 		deps.log({
 			event: 'github.pull_request',
@@ -112,7 +104,7 @@ function incidentJob(runtime: TenantRuntime, report: IncidentReport, deps: JobDe
 	return reportIncident(report, {
 		tenant: runtime.tenant.id,
 		incidents: runtime.incidents,
-		warnOnce: runtime.sync.warnOnce,
+		warnOnce: runtime.warnOnce,
 		log: deps.log,
 	});
 }
@@ -124,7 +116,19 @@ async function deployJob(
 	source: Rollout['source'],
 	deps: JobDeps,
 ): Promise<boolean> {
-	const result = await handleDeploy(eventDeps(runtime), fact);
+	const result = await runtime.delivery.deploy(fact);
+	logDeploy(runtime, result, source, deps);
+	return result.action !== 'ignored';
+}
+
+/** The lines of one handled deploy. */
+function logDeploy(
+	runtime: TenantRuntime,
+	result: DeployResult,
+	source: Rollout['source'],
+	deps: JobDeps,
+): void {
+	const { repo, environment, sha } = result.fact;
 	const tenant = runtime.tenant.id;
 	const kind = result.action === 'rolled_back' ? 'rolledback' : 'deployed';
 	for (const note of result.notes)
@@ -134,8 +138,8 @@ async function deployJob(
 		deps.log({
 			event: 'release',
 			tenant,
-			repo: fact.repo,
-			sha: fact.sha,
+			repo,
+			sha,
 			action: result.release.action,
 			releaseId: result.release.releaseId,
 		});
@@ -146,8 +150,8 @@ async function deployJob(
 			event: 'release',
 			level: 'warn',
 			tenant,
-			repo: fact.repo,
-			sha: fact.sha,
+			repo,
+			sha,
 			error: result.releaseError,
 		});
 	}
@@ -156,12 +160,11 @@ async function deployJob(
 		event: 'deploy',
 		tenant,
 		source,
-		repo: fact.repo,
+		repo,
 		action: result.action,
-		env: fact.environment,
-		sha: fact.sha,
+		env: environment,
+		sha,
 	});
-	return result.action !== 'ignored';
 }
 
 /** The deploy a promote or a rollback stands for; GitHub may have no record of one. */
@@ -171,9 +174,8 @@ async function switchJob(
 	source: Rollout['source'],
 	deps: JobDeps,
 ): Promise<void> {
-	const client = switched.repo === null ? null : await runtime.sync.github(switched.repo);
-	const fact = client === null ? null : await vercelDeployFact(client, switched);
-	if (fact === null) {
+	const result = await runtime.delivery.switched(switched);
+	if (result === null) {
 		// The event names no repository or commit, no App covers the repository, or vercel[bot] has no record of it.
 		deps.log({
 			event: 'vercel.switch',
@@ -185,7 +187,7 @@ async function switchJob(
 		});
 		return;
 	}
-	await deployJob(runtime, fact, source, deps);
+	logDeploy(runtime, result, source, deps);
 }
 
 async function previewJob(
@@ -193,7 +195,7 @@ async function previewJob(
 	preview: VercelPreview,
 	deps: JobDeps,
 ): Promise<void> {
-	for (const result of await handlePreview(eventDeps(runtime), preview)) {
+	for (const result of await runtime.delivery.preview(preview)) {
 		deps.log({
 			event: 'delivery.noted',
 			tenant: runtime.tenant.id,
@@ -211,7 +213,7 @@ async function dokployJob(
 	deps: JobDeps,
 ): Promise<void> {
 	const result = await recordDokployDeploy(
-		{ tenant: runtime.tenant, github: runtime.sync.github },
+		{ tenant: runtime.tenant, github: runtime.github },
 		build,
 	);
 	// No App, no branch head or a public repository: the config does not match GitHub — worth a warn.
@@ -232,7 +234,7 @@ async function checkJob(
 	deps: JobDeps,
 ): Promise<void> {
 	const result = await recordCheckDeploy(
-		{ tenant: runtime.tenant, github: runtime.sync.github },
+		{ tenant: runtime.tenant, github: runtime.github },
 		event.run,
 	);
 	// No App or a public repository: the config does not match GitHub — worth a warn.

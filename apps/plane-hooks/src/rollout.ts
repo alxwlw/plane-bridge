@@ -2,7 +2,7 @@ import { describeError, type Log } from '@alxwlw/plane-kit/log';
 import { isRetryable } from '@alxwlw/plane-kit/queue';
 
 import type { Tenant } from './config.ts';
-import type { DeployFact } from './delivery/deploy.ts';
+import type { DeployFact } from './delivery/index.ts';
 import type { DokployBuild } from './dokploy.ts';
 import {
 	IncidentProjectMissing,

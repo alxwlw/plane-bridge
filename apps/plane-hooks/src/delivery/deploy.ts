@@ -4,6 +4,7 @@ import { matchRepo } from '../config.ts';
 import type { Commit, GitHubApi, Pull } from '../github/client.ts';
 import { messages } from '../i18n.ts';
 import type { ReleaseDraft, ReleaseItem, ReleaseResult } from '../release.ts';
+import type { DeployCursor } from '../store.ts';
 import { ownedKeys } from './keys.ts';
 import { deployedHtml, rolledBackHtml } from './notes.ts';
 import { tolerateGone } from './pr.ts';
@@ -32,14 +33,8 @@ export type DeployResult = {
 	release: ReleaseResult | null;
 	/** describeError of a failed release (402 on Free and the rest); the deploy itself is done. */
 	releaseError: string | null;
-	/** For the annotation log line: `<repo> → <environment> · <sha7>`. */
-	title: string;
-};
-/** Tenant-bound view of Store's deploy cursor. */
-export type DeployCursor = {
-	/** The last handled deploy: its sha and `at`; null — none yet. */
-	get(repo: string, environment: string): { sha: string; at: string } | null;
-	set(repo: string, environment: string, sha: string, at: string): void;
+	/** The deploy this is the result of: a switch looks its own up. */
+	fact: DeployFact;
 };
 export type DeployDeps = SyncDeps & {
 	releases: (draft: ReleaseDraft, items: ReleaseItem[]) => Promise<ReleaseResult>;
@@ -129,14 +124,13 @@ async function pullsOfCommits(
  * where it was, so the queue retries the same range; every write is idempotent.
  */
 export async function handleDeploy(deps: DeployDeps, fact: DeployFact): Promise<DeployResult> {
-	const title = `${fact.repo} → ${fact.environment} · ${fact.sha.slice(0, 7)}`;
 	const result = (action: DeployResult['action']): DeployResult => ({
 		action,
 		notes: [],
 		synced: [],
 		release: null,
 		releaseError: null,
-		title,
+		fact,
 	});
 	const delivery = deps.tenant.delivery;
 	const rule = delivery === null ? null : matchRepo(delivery.repos, fact.repo);
