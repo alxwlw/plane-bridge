@@ -294,6 +294,22 @@ describe('a promote GitHub has no record of', () => {
 		expect(w.stateOf(w.id)).toBe('eng-done');
 	});
 
+	test('a promote back to the commit the cursor names outlives a deploy whose delivery was lost', async () => {
+		const w = production(true);
+		w.cursor.set('acme/api', 'production', 'a0', hour(0));
+		w.gh.deploy('acme/api', 'production', 'a1', 'success', undefined, hour(1));
+		await w.promote('a0', 2);
+		await w.deploy('web', 'b1', 3);
+		expect(w.stateOf(w.id)).toBe('eng-in-review');
+	});
+
+	test('a late delivery of the standing commit leaves the time of the cursor', async () => {
+		const w = production(false);
+		w.cursor.set('acme/api', 'production', 'a0', hour(2));
+		await w.promote('a0', 1);
+		expect(w.event().cursor.get('acme/api', 'production')).toEqual({ sha: 'a0', at: hour(2) });
+	});
+
 	test("at the same time GitHub's record wins", async () => {
 		const w = production(true);
 		w.cursor.set('acme/api', 'production', 'a0', hour(1));

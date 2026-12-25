@@ -173,7 +173,13 @@ export async function handleDeploy(deps: EventDeps, fact: DeployFact): Promise<D
 	}
 
 	const cursor = deps.cursor.get(fact.repo, fact.environment);
-	if (cursor?.sha === fact.sha) return result('identical');
+	if (cursor?.sha === fact.sha) {
+		// Nothing to write to Plane, but the commit stood here later than the cursor knew: without that time a deploy
+		// whose delivery was lost in between would still read as the latest. A late redelivery must not move it back.
+		if (Date.parse(fact.at) > Date.parse(cursor.at))
+			deps.cursor.set(fact.repo, fact.environment, fact.sha, fact.at);
+		return result('identical');
+	}
 	// An older deploy processed after a newer one (a retried delivery) must not read as a rollback.
 	if (cursor !== null && Date.parse(fact.at) < Date.parse(cursor.at)) return result('ignored');
 	// A lost earlier deploy is caught up by the cursor; the first run asks GitHub for the one before.
