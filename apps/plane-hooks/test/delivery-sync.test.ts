@@ -597,3 +597,88 @@ describe('syncTask: несколько задач, сбои записи, пер
 		expect(w.warns.map((x) => x.reason)).toEqual(['state_missing:ENG:Cancelled']);
 	});
 });
+
+describe('syncTask: позиция PR и состояния проекта', () => {
+	/** ENG-1 in `state` with one merged PR of `repo`, merge commit m1. */
+	function mergedIn(w: ReturnType<typeof world>, state: string, repo = 'acme/api') {
+		const id = w.item('ENG-1', state, [[repo, 1]]);
+		w.gh.commit('m1', [], 'merge');
+		w.gh.pull({ repo, number: 1, title: 'ENG-1 change' }).mergePull(repo, 1, 'm1');
+		return id;
+	}
+	const asked = (w: ReturnType<typeof world>) =>
+		w.gh.calls.filter((c) => c.startsWith('listDeployments'));
+
+	test('черновой, открытый и закрытый без merge PR — о выкатах не спрашивают', async () => {
+		const w = world();
+		const id = w.item('ENG-1', 'In Progress', [
+			['acme/api', 1],
+			['acme/api', 2],
+			['acme/api', 3],
+		]);
+		// A commit on every PR: only its state may keep the environments from being asked.
+		const common = { repo: 'acme/api', title: 'ENG-1 api', mergeSha: 'm1' };
+		w.gh.pull({ ...common, number: 1 });
+		w.gh.pull({ ...common, number: 2, state: 'closed' });
+		w.gh.pull({ ...common, number: 3, draft: true });
+		expect(await syncTask(w.deps, 'ENG-1', w.pr())).toMatchObject({ reason: 'draft' });
+		expect(w.stateOf(id)).toBe('eng-in-progress');
+		expect(asked(w)).toEqual([]);
+	});
+
+	test('смёрджен без известного merge-коммита (mergeSha null) — In Review, о выкатах не спрашивают', async () => {
+		const w = world();
+		const id = w.item('ENG-1', 'In Progress', [['acme/api', 1]]);
+		w.gh.pull({ repo: 'acme/api', number: 1, title: 'ENG-1 api', state: 'closed', merged: true });
+		await syncTask(w.deps, 'ENG-1', w.pr());
+		expect(w.stateOf(id)).toBe('eng-in-review');
+		expect(asked(w)).toEqual([]);
+	});
+
+	test('смёрджен в репозитории без окружений — Done, о выкатах не спрашивают', async () => {
+		const w = world();
+		const id = mergedIn(w, 'In Progress', 'acme/infra');
+		await syncTask(w.deps, 'ENG-1', w.pr());
+		expect(w.stateOf(id)).toBe('eng-done');
+		expect(asked(w)).toEqual([]);
+	});
+
+	test('Done: null в projects, PR в production — On staging', async () => {
+		const w = world(tenantProjects({ ENG: { Done: null } }));
+		const id = mergedIn(w, 'In Progress');
+		w.gh.deploy('acme/api', 'production', 'm1', 'success');
+		await syncTask(w.deps, 'ENG-1', w.pr());
+		expect(w.stateOf(id)).toBe('eng-on-staging');
+	});
+
+	test('Done переименован в «in review» другим регистром — In Review', async () => {
+		const w = world(tenantProjects({ ENG: { Done: 'in review' } }));
+		const id = mergedIn(w, 'In Progress');
+		w.gh.deploy('acme/api', 'production', 'm1', 'success');
+		await syncTask(w.deps, 'ENG-1', w.pr());
+		expect(w.stateOf(id)).toBe('eng-in-review');
+		expect(w.warns).toEqual([]);
+	});
+
+	test('задачи из Backlog и Todo двигаются', async () => {
+		const w = world();
+		const backlog = w.item('ENG-1', 'Backlog', [['acme/api', 1]]);
+		const todo = w.item('ENG-2', 'Todo', [['acme/api', 1]]);
+		w.gh.pull({ repo: 'acme/api', number: 1, title: 'ENG-1 ENG-2 api' });
+		await syncTask(w.deps, 'ENG-1', w.pr());
+		await syncTask(w.deps, 'ENG-2', w.pr());
+		expect([w.stateOf(backlog), w.stateOf(todo)]).toEqual(['eng-in-review', 'eng-in-review']);
+	});
+
+	test('hold без учёта регистра', async () => {
+		const base = tenantOf().delivery as NonNullable<Tenant['delivery']>;
+		const w = world(tenantOf({ delivery: { ...base, hold: ['in progress'] } }));
+		const id = w.item('ENG-1', 'In Progress', [['acme/api', 1]]);
+		w.gh.pull({ repo: 'acme/api', number: 1, title: 'ENG-1 api' });
+		expect(await syncTask(w.deps, 'ENG-1', w.pr())).toMatchObject({
+			action: 'noop',
+			reason: 'hold',
+		});
+		expect(w.stateOf(id)).toBe('eng-in-progress');
+	});
+});
