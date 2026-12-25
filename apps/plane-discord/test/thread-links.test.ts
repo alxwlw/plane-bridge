@@ -223,7 +223,11 @@ describe('ThreadLinks.dropIfGone', () => {
 	test('an error that is not from the Discord API', () => {
 		const { links, lines } = setup();
 		links.bind(BOUND);
-		const error = Object.assign(new Error('gone'), { status: 404, code: 10003 });
+		const error = Object.assign(new Error('gone'), {
+			status: 404,
+			code: 10003,
+			reason: 'no_channel',
+		});
 		expect(links.dropIfGone(LINK, error)).toBe(false);
 		expect(links.ofItem('acme', 'item-1')).toEqual([LINK]);
 		expect(lines).toEqual([]);
