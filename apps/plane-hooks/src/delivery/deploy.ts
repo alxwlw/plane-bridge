@@ -1,7 +1,9 @@
+import { esc, link, p } from '@alxwlw/plane-kit/html';
 import { describeError } from '@alxwlw/plane-kit/log';
 
 import { matchRepo } from '../config.ts';
 import type { Commit, GitHubApi, Pull } from '../github/client.ts';
+import type { Messages } from '../i18n.ts';
 import {
 	publishRelease,
 	type ReleaseDraft,
@@ -9,11 +11,9 @@ import {
 	type ReleaseResult,
 } from '../release.ts';
 import { type EventDeps, withItem } from './deps.ts';
+import { lastSuccess } from './environment.ts';
 import { ownedKeys } from './keys.ts';
-import { deployedHtml, rolledBackHtml } from './notes.ts';
 import { SOURCE, type SyncCause, type SyncResult, syncTask } from './sync.ts';
-
-const PAST_DEPLOYMENTS = 20;
 
 export type DeployFact = {
 	repo: string;
@@ -59,12 +59,15 @@ function commitAsPull(repo: string, commit: Commit): Pull {
 
 /** The sha of the deploy before this one, from GitHub: newest successful deployment of the environment below `fact`. */
 async function previousFromGitHub(github: GitHubApi, fact: DeployFact): Promise<string | null> {
-	for (const past of await github.listDeployments(fact.repo, fact.environment, PAST_DEPLOYMENTS)) {
-		if (past.sha === fact.sha) continue;
-		if (fact.deploymentId !== null && past.id >= fact.deploymentId) continue;
-		if ((await github.latestState(fact.repo, past.id)) === 'success') return past.sha;
-	}
-	return null;
+	const past = await lastSuccess(
+		github,
+		fact.repo,
+		fact.environment,
+		(deployment) =>
+			deployment.sha !== fact.sha &&
+			(fact.deploymentId === null || deployment.id < fact.deploymentId),
+	);
+	return past?.sha ?? null;
 }
 
 type Range = { action: 'identical' } | { action: 'delivered' | 'rolled_back'; commits: Commit[] };
@@ -115,6 +118,34 @@ async function pullsOfCommits(
 		for (const pull of found) pulls.set(pull.url, pull);
 	}
 	return [...pulls.values()];
+}
+
+/** `<repo> → <environment> · <sha7>` in code tags, then the run link when the deploy has one. */
+function head(m: Messages, label: string, fact: DeployFact): string[] {
+	const parts = [
+		`${label}: <code>${esc(fact.repo)}</code> → ${esc(fact.environment)}`,
+		`<code>${esc(fact.sha.slice(0, 7))}</code>`,
+	];
+	const run = fact.logUrl === null ? null : link(fact.logUrl, m.run);
+	if (run !== null) parts.push(run);
+	return parts;
+}
+
+/** The "Deployed" note on a work item: where, which commit, and the PRs of this task that were in the deploy. */
+function deployedHtml(m: Messages, fact: DeployFact, pulls: readonly Pull[]): string {
+	const parts = head(m, m.deployed, fact);
+	// A commit without a PR (number 0) has nothing to link: the sha above already names it.
+	const prs = pulls
+		.filter((pull) => pull.number > 0)
+		.map((pull) => link(pull.url, `${pull.repo}#${pull.number}`))
+		.filter((html) => html !== null);
+	if (prs.length > 0) parts.push(`PR: ${prs.join(', ')}`);
+	return p(parts.join(' · '));
+}
+
+/** The "Rolled back" note on a work item whose PR left the environment: the environment now stands at `fact.sha`. */
+function rolledBackHtml(m: Messages, fact: DeployFact): string {
+	return p(head(m, m.rolledBack, fact).join(' · '));
 }
 
 /**

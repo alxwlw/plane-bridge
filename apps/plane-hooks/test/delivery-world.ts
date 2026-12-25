@@ -59,13 +59,18 @@ export function deliveryWorld(
 	/** Fresh deps of one event, as the handlers get them. */
 	const event: () => EventDeps = eventsOf(ports);
 	/** The journal, without tenant and time. */
-	const moves = () =>
-		own.journalSince('2026-01-01T00:00:00.000Z').map(({ key, from, to, cause }) => ({
+	const moves = () => {
+		if (options.store)
+			throw new Error(
+				"moves() reads the journal of the world's own store, and `options.store` replaced it: it would be empty whatever happened; read the journal of the store you passed",
+			);
+		return own.journalSince('2026-01-01T00:00:00.000Z').map(({ key, from, to, cause }) => ({
 			key,
 			from,
 			to,
 			cause,
 		}));
+	};
 	const deployCursor = store.cursorFor(tenant.id);
 	/** `get` answers the sha; `set` seeds a cursor of 09:00, older than every fact. */
 	const cursor = {

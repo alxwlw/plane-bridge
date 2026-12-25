@@ -3,8 +3,7 @@ import { madeByVercel } from '../rollout.ts';
 import type { VercelSwitch } from '../vercel.ts';
 import type { DeployFact } from './deploy.ts';
 import type { EventDeps } from './deps.ts';
-
-const DEPLOYMENTS_CHECKED = 20;
+import { recentDeployments } from './environment.ts';
 
 /** The deploy a promote or a rollback stands for; null — no repo or commit, no App, or no record of vercel[bot]. */
 export async function switchFact(
@@ -34,7 +33,7 @@ async function vercelDeployFact(
 	const { repo, sha } = switched;
 	if (repo === null || sha === null) return null;
 	for (const environment of ['Production', `Production – ${switched.project}`]) {
-		const found = (await github.listDeployments(repo, environment, DEPLOYMENTS_CHECKED)).some(
+		const found = (await recentDeployments(github, repo, environment)).some(
 			(deployment) => deployment.sha === sha && madeByVercel(deployment.creator),
 		);
 		if (found)

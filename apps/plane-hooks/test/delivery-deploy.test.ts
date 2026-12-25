@@ -80,6 +80,8 @@ describe('handleDeploy: доставка', () => {
 		]);
 		expect(w.linksOf(id)).toHaveLength(1);
 		expect(w.stateOf(id)).toBe('eng-on-staging');
+		// The world's journal helper reads the store this world replaced: it refuses instead of answering [].
+		expect(() => w.moves()).toThrow('options.store');
 	});
 
 	test('тот же sha повторно (identical) — ничего', async () => {

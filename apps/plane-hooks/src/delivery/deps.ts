@@ -6,7 +6,7 @@ import type { GitHubApi } from '../github/client.ts';
 import { type Messages, messages } from '../i18n.ts';
 import type { PlaneApi, StateSummary, WorkItemRef } from '../plane.ts';
 import type { DeployCursor, Store } from '../store.ts';
-import { containsVia } from './sync.ts';
+import { type Environments, environmentsOf } from './environment.ts';
 
 export type DeliveryPorts = {
 	tenant: Tenant;
@@ -30,8 +30,7 @@ export type EventDeps = {
 	/** Identifiers of the workspace's projects. */
 	identifiers: () => Promise<ReadonlySet<string>>;
 	states: (projectId: string) => Promise<readonly StateSummary[]>;
-	/** Does the environment run a commit that contains `sha`? Memoised per event. */
-	contains: (repo: string, environment: string, sha: string) => Promise<boolean>;
+	environments: Environments;
 	warnOnce: (reason: string, entry: Record<string, string>) => void;
 	/**
 	 * Writes the move to the journal; called right after the state write lands, before anything else can fail:
@@ -46,7 +45,7 @@ export function eventsOf(ports: DeliveryPorts): () => EventDeps {
 	const { tenant, plane, github, store, warnOnce, now } = ports;
 	const projects = ttl(() => plane.listProjects(), CACHE_TTL_MS, now);
 	const states = new Map<string, () => Promise<StateSummary[]>>();
-	const shared: Omit<EventDeps, 'contains'> = {
+	const shared: Omit<EventDeps, 'environments'> = {
 		tenant,
 		plane,
 		github,
@@ -65,8 +64,8 @@ export function eventsOf(ports: DeliveryPorts): () => EventDeps {
 		moved: (move) =>
 			store.journalAdd({ tenant: tenant.id, ...move, at: new Date(now()).toISOString() }),
 	};
-	// The `contains` memo lives as long as one event, never as long as the tenant.
-	return () => ({ ...shared, contains: containsVia(github) });
+	// What an environment runs is remembered as long as one event, never as long as the tenant.
+	return () => ({ ...shared, environments: environmentsOf({ github }) });
 }
 
 /**

@@ -37,8 +37,8 @@ describe('the boundary of src/delivery', () => {
 		expect(pastIndex("export type { DeployFact } from '../delivery/deploy.ts';")).toEqual([
 			'../delivery/deploy.ts',
 		]);
-		expect(pastIndex("const notes = await import('../src/delivery/notes.ts');")).toEqual([
-			'../src/delivery/notes.ts',
+		expect(pastIndex("const notes = await import('../src/delivery/environment.ts');")).toEqual([
+			'../src/delivery/environment.ts',
 		]);
 		expect(pastIndex("import './delivery/keys.ts';")).toEqual(['./delivery/keys.ts']);
 		expect(pastIndex("import { createDelivery } from './delivery/index.ts';")).toEqual([]);

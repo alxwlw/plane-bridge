@@ -229,7 +229,7 @@ describe('runtime: кеши и предупреждения', () => {
 		]);
 	});
 
-	test('containsVia — на событие: каждое событие спрашивает GitHub заново', async () => {
+	test('память об окружении — на событие: каждое событие спрашивает GitHub заново', async () => {
 		const w = setup([tenantOf()], { acme: ['acme/api'] });
 		const { delivery } = acme(w);
 		const hub = w.hub('acme') as FakeGitHub;

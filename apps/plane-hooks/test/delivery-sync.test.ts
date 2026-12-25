@@ -716,6 +716,17 @@ describe('syncTask: позиция PR и состояния проекта', () 
 		expect(w.stateOf(w.id)).toBe('eng-done');
 	});
 
+	test('из backlog в unstarted — вперёд, хоть sequence и меньше', async () => {
+		const rows = ENG_ROWS.map((row): StateRow =>
+			row[0] === 'In Review' ? ['In Review', 'unstarted', 10000] : row,
+		);
+		const w = deliveryWorld({ plane: FakePlane.delivery({ ENG: rows }) });
+		const id = w.item('ENG-1', 'Backlog', [['acme/api', 1]]);
+		w.gh.pull({ repo: 'acme/api', number: 1, title: 'ENG-1 api' });
+		await syncTask(w.event(), 'ENG-1', w.pr());
+		expect(w.stateOf(id)).toBe('eng-in-review');
+	});
+
 	test('из завершённого состояния не двигается, даже вперёд по sequence', async () => {
 		const w = await syncDeployed(
 			[...ENG_ROWS, ['Shipped', 'completed', 43000]],

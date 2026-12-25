@@ -2,34 +2,70 @@ import { CYRILLIC } from '@alxwlw/plane-kit/testing';
 import { LOCALES } from '@alxwlw/plane-kit/locale';
 import { describe, expect, test } from 'bun:test';
 
-import { deployedHtml, rolledBackHtml } from '../src/delivery/notes.ts';
+import type { Tenant } from '../src/config.ts';
 import { syncTask } from '../src/delivery/sync.ts';
-import type { Pull } from '../src/github/client.ts';
-import { messages } from '../src/i18n.ts';
 import { tenantOf } from './config-fixture.ts';
 import { deliveryWorld, fact, REPO, squash } from './delivery-world.ts';
-const PULLS = [
-	{ repo: 'acme/api', number: 1, url: 'https://github.com/acme/api/pull/1' },
-] as Pull[];
+const BASE_DELIVERY = tenantOf().delivery as NonNullable<Tenant['delivery']>;
+
+/** The note `id` got for the deploy of `sha`: the first comment with that prefix of its external id. */
+const noteOf = (w: ReturnType<typeof deliveryWorld>, id: string, kind: string, sha: string) =>
+	w.plane
+		.commentsOf(id)
+		.find((c) => c.external_id.startsWith(`${kind}:`) && c.external_id.endsWith(`:${sha}`))
+		?.comment_html;
+
+/**
+ * ENG-1 owns the PR merged as a2, after a0 <- a1: `deployed` puts a2 on the environment, `rolledBack` takes it
+ * back to a1.
+ */
+async function deployAndRollBack(locale: 'en' | 'ru', environment = 'staging') {
+	const w = deliveryWorld({
+		tenant: tenantOf({
+			locale,
+			delivery: {
+				...BASE_DELIVERY,
+				repos: [
+					{
+						repo: REPO,
+						environments: [{ name: environment, state: 'On staging', release: false }],
+					},
+				],
+			},
+		}),
+	});
+	w.gh.commit('a0', [], 'init').commit('a1', ['a0'], 'chore');
+	squash(w, 'a2', 'a1', 1, 'ENG-1');
+	const id = w.item('ENG-1', 'In Review');
+	w.cursor.set(REPO, environment, 'a1');
+	await w.delivery.deploy(fact('a2', { environment }));
+	await w.delivery.deploy(fact('a1', { environment, at: '2026-10-28T11:00:00.000Z' }));
+	return {
+		deployed: noteOf(w, id, 'deployed', 'a2'),
+		rolledBack: noteOf(w, id, 'rolledback', 'a1'),
+	};
+}
 
 describe('delivery notes by locale', () => {
-	test('deploy note in English', () => {
-		expect(deployedHtml(messages('en'), fact('a1'), PULLS)).toBe(
-			'<p>Deployed: <code>acme/api</code> → staging · <code>a1</code> · <a href="https://github.com/acme/api/actions/runs/1">run</a> · PR: <a href="https://github.com/acme/api/pull/1">acme/api#1</a></p>',
+	test('deploy note in English', async () => {
+		const { deployed } = await deployAndRollBack('en');
+		expect(deployed).toBe(
+			'<p>Deployed: <code>acme/api</code> → staging · <code>a2</code> · <a href="https://github.com/acme/api/actions/runs/1">run</a> · PR: <a href="https://github.com/acme/api/pull/1">acme/api#1</a></p>',
 		);
 	});
 
-	test('rollback note in English', () => {
-		expect(rolledBackHtml(messages('en'), fact('a1'))).toBe(
+	test('rollback note in English', async () => {
+		const { rolledBack } = await deployAndRollBack('en');
+		expect(rolledBack).toBe(
 			'<p>Rolled back: <code>acme/api</code> → staging · <code>a1</code> · <a href="https://github.com/acme/api/actions/runs/1">run</a></p>',
 		);
 	});
 
-	test('notes escape interpolated values the same way in both languages', () => {
-		const hostile = fact('a1', { environment: 'a<b&"c' });
+	test('notes escape interpolated values the same way in both languages', async () => {
 		for (const l of LOCALES) {
-			expect(deployedHtml(messages(l), hostile, PULLS)).toContain('a&lt;b&amp;&quot;c');
-			expect(rolledBackHtml(messages(l), hostile)).toContain('a&lt;b&amp;&quot;c');
+			const { deployed, rolledBack } = await deployAndRollBack(l, 'a<b&"c');
+			expect(deployed).toContain('a&lt;b&amp;&quot;c');
+			expect(rolledBack).toContain('a&lt;b&amp;&quot;c');
 		}
 	});
 });

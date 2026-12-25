@@ -110,6 +110,30 @@ describe('what an environment runs decides where a merged PR stands', () => {
 		expect(await w.state()).toBe('eng-in-review');
 	});
 
+	test('two PRs of one environment ask for its deployments once', async () => {
+		const w = merged('c1');
+		w.gh
+			.pull({ repo: 'acme/api', number: 2, title: 'ENG-1 api, again' })
+			.mergePull('acme/api', 2, 'c2');
+		w.plane.links.push({
+			id: 'l-2',
+			project: 'p-eng',
+			workItemId: w.id,
+			url: 'https://github.com/acme/api/pull/2',
+			title: 'GitHub: acme/api#2',
+		});
+		const deploymentId = w.gh.deploy('acme/api', 'staging', 'c2', 'success');
+		expect(await w.state()).toBe('eng-on-staging');
+		const calls = (prefix: string) => w.gh.calls.filter((c) => c.startsWith(prefix));
+		expect(calls('listDeployments')).toEqual([
+			'listDeployments acme/api production 20',
+			'listDeployments acme/api staging 20',
+		]);
+		expect(calls('latestState')).toEqual([`latestState acme/api ${deploymentId}`]);
+		// Each merge commit is still compared with what runs.
+		expect(calls('compare')).toEqual(['compare acme/api c1...c2', 'compare acme/api c2...c2']);
+	});
+
 	test("one repository's deploy says nothing about another", async () => {
 		const environments = [{ name: 'staging', state: 'On staging', release: false }];
 		const w = deliveryWorld({
@@ -172,6 +196,7 @@ describe('what an environment runs decides where a merged PR stands', () => {
 		const asked = (environment: string) =>
 			w.gh.calls.filter((c) => c === `listDeployments acme/api ${environment} 20`).length;
 		expect([asked('production'), asked('staging')]).toEqual([1, 1]);
+		expect(w.gh.calls.filter((c) => c === 'compare acme/api c1...c1')).toHaveLength(1);
 		expect([w.stateOf(first), w.stateOf(second)]).toEqual(['eng-on-staging', 'eng-on-staging']);
 	});
 });
