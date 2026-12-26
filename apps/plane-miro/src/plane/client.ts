@@ -6,6 +6,7 @@ import {
 	path,
 	PlaneApiError,
 	type PlaneHttp,
+	refIds,
 	str,
 	type Upsert,
 } from '@alxwlw/plane-app/http';
@@ -199,16 +200,13 @@ export class PlaneClient implements PlaneApi {
 }
 
 function workItem(value: unknown): WorkItem {
-	const assignees = isRow(value) ? value.assignees : undefined;
 	return {
 		id: str(value, 'id'),
 		projectId: str(value, 'project'),
 		sequenceId: num(value, 'sequence_id'),
 		name: str(value, 'name'),
 		stateId: str(value, 'state'),
-		assignees: Array.isArray(assignees)
-			? assignees.filter((a): a is string => typeof a === 'string')
-			: [],
+		assignees: refIds(value, 'assignees'),
 		descriptionHtml: optStr(value, 'description_html'),
 	};
 }

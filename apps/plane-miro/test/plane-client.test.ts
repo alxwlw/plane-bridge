@@ -331,11 +331,30 @@ describe('PlaneClient: разбор строк', () => {
 		expect((await client.getWorkItem('p1', 'w1'))?.sequenceId).toBe(40);
 	});
 
-	test('поля: нет строки или пустая строка — ошибка; assignees фильтруются до строк', async () => {
+	test('getWorkItem и getWorkItemByKey отдают id исполнителей из объектов и из строк', async () => {
+		// One work item carries member objects, a list carries ids (live answer: plane-graph's plane-work-item.json).
+		const objects = [
+			{ id: 'u1', first_name: 'One', last_name: '', avatar_url: null, display_name: 'one' },
+			{ id: 'u2' },
+		];
+		const { client } = stub([
+			{ status: 200, body: { ...workItemRow, assignees: objects } },
+			{ status: 200, body: { ...workItemRow, assignees: objects } },
+			{ status: 200, body: { ...workItemRow, assignees: ['u3', 'u4'] } },
+		]);
+		expect((await client.getWorkItem('p1', 'w1'))?.assignees).toEqual(['u1', 'u2']);
+		expect((await client.getWorkItemByKey('LAB-40'))?.assignees).toEqual(['u1', 'u2']);
+		expect((await client.getWorkItem('p1', 'w1'))?.assignees).toEqual(['u3', 'u4']);
+	});
+
+	test('поля: нет строки или пустая строка — ошибка; исполнитель без id отбрасывается', async () => {
 		const { client } = stub([
 			{ status: 200, body: [{ id: 'p1', identifier: '', name: 'n' }] },
 			{ status: 200, body: [{ identifier: 'A', name: 'n' }] },
-			{ status: 200, body: { ...workItemRow, assignees: ['u1', null, 5] } },
+			{
+				status: 200,
+				body: { ...workItemRow, assignees: ['u1', null, 5, '', { id: '' }, { display_name: 'x' }] },
+			},
 			{ status: 200, body: [] },
 			{ status: 200 },
 		]);
