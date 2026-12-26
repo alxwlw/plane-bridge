@@ -1,6 +1,6 @@
 // Adapted from apps/plane-miro/test/plane-client.test.ts.
 import type { PlaneAuth } from '@alxwlw/plane-app';
-import { PlaneApiError, planeHttp } from '@alxwlw/plane-app/http';
+import { planeHttp } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
 import { DESCRIPTION_MAX, parseRelations, PlaneClient } from '../src/plane/client.ts';
@@ -9,7 +9,6 @@ import { fixture } from './fixtures.ts';
 
 type Reply = { status: number; body?: unknown; raw?: string };
 
-const ROOT = 'https://plane.test/api/v1/workspaces/example-ws';
 const body = (name: string): any => fixture(name).body;
 const rows = (name: string): any[] => body(name).results;
 /** A REST list page around `results`. */
@@ -24,16 +23,15 @@ const auth: PlaneAuth = {
 	invalidate: () => {},
 };
 
-function stub(replies: Reply[]) {
-	const calls: string[] = [];
+/** A client over `replies`, one per request. Paths and ordinary rows are held by the tapes of plane-scenarios.ts. */
+function stub(replies: Reply[]): PlaneClient {
 	const fetch = async (url: string, init: RequestInit): Promise<Response> => {
-		calls.push(url);
 		const reply = replies.shift();
 		if (!reply) throw new Error(`unexpected request ${init.method} ${url}`);
 		const text = reply.raw ?? (reply.body === undefined ? '' : JSON.stringify(reply.body));
 		return new Response(text, { status: reply.status });
 	};
-	const client = new PlaneClient(
+	return new PlaneClient(
 		planeHttp({
 			planeUrl: 'https://plane.test/',
 			workspace: 'example-ws',
@@ -42,7 +40,6 @@ function stub(replies: Reply[]) {
 			limiter: { acquire: async () => {} },
 		}),
 	);
-	return { calls, client };
 }
 
 async function failure(promise: Promise<unknown>): Promise<unknown> {
@@ -99,38 +96,6 @@ describe('parseRelations', () => {
 });
 
 describe('PlaneClient: чтение', () => {
-	test('listWorkItems: путь и разбор строк', async () => {
-		const all = rows('plane-work-items-page');
-		const first = structuredClone(all[0]);
-		first.parent = all[1].id;
-		first.start_date = '2026-03-01';
-		first.labels = ['lab-1', 'lab-2'];
-		first.description_stripped = 'я'.repeat(DESCRIPTION_MAX + 50);
-		const { calls, client } = stub([{ status: 200, body: page([first, all[1], all[2]], null) }]);
-		const items = await client.listWorkItems('p1');
-		expect(items.map((i) => i.id)).toEqual([all[0].id, all[1].id, all[2].id]);
-		expect(items[0]).toEqual({
-			id: all[0].id,
-			projectId: all[0].project,
-			sequenceId: 66,
-			name: all[0].name,
-			description: 'я'.repeat(DESCRIPTION_MAX),
-			stateId: all[0].state,
-			parentId: all[1].id,
-			labelIds: ['lab-1', 'lab-2'],
-			startDate: '2026-03-01',
-			createdAt: all[0].created_at,
-			updatedAt: all[0].updated_at,
-		});
-		expect(items[1]).toMatchObject({
-			sequenceId: 65,
-			parentId: null,
-			labelIds: [],
-			startDate: null,
-		});
-		expect(calls).toEqual([`${ROOT}/projects/p1/work-items/?per_page=100`]);
-	});
-
 	test('описание: description_stripped, иначе HTML без тегов; пробелы схлопнуты', async () => {
 		const [a, b, c] = rows('plane-work-items-page');
 		a.description_stripped = '';
@@ -139,7 +104,7 @@ describe('PlaneClient: чтение', () => {
 		b.description_html = null;
 		c.description_stripped = 'готово';
 		c.description_html = '<p>другое</p>';
-		const { client } = stub([{ status: 200, body: page([a, b, c], null) }]);
+		const client = stub([{ status: 200, body: page([a, b, c], null) }]);
 		expect((await client.listWorkItems('p1')).map((i) => i.description)).toEqual([
 			'Один два три',
 			'',
@@ -159,7 +124,7 @@ describe('PlaneClient: чтение', () => {
 		for (const [edit, needle] of cases) {
 			const bad = structuredClone(row);
 			edit(bad);
-			const { client } = stub([{ status: 200, body: page([bad], null) }]);
+			const client = stub([{ status: 200, body: page([bad], null) }]);
 			expect(((await failure(client.listWorkItems('p1'))) as Error).message).toContain(needle);
 		}
 	});
@@ -170,46 +135,9 @@ describe('PlaneClient: чтение', () => {
 			const r = structuredClone(row);
 			if (value === undefined) delete r.start_date;
 			else r.start_date = value;
-			const { client } = stub([{ status: 200, body: page([r], null) }]);
+			const client = stub([{ status: 200, body: page([r], null) }]);
 			expect((await client.listWorkItems('p1'))[0]!.startDate).toBeNull();
 		}
-	});
-
-	test('getWorkItem читает одну задачу; 404 — null', async () => {
-		const row = rows('plane-work-items-page')[0];
-		const { calls, client } = stub([
-			{ status: 200, body: row },
-			{ status: 404, raw: '<html>not found</html>' },
-		]);
-		expect(await client.getWorkItem('p1', row.id)).toMatchObject({ id: row.id, sequenceId: 66 });
-		expect(await client.getWorkItem('p1', 'gone')).toBeNull();
-		expect(calls).toEqual([
-			`${ROOT}/projects/p1/work-items/${row.id}/`,
-			`${ROOT}/projects/p1/work-items/gone/`,
-		]);
-		const other = stub([{ status: 500, body: { detail: 'SECRET-BODY' } }]);
-		const err = await failure(other.client.getWorkItem('p1', 'x'));
-		expect(err).toBeInstanceOf(PlaneApiError);
-		expect(err).toMatchObject({ status: 500, method: 'GET', path: '/projects/p1/work-items/x/' });
-		expect((err as Error).message).not.toContain('SECRET-BODY');
-	});
-
-	test('getWorkItem на ответе одной задачи: labels — объекты, id берутся из них', async () => {
-		const single = body('plane-work-item');
-		const { client } = stub([{ status: 200, body: single }]);
-		expect(await client.getWorkItem(single.project, single.id)).toEqual({
-			id: single.id,
-			projectId: single.project,
-			sequenceId: 151,
-			name: 'Задача 1',
-			description: 'Задача 3',
-			stateId: single.state,
-			parentId: null,
-			labelIds: [single.labels[0].id],
-			startDate: null,
-			createdAt: '2026-10-28T18:56:07.788491Z',
-			updatedAt: '2026-11-01T13:44:19.011767Z',
-		});
 	});
 
 	test('getWorkItem: элемент labels без id или с не-строкой в id — ошибка', async () => {
@@ -217,7 +145,7 @@ describe('PlaneClient: чтение', () => {
 		const good = single.labels[0];
 		const cases: unknown[] = [{}, { ...good, id: '' }, { ...good, id: 1 }, null, 7, ''];
 		for (const label of cases) {
-			const { client } = stub([{ status: 200, body: { ...single, labels: [good, label] } }]);
+			const client = stub([{ status: 200, body: { ...single, labels: [good, label] } }]);
 			expect(
 				((await failure(client.getWorkItem('p1', single.id))) as Error).message,
 				JSON.stringify(label),
@@ -225,66 +153,11 @@ describe('PlaneClient: чтение', () => {
 		}
 	});
 
-	test('getRelations читает /relations/ задачи и разбирает тело', async () => {
-		const relations = body('plane-relations');
-		const { calls, client } = stub([{ status: 200, body: relations }]);
-		const edges = await client.getRelations('p1', 'i1');
-		expect(edges).toEqual(parseRelations('i1', relations));
-		expect(edges).toHaveLength(3);
-		expect(calls[0]).toBe(`${ROOT}/projects/p1/work-items/i1/relations/`);
-	});
-
-	test('проекты, состояния, метки: поля строк и projectId из запроса', async () => {
-		const { calls, client } = stub([
-			{
-				status: 200,
-				body: page([{ id: 'p1', identifier: 'ABC', name: 'Alpha', archived_at: null }], null),
-			},
-			{ status: 200, body: page([{ id: 's1', name: 'Todo', group: 'unstarted' }], null) },
-			{ status: 200, body: page(rows('plane-labels'), null) },
-		]);
-		expect(await client.listProjects()).toEqual([{ id: 'p1', identifier: 'ABC', name: 'Alpha' }]);
-		expect(await client.listStates('p1')).toEqual([
-			{ id: 's1', projectId: 'p1', name: 'Todo', group: 'unstarted' },
-		]);
-		const labels = await client.listLabels('p1');
-		expect(labels).toHaveLength(3);
-		expect(labels[0]).toEqual({
-			id: rows('plane-labels')[0].id,
-			projectId: 'p1',
-			name: rows('plane-labels')[0].name,
-		});
-		expect(calls.map((url) => url.replace(ROOT, '').split('?')[0])).toEqual([
-			'/projects/',
-			'/projects/p1/states/',
-			'/projects/p1/labels/',
-		]);
-		const bad = stub([
+	test('неизвестная группа состояния — ошибка', async () => {
+		const client = stub([
 			{ status: 200, body: page([{ id: 's1', name: 'x', group: 'weird' }], null) },
 		]);
-		expect(((await failure(bad.client.listStates('p1'))) as Error).message).toContain(
-			'state group',
-		);
-	});
-
-	test('listModules берёт состав каждого модуля из module-issues', async () => {
-		const mods = rows('plane-modules');
-		const members = rows('plane-module-items');
-		const { calls, client } = stub([
-			{ status: 200, body: page(mods, null) },
-			{ status: 200, body: page(members, null) },
-			{ status: 200, body: page([], null) },
-		]);
-		const out = await client.listModules('p1');
-		expect(out).toEqual([
-			{ id: mods[0].id, projectId: 'p1', name: mods[0].name, itemIds: members.map((m) => m.id) },
-			{ id: mods[1].id, projectId: 'p1', name: mods[1].name, itemIds: [] },
-		]);
-		expect(calls.map((url) => url.replace(ROOT, '').split('?')[0])).toEqual([
-			'/projects/p1/modules/',
-			`/projects/p1/modules/${mods[0].id}/module-issues/`,
-			`/projects/p1/modules/${mods[1].id}/module-issues/`,
-		]);
+		expect(((await failure(client.listStates('p1'))) as Error).message).toContain('state group');
 	});
 });
 
@@ -298,7 +171,7 @@ describe('PlaneClient: границы', () => {
 			'cancelled',
 			'triage',
 		];
-		const { client } = stub([
+		const client = stub([
 			{
 				status: 200,
 				body: page(
@@ -316,7 +189,7 @@ describe('PlaneClient: границы', () => {
 		b.description_stripped = 'x'.repeat(4001);
 		// the emoji takes UTF-16 units 3999 and 4000: cutting at 4000 would leave a lone high surrogate
 		c.description_stripped = `${'x'.repeat(3999)}😀tail`;
-		const { client } = stub([{ status: 200, body: page([a, b, c], null) }]);
+		const client = stub([{ status: 200, body: page([a, b, c], null) }]);
 		const [ra, rb, rc] = await client.listWorkItems('p1');
 		expect(ra!.description).toBe('x'.repeat(4000));
 		expect(rb!.description).toBe('x'.repeat(4000));
@@ -328,33 +201,31 @@ describe('PlaneClient: границы', () => {
 				body: page([{ ...a, description_stripped: `${'x'.repeat(3998)}😀tail` }], null),
 			},
 		]);
-		expect((await whole.client.listWorkItems('p1'))[0]!.description).toBe(`${'x'.repeat(3998)}😀`);
+		expect((await whole.listWorkItems('p1'))[0]!.description).toBe(`${'x'.repeat(3998)}😀`);
 	});
 
 	test('поля строки: пустая строка — не id; номер, parent и labels проверяются', async () => {
 		const row = rows('plane-work-items-page')[0];
 		const empty = stub([{ status: 200, body: page([{ id: '', name: 'n' }], null) }]);
-		expect(((await failure(empty.client.listLabels('p1'))) as Error).message).toContain('"id"');
+		expect(((await failure(empty.listLabels('p1'))) as Error).message).toContain('"id"');
 		for (const bad of [-1, 1.5, 2 ** 60, '1.5', '-1', '', null]) {
-			const { client } = stub([{ status: 200, body: page([{ ...row, sequence_id: bad }], null) }]);
+			const client = stub([{ status: 200, body: page([{ ...row, sequence_id: bad }], null) }]);
 			expect(
 				((await failure(client.listWorkItems('p1'))) as Error).message,
 				JSON.stringify(bad),
 			).toBe('Plane response: no integer field "sequence_id"');
 		}
 		const text = stub([{ status: 200, body: page([{ ...row, sequence_id: '12' }], null) }]);
-		expect((await text.client.listWorkItems('p1'))[0]!.sequenceId).toBe(12);
+		expect((await text.listWorkItems('p1'))[0]!.sequenceId).toBe(12);
 		const zero = stub([{ status: 200, body: page([{ ...row, sequence_id: 0 }], null) }]);
-		expect((await zero.client.listWorkItems('p1'))[0]!.sequenceId).toBe(0);
+		expect((await zero.listWorkItems('p1'))[0]!.sequenceId).toBe(0);
 		const noLabels = structuredClone(row);
 		delete noLabels.labels;
 		const lost = stub([{ status: 200, body: page([noLabels], null) }]);
-		expect(((await failure(lost.client.listWorkItems('p1'))) as Error).message).toContain(
-			'"labels"',
-		);
+		expect(((await failure(lost.listWorkItems('p1'))) as Error).message).toContain('"labels"');
 		const noParent = structuredClone(row);
 		delete noParent.parent;
 		const ok = stub([{ status: 200, body: page([noParent], null) }]);
-		expect((await ok.client.listWorkItems('p1'))[0]!.parentId).toBeNull();
+		expect((await ok.listWorkItems('p1'))[0]!.parentId).toBeNull();
 	});
 });

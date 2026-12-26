@@ -231,14 +231,18 @@ describe('оболочка', () => {
 			w.options.after = undefined;
 			w.options.now = undefined;
 			const { service } = await start(w);
+			// Every request of the transport leaves its time limit armed: run those out first.
+			const limit = 10_000;
+			jest.advanceTimersByTime(limit);
 			expect(jest.getTimerCount()).toBe(1);
-			jest.advanceTimersByTime(Date.parse('2026-11-02T03:00:00.000Z') - T0 - 1);
+			jest.advanceTimersByTime(Date.parse('2026-11-02T03:00:00.000Z') - T0 - limit - 1);
 			expect(count(w.plane, 'listProjects')).toBe(1);
 			jest.advanceTimersByTime(1);
 			await service.idle();
 			expect(count(w.plane, 'listProjects')).toBe(2);
 			await service.stop();
 			running.splice(0);
+			jest.advanceTimersByTime(limit);
 			expect(jest.getTimerCount()).toBe(0);
 		} finally {
 			jest.useRealTimers();

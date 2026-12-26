@@ -21,7 +21,7 @@ describe('расписание сверки', () => {
 	}
 	/** ABC-1 in a state the copy does not know: its refresh asks for an early reconcile. */
 	const unknownState = (w: World) => {
-		w.plane.items.get(idOf('ABC-1'))!.stateId = 'state:ABC:unknown';
+		w.plane.server.items.get(idOf('ABC-1'))!.state = 'state:ABC:unknown';
 	};
 	const touch = (w: World) => w.sync.accept(touched('project:ABC', idOf('ABC-1')));
 
@@ -281,7 +281,7 @@ describe('исход сверки в логе', () => {
 		await w.ready();
 		const before = w.store.copy(TENANT);
 		w.logs.splice(0);
-		w.plane.items.get(idOf('ABC-1'))!.name = 'Renamed';
+		w.plane.server.items.get(idOf('ABC-1'))!.name = 'Renamed';
 		const path = '/projects/p/work-items/i/relations/';
 		w.plane.failNext('getRelations', new PlaneApiError(500, 'GET', path));
 		await fireReconcile(w);

@@ -87,8 +87,8 @@ describe('startService', () => {
 	test('подписанная доставка обновляет граф', async () => {
 		const { w, url, graph, service } = await start(world(true));
 		expect((await graph()).items.find((i) => i.key === 'ABC-1')?.closed).toBe(false);
-		const item = w.plane.items.get(idOf('ABC-1'))!;
-		item.stateId = 'state:ABC:completed';
+		const item = w.plane.server.items.get(idOf('ABC-1'))!;
+		item.state = 'state:ABC:completed';
 		const res = await fetch(url('/plane/webhook'), delivery('ABC-1', '2026-11-01T10:05:00.000Z'));
 		expect(res.status).toBe(200);
 		await service.idle();
