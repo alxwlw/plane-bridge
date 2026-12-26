@@ -1,0 +1,130 @@
+{
+	"recorded": {
+		"edition": "PLANE_COMMERCIAL",
+		"version": "v4.1.0",
+		"at": "2026-12-26"
+	},
+	"world": {
+		"main": "00000000-0000-4000-8000-000000000001",
+		"other": "00000000-0000-4000-8000-000000000002",
+		"me": "00000000-0000-4000-8000-000000000003",
+		"missing": "00000000-0000-4000-8000-000000000004",
+		"identifier": "ZZFAKE",
+		"id": {
+			"discord-one": "00000000-0000-4000-8000-000000000005",
+			"discord-two": "00000000-0000-4000-8000-000000000006",
+			"discord-unused": "00000000-0000-4000-8000-000000000007",
+			"task": "00000000-0000-4000-8000-000000000008"
+		},
+		"key": {
+			"task": "ZZFAKE-18"
+		},
+		"state": {
+			"backlog": "00000000-0000-4000-8000-000000000009",
+			"unstarted": "00000000-0000-4000-8000-000000000010",
+			"started": "00000000-0000-4000-8000-000000000011",
+			"completed": "00000000-0000-4000-8000-000000000012",
+			"cancelled": "00000000-0000-4000-8000-000000000013"
+		}
+	},
+	"exchanges": [
+		{
+			"method": "GET",
+			"path": "/projects/00000000-0000-4000-8000-000000000001/work-items/00000000-0000-4000-8000-000000000008/",
+			"query": {},
+			"status": 200,
+			"answer": {
+				"id": "00000000-0000-4000-8000-000000000008",
+				"deleted_by": null,
+				"deleted_at": null,
+				"assignees": [
+					{
+						"id": "00000000-0000-4000-8000-000000000003",
+						"first_name": "text",
+						"last_name": "",
+						"email": "text",
+						"avatar": "",
+						"avatar_url": "text",
+						"display_name": "text"
+					}
+				],
+				"labels": [
+					{
+						"id": "00000000-0000-4000-8000-000000000006",
+						"deleted_by": null,
+						"deleted_at": null,
+						"created_at": "2026-01-01T00:00:02Z",
+						"updated_at": "2026-01-01T00:00:03Z",
+						"name": "discord-two",
+						"description": "",
+						"color": "text",
+						"sort_order": 0,
+						"external_source": null,
+						"external_id": null,
+						"created_by": "00000000-0000-4000-8000-000000000003",
+						"updated_by": null,
+						"workspace": "00000000-0000-4000-8000-000000000014",
+						"project": "00000000-0000-4000-8000-000000000001",
+						"parent": null
+					},
+					{
+						"id": "00000000-0000-4000-8000-000000000005",
+						"deleted_by": null,
+						"deleted_at": null,
+						"created_at": "2026-01-01T00:00:00Z",
+						"updated_at": "2026-01-01T00:00:01Z",
+						"name": "discord-one",
+						"description": "",
+						"color": "text",
+						"sort_order": 0,
+						"external_source": null,
+						"external_id": null,
+						"created_by": "00000000-0000-4000-8000-000000000003",
+						"updated_by": null,
+						"workspace": "00000000-0000-4000-8000-000000000014",
+						"project": "00000000-0000-4000-8000-000000000001",
+						"parent": null
+					}
+				],
+				"type_id": null,
+				"parent": null,
+				"cycle_id": null,
+				"created_at": "2026-01-01T00:00:04Z",
+				"updated_at": "2026-01-01T00:00:05Z",
+				"created_via": {
+					"id": "00000000-0000-4000-8000-000000000015",
+					"kind": "text"
+				},
+				"updated_via": null,
+				"point": null,
+				"name": "Discord: whole",
+				"description_html": "<p>Discord reads the whole of it</p>",
+				"description_stripped": "Discord reads the whole of it",
+				"description_binary": null,
+				"priority": "none",
+				"start_date": null,
+				"target_date": null,
+				"sequence_id": 18,
+				"sort_order": 0,
+				"completed_at": null,
+				"archived_at": null,
+				"last_activity_at": "2026-01-01T00:00:06Z",
+				"is_draft": false,
+				"external_source": null,
+				"external_id": null,
+				"min_assignee_first_name": "text",
+				"min_label_name": "discord-one",
+				"min_module_name": null,
+				"priority_rank": 0,
+				"state_group": "unstarted",
+				"created_by": "00000000-0000-4000-8000-000000000003",
+				"updated_by": null,
+				"project": "00000000-0000-4000-8000-000000000001",
+				"workspace": "00000000-0000-4000-8000-000000000014",
+				"state": "00000000-0000-4000-8000-000000000010",
+				"estimate_point": null,
+				"type": null
+			}
+		}
+	]
+}

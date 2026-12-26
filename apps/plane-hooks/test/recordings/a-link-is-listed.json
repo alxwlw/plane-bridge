@@ -1,0 +1,162 @@
+{
+	"recorded": {
+		"edition": "PLANE_COMMERCIAL",
+		"version": "v4.1.0",
+		"at": "2026-12-26"
+	},
+	"world": {
+		"main": "00000000-0000-4000-8000-000000000001",
+		"other": "00000000-0000-4000-8000-000000000002",
+		"me": "00000000-0000-4000-8000-000000000003",
+		"missing": "00000000-0000-4000-8000-000000000004",
+		"identifier": "ZZFAKE",
+		"id": {
+			"task": "00000000-0000-4000-8000-000000000005"
+		},
+		"key": {
+			"task": "ZZFAKE-40"
+		},
+		"state": {
+			"backlog": "00000000-0000-4000-8000-000000000006",
+			"unstarted": "00000000-0000-4000-8000-000000000007",
+			"started": "00000000-0000-4000-8000-000000000008",
+			"completed": "00000000-0000-4000-8000-000000000009",
+			"cancelled": "00000000-0000-4000-8000-000000000010"
+		}
+	},
+	"exchanges": [
+		{
+			"method": "GET",
+			"path": "/projects/00000000-0000-4000-8000-000000000001/work-items/00000000-0000-4000-8000-000000000005/links/",
+			"query": {
+				"per_page": "100"
+			},
+			"status": 200,
+			"answer": {
+				"grouped_by": null,
+				"sub_grouped_by": null,
+				"total_count": 0,
+				"next_cursor": "text",
+				"prev_cursor": "text",
+				"next_page_results": false,
+				"prev_page_results": false,
+				"count": 0,
+				"total_pages": 1,
+				"total_results": 0,
+				"total_groups": null,
+				"next_group_offset": null,
+				"sub_total_groups": null,
+				"sub_next_group_offset": null,
+				"extra_stats": null,
+				"results": []
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/projects/00000000-0000-4000-8000-000000000001/work-items/00000000-0000-4000-8000-000000000005/links/",
+			"query": {},
+			"body": {
+				"url": "https://example.com/listed-link",
+				"title": "Listed link"
+			},
+			"status": 201,
+			"answer": {
+				"id": "00000000-0000-4000-8000-000000000011",
+				"deleted_by": null,
+				"deleted_at": null,
+				"created_at": "2026-01-01T00:00:00Z",
+				"updated_at": "2026-01-01T00:00:01Z",
+				"title": "Listed link",
+				"url": "https://example.com/listed-link",
+				"metadata": {},
+				"created_by": "00000000-0000-4000-8000-000000000003",
+				"updated_by": null,
+				"project": "00000000-0000-4000-8000-000000000001",
+				"workspace": "00000000-0000-4000-8000-000000000012",
+				"issue": "00000000-0000-4000-8000-000000000005"
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/projects/00000000-0000-4000-8000-000000000001/work-items/00000000-0000-4000-8000-000000000005/links/",
+			"query": {},
+			"body": {
+				"url": "https://example.com/listed-link-later",
+				"title": "Listed link"
+			},
+			"status": 201,
+			"answer": {
+				"id": "00000000-0000-4000-8000-000000000013",
+				"deleted_by": null,
+				"deleted_at": null,
+				"created_at": "2026-01-01T00:00:02Z",
+				"updated_at": "2026-01-01T00:00:03Z",
+				"title": "Listed link",
+				"url": "https://example.com/listed-link-later",
+				"metadata": {},
+				"created_by": "00000000-0000-4000-8000-000000000003",
+				"updated_by": null,
+				"project": "00000000-0000-4000-8000-000000000001",
+				"workspace": "00000000-0000-4000-8000-000000000012",
+				"issue": "00000000-0000-4000-8000-000000000005"
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/projects/00000000-0000-4000-8000-000000000001/work-items/00000000-0000-4000-8000-000000000005/links/",
+			"query": {
+				"per_page": "100"
+			},
+			"status": 200,
+			"answer": {
+				"grouped_by": null,
+				"sub_grouped_by": null,
+				"total_count": 2,
+				"next_cursor": "text",
+				"prev_cursor": "text",
+				"next_page_results": false,
+				"prev_page_results": false,
+				"count": 2,
+				"total_pages": 1,
+				"total_results": 2,
+				"total_groups": null,
+				"next_group_offset": null,
+				"sub_total_groups": null,
+				"sub_next_group_offset": null,
+				"extra_stats": null,
+				"results": [
+					{
+						"id": "00000000-0000-4000-8000-000000000013",
+						"deleted_by": null,
+						"deleted_at": null,
+						"created_at": "2026-01-01T00:00:02Z",
+						"updated_at": "2026-01-01T00:00:03Z",
+						"title": "Listed link",
+						"url": "https://example.com/listed-link-later",
+						"metadata": {},
+						"created_by": "00000000-0000-4000-8000-000000000003",
+						"updated_by": null,
+						"project": "00000000-0000-4000-8000-000000000001",
+						"workspace": "00000000-0000-4000-8000-000000000012",
+						"issue": "00000000-0000-4000-8000-000000000005"
+					},
+					{
+						"id": "00000000-0000-4000-8000-000000000011",
+						"deleted_by": null,
+						"deleted_at": null,
+						"created_at": "2026-01-01T00:00:00Z",
+						"updated_at": "2026-01-01T00:00:01Z",
+						"title": "Listed link",
+						"url": "https://example.com/listed-link",
+						"metadata": {},
+						"created_by": "00000000-0000-4000-8000-000000000003",
+						"updated_by": null,
+						"project": "00000000-0000-4000-8000-000000000001",
+						"workspace": "00000000-0000-4000-8000-000000000012",
+						"issue": "00000000-0000-4000-8000-000000000005"
+					}
+				]
+			}
+		}
+	]
+}
