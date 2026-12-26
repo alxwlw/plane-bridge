@@ -52,7 +52,26 @@ const stateOn = (w: World, board: string) => w.miro.cardsOn(board)[0]?.card.fiel
 const statusOn = (w: World, board: string) => w.miro.cardsOn(board)[0]?.card.status;
 const unavailable = () => new MiroApiError(503, 'PATCH', '/v2/boards/{board}/app_cards/{id}');
 
+/** `setup` with a card of tenant beta for the same work item, on the same database and board. */
+async function setupWithBeta() {
+	const s = await setup();
+	const beta = world({ id: 'beta' }, s.w);
+	const betaCard = await placed(beta, 'w1');
+	const onBoard = () => s.w.miro.cardsOn(BOARD).find((c) => c.id === betaCard)?.card;
+	return { ...s, betaCard, onBoard };
+}
+
 describe('refresh', () => {
+	test("another tenant's card of the same work item is not written", async () => {
+		const s = await setupWithBeta();
+		// renamed after beta's card was written too: its row no longer matches what acme writes
+		Object.assign(s.w.plane.items.get('w1') as object, { name: 'Переименована' });
+		await refresh(s.w);
+		expect(patches(s.w.miro.calls)).toHaveLength(2);
+		expect(s.onBoard()?.title).toBe('LAB-7 Задача');
+		expect(s.w.store.cards.owner('beta', BOARD, s.betaCard)).not.toBeNull();
+	});
+
 	test('a new state reaches the cards on both boards, and the next refresh writes nothing', async () => {
 		const { w } = await setup();
 		await refresh(w);
@@ -176,6 +195,14 @@ describe('refresh', () => {
 });
 
 describe('retire', () => {
+	test("another tenant's card of the same work item is left alone", async () => {
+		const s = await setupWithBeta();
+		await retire(s.w);
+		expect(patches(s.w.miro.calls)).toHaveLength(2);
+		expect(s.onBoard()?.status).toBe('connected');
+		expect(s.w.store.cards.owner('beta', BOARD, s.betaCard)).not.toBeNull();
+	});
+
 	test('the cards turn disabled and are forgotten', async () => {
 		const s = await setup();
 		await retire(s.w);
