@@ -29,12 +29,10 @@ const names = (tapes: Map<string, Tape>) => [...tapes.keys()].map((file) => file
 const refused = (status: number) => Response.json({ detail: `${KEY} at ${ADDRESS}` }, { status });
 
 describe('a run', () => {
-	// What a run has to make of the applications, counted from what they export: their scenarios, and the files they are
-	// recorded into, of which a shared one is one for all.
+	// The files a run has to write, counted from what the applications export: a shared scenario has one for all.
 	const perApp = apps.map(({ sets }) =>
 		sets.flatMap(({ dir, scenarios }) => scenarios.map(({ name }) => tapeFile(dir, name))),
 	);
-	const scenarioCount = perApp.flat().length;
 	const tapeCount = new Set(perApp.flat()).size;
 	const orders = { 'by name': apps, 'the other way round': apps.toReversed() };
 	for (const [order, ordered] of Object.entries(orders)) {
@@ -68,7 +66,9 @@ describe('a run', () => {
 						plays++;
 					}
 			expect(problems).toEqual([]);
-			expect(plays).toBe(scenarioCount);
+			// The scenarios as the applications list them, a shared one once for each that has it. A literal on purpose: one
+			// dropped from the `sets` of an application, or listed twice, shows nowhere else.
+			expect(plays).toBe(54);
 			const text = JSON.stringify([...tapes.values()]);
 			expect(PRIVATE.filter((word) => text.includes(word))).toEqual([]);
 		});
