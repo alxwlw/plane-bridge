@@ -4,7 +4,7 @@ Plane in memory, behind HTTP, for the tests of the apps. A test drives the app's
 requests the client sends and its parsing of the answers are part of the test. The operations of the fake are compared
 with recorded answers of a live Plane.
 
-The package is private, a `devDependency` of the apps, and never part of an image.
+The package is private, is listed in the `devDependencies` of the apps only, and is never part of an image.
 
 ## Use
 
