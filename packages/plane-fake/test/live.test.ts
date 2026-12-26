@@ -1,56 +1,15 @@
-import { resolve } from 'node:path';
-
 import { path, PlaneApiError, type PlaneHttp } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
-import { type App, loadApps, record, takesOf } from '../scripts/record.ts';
+import { type App, takesOf } from '../scripts/record.ts';
 import { allowed, foreign } from '../src/clean.ts';
 import { overRecording, rehearsed } from '../src/contract.ts';
-import { differences, idOf, type Scenario, type Tape, tapeFile } from '../src/index.ts';
+import { differences, idOf, type Scenario, tapeFile } from '../src/index.ts';
 import { failure, fenced, liveStage, patient, until } from '../src/live.ts';
 import { httpOver } from '../src/server.ts';
 import { ADDRESS, type Asked, KEY, LivePlane, PRIVATE, SLUG } from './live-plane.ts';
+import { appOf, apps, clock, run } from './record-run.ts';
 
-const apps = await loadApps(resolve(import.meta.dir, '../../..'));
-
-/** Time that passes only while somebody sleeps. */
-function clock() {
-	let at = 0;
-	const slept: number[] = [];
-	return {
-		slept,
-		now: () => at,
-		sleep: (ms: number) => {
-			slept.push(ms);
-			at += ms;
-			return Promise.resolve();
-		},
-	};
-}
-
-type Options = Partial<Parameters<typeof record>[0]>;
-
-async function run(plane: LivePlane, over: Options = {}) {
-	const lines: string[] = [];
-	const tapes = new Map<string, Tape>();
-	const code = await record({
-		apps,
-		plane: { url: ADDRESS, workspace: SLUG, key: KEY },
-		fetch: plane.fetch,
-		write: (file, tape) => tapes.set(file, JSON.parse(JSON.stringify(tape)) as Tape),
-		print: (line) => lines.push(line),
-		stop: new AbortController().signal,
-		clock: clock(),
-		...over,
-	});
-	return { code, lines, tapes };
-}
-
-/** An application with these scenarios, whose client is the transport itself. */
-const appOf = (...scenarios: Scenario<PlaneHttp>[]): App => ({
-	client: (http) => http,
-	sets: [{ dir: 'recordings', scenarios: scenarios as Scenario<unknown>[] }],
-});
 const listed: Scenario<PlaneHttp> = {
 	name: 'one label is listed',
 	given: { labels: ['listed'] },
