@@ -102,9 +102,9 @@ export const itemRoutes: Route[] = [
 		path: '/projects/:project/work-items/:item/',
 		fields: ['state', 'description_html'],
 		handle: (context) => {
+			// An archived work item takes a state: accepted by the live Commercial v4.1.0, 2026-12-26. Not recorded: that it
+			// takes a description too, taken from that.
 			const item = itemOf(context);
-			// Not recorded: an archived work item is not edited (Community source, api/views/issue.py:835-836).
-			if (item.archived_at !== null) throw new Refused(404);
 			const state = text(context.body.state);
 			if (state !== null) item.state = state;
 			const html = text(context.body.description_html);

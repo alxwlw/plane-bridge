@@ -311,13 +311,15 @@ describe('work items', () => {
 		]);
 	});
 
-	test('a patch of an archived work item is 404 and changes nothing', async () => {
+	test('an archived work item takes a state and stays archived', async () => {
 		const { server, http } = seeded();
-		const item = server.addItem({ project: 'p', archived_at: '2026-10-05T00:00:00Z' });
+		const at = '2026-10-05T00:00:00Z';
+		const item = server.addItem({ project: 'p', state: 'st-done', archived_at: at });
 		const route = path`/projects/p/work-items/${item.id}/`;
-		const patch = http.request('PATCH', route, { body: { state: 'st-done' } });
-		expect(await status(patch)).toBe(404);
-		expect(item.state).toBe('st-backlog');
+		const patch = await http.request('PATCH', route, { body: { state: 'st-no' } });
+		expect(patch.status).toBe(200);
+		expect(item).toMatchObject({ state: 'st-no', archived_at: at });
+		expect(await status(http.request('GET', route))).toBe(404);
 	});
 
 	test('relations are seen from the item asked', async () => {

@@ -51,13 +51,16 @@ const state: Scenario<PlaneClient> = {
 };
 
 const stateOfArchived: Scenario<PlaneClient> = {
-	name: 'the state of an archived work item is not set',
+	name: 'the state of an archived work item is set',
 	given: {
 		items: [{ ref: 'archived', name: 'State: archived', state: 'completed', archived: true }],
 	},
 	async run(plane, w) {
-		const move = plane.setWorkItemState(w.main, idOf(w, 'archived'), w.state.started);
-		expect(await refusal(move)).toBe(404);
+		const id = idOf(w, 'archived');
+		await plane.setWorkItemState(w.main, id, w.state.cancelled);
+		// Plane shows no archived work item: it is brought back to be read.
+		await plane.unarchiveWorkItem(w.main, id);
+		expect((await plane.getWorkItem(w.main, id)).state).toBe(w.state.cancelled);
 	},
 };
 
