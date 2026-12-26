@@ -29,13 +29,22 @@ const names = (tapes: Map<string, Tape>) => [...tapes.keys()].map((file) => file
 const refused = (status: number) => Response.json({ detail: `${KEY} at ${ADDRESS}` }, { status });
 
 describe('a run', () => {
+	// What a run has to make of the applications, counted from what they export: their scenarios, and the files they are
+	// recorded into, of which a shared one is one for all.
+	const perApp = apps.map(({ sets }) =>
+		sets.flatMap(({ dir, scenarios }) => scenarios.map(({ name }) => tapeFile(dir, name))),
+	);
+	const scenarioCount = perApp.flat().length;
+	const tapeCount = new Set(perApp.flat()).size;
 	const orders = { 'by name': apps, 'the other way round': apps.toReversed() };
 	for (const [order, ordered] of Object.entries(orders)) {
 		test(`a run records every scenario and its tape plays back, the apps ${order}`, async () => {
+			expect(apps.length).toBeGreaterThan(0);
+			expect(perApp.filter((tapes) => tapes.length === 0)).toEqual([]);
 			const plane = new LivePlane();
 			const { code, lines, tapes } = await run(plane, { apps: ordered });
 			expect(lines.filter((line) => !/^(?:recorded:|made the project) /.test(line))).toEqual([
-				'31 of 31 scenarios are recorded',
+				`${tapeCount} of ${tapeCount} scenarios are recorded`,
 			]);
 			expect(code).toBe(0);
 			expect(plane.identifiers()).toEqual(['ROAD']);
@@ -59,7 +68,7 @@ describe('a run', () => {
 						plays++;
 					}
 			expect(problems).toEqual([]);
-			expect(plays).toBe(54);
+			expect(plays).toBe(scenarioCount);
 			const text = JSON.stringify([...tapes.values()]);
 			expect(PRIVATE.filter((word) => text.includes(word))).toEqual([]);
 		});
