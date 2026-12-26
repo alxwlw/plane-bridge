@@ -4,7 +4,6 @@ import type { LogEntry } from '@alxwlw/plane-kit/log';
 
 import type { Tenant } from '../src/config.ts';
 import { createApp } from '../src/index.ts';
-import { placeCardForLink } from '../src/links.ts';
 import type { TenantRuntime } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
 import { configOf } from './config-fixture.ts';
@@ -150,20 +149,19 @@ export async function placed(
 	const traces = [w.miro.calls, w.plane.calls, w.logs].map(
 		(list: unknown[]) => [list, list.length] as const,
 	);
-	const logged = w.logs.length;
 	const links = w.plane.links.get(workItemId);
 	const stored = w.plane.items.get(workItemId);
 	const project = stored === undefined ? null : w.rt.project(stored.projectId);
 	const item = project === null ? null : await w.rt.read(project, workItemId);
 	if (item === null) throw new Error(`placed: ${workItemId} cannot be read`);
-	await placeCardForLink(w.rt, w.store, item, { boardId, itemId: null }, w.log);
-	const done = w.logs.slice(logged).find((e) => e.event === 'link.card_placed');
-	if (done === undefined) throw new Error(`placed: no card for ${workItemId}`);
+	const boardName = w.miro.boards.get(boardId)?.name ?? '';
+	const done = await w.store.cards.put(w.rt, item, { boardId, boardName, near: null }, w.log);
+	if (done === null) throw new Error(`placed: no card for ${workItemId}`);
 	// cut in place: a test may hold these arrays
 	for (const [list, length] of traces) list.length = length;
 	if (links === undefined) w.plane.links.delete(workItemId);
 	else w.plane.links.set(workItemId, links);
-	return done.cardId as string;
+	return done.cardId;
 }
 
 /** The webhook of a change of the work item, as FakePlane has it now. */

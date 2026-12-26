@@ -4,40 +4,11 @@ import { Database } from 'bun:sqlite';
 
 import { Cards } from './cards.ts';
 
-export type CardRow = {
-	tenant: string;
-	boardId: string;
-	cardId: string;
-	workItemId: string;
-	projectId: string;
-	/** sha256 of the last fields written to the card; null right after creation failed half-way. */
-	fieldsHash: string | null;
-};
-
 export type SourceRow = {
 	workItemId: string;
 	projectId: string;
 	key: string;
-	cardId: string | null;
 };
-
-type CardDbRow = {
-	tenant: string;
-	board_id: string;
-	card_id: string;
-	work_item_id: string;
-	project_id: string;
-	fields_hash: string | null;
-};
-
-const toCard = (r: CardDbRow): CardRow => ({
-	tenant: r.tenant,
-	boardId: r.board_id,
-	cardId: r.card_id,
-	workItemId: r.work_item_id,
-	projectId: r.project_id,
-	fieldsHash: r.fields_hash,
-});
 
 /** SQLite state: Miro item/card links and tokens; the delivery journal of plane-app lives on the same connection. */
 export class Store {
@@ -50,6 +21,7 @@ export class Store {
 		this.#db = new Database(path, { create: true });
 		this.#db.run('PRAGMA journal_mode = WAL');
 		this.deliveries = new Deliveries(this.#db);
+		// `card_id` stays for a rollback: the former image reads it. This one keeps the sticker in `cards.item_id`.
 		this.#db.run(
 			`CREATE TABLE IF NOT EXISTS sources (
 				tenant TEXT NOT NULL,
@@ -75,26 +47,17 @@ export class Store {
 
 	getSource(tenant: string, boardId: string, itemId: string): SourceRow | null {
 		const row = this.#db
-			.query<
-				{ work_item_id: string; project_id: string; key: string; card_id: string | null },
-				[string, string, string]
-			>(
-				`SELECT work_item_id, project_id, key, card_id FROM sources
+			.query<{ work_item_id: string; project_id: string; key: string }, [string, string, string]>(
+				`SELECT work_item_id, project_id, key FROM sources
 				WHERE tenant = ? AND board_id = ? AND item_id = ?`,
 			)
 			.get(tenant, boardId, itemId);
-		return row
-			? {
-					workItemId: row.work_item_id,
-					projectId: row.project_id,
-					key: row.key,
-					cardId: row.card_id,
-				}
-			: null;
+		return row ? { workItemId: row.work_item_id, projectId: row.project_id, key: row.key } : null;
 	}
 
-	/** Upsert: a repeated conversion replaces the work item and clears the card link until it is set again. */
-	putSource(tenant: string, boardId: string, itemId: string, row: Omit<SourceRow, 'cardId'>): void {
+	/** Upsert: a repeated conversion replaces the work item. */
+	putSource(tenant: string, boardId: string, itemId: string, row: SourceRow): void {
+		// `card_id` is only the former image's; cleared so that `Cards` does not take a stale one over.
 		this.#db
 			.query(
 				`INSERT INTO sources (tenant, board_id, item_id, work_item_id, project_id, key, card_id)
@@ -104,66 +67,6 @@ export class Store {
 					key = excluded.key, card_id = NULL`,
 			)
 			.run(tenant, boardId, itemId, row.workItemId, row.projectId, row.key);
-	}
-
-	setSourceCard(tenant: string, boardId: string, itemId: string, cardId: string): void {
-		this.#db
-			.query('UPDATE sources SET card_id = ? WHERE tenant = ? AND board_id = ? AND item_id = ?')
-			.run(cardId, tenant, boardId, itemId);
-	}
-
-	/** Upsert by (boardId, cardId). */
-	putCard(row: CardRow): void {
-		this.#db
-			.query(
-				`INSERT INTO cards (board_id, card_id, tenant, work_item_id, project_id, fields_hash)
-				VALUES (?, ?, ?, ?, ?, ?)
-				ON CONFLICT (board_id, card_id) DO UPDATE SET
-					tenant = excluded.tenant, work_item_id = excluded.work_item_id,
-					project_id = excluded.project_id, fields_hash = excluded.fields_hash`,
-			)
-			.run(row.boardId, row.cardId, row.tenant, row.workItemId, row.projectId, row.fieldsHash);
-	}
-
-	/** Every card of a work item, ordered by board then card. */
-	cardsOfItem(tenant: string, workItemId: string): CardRow[] {
-		return this.#db
-			.query<CardDbRow, [string, string]>(
-				`SELECT tenant, board_id, card_id, work_item_id, project_id, fields_hash FROM cards
-				WHERE tenant = ? AND work_item_id = ? ORDER BY board_id, card_id`,
-			)
-			.all(tenant, workItemId)
-			.map(toCard);
-	}
-
-	cardOnBoard(tenant: string, workItemId: string, boardId: string): CardRow | null {
-		const row = this.#db
-			.query<CardDbRow, [string, string, string]>(
-				`SELECT tenant, board_id, card_id, work_item_id, project_id, fields_hash FROM cards
-				WHERE tenant = ? AND work_item_id = ? AND board_id = ? ORDER BY card_id LIMIT 1`,
-			)
-			.get(tenant, workItemId, boardId);
-		return row ? toCard(row) : null;
-	}
-
-	findCard(boardId: string, cardId: string): CardRow | null {
-		const row = this.#db
-			.query<CardDbRow, [string, string]>(
-				`SELECT tenant, board_id, card_id, work_item_id, project_id, fields_hash FROM cards
-				WHERE board_id = ? AND card_id = ?`,
-			)
-			.get(boardId, cardId);
-		return row ? toCard(row) : null;
-	}
-
-	setFieldsHash(boardId: string, cardId: string, hash: string): void {
-		this.#db
-			.query('UPDATE cards SET fields_hash = ? WHERE board_id = ? AND card_id = ?')
-			.run(hash, boardId, cardId);
-	}
-
-	deleteCard(boardId: string, cardId: string): void {
-		this.#db.query('DELETE FROM cards WHERE board_id = ? AND card_id = ?').run(boardId, cardId);
 	}
 
 	getMiroToken(teamId: string): string | null {

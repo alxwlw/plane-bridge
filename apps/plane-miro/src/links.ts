@@ -1,10 +1,7 @@
 import type { Log } from '@alxwlw/plane-kit/log';
-import { isRetryable } from '@alxwlw/plane-kit/queue';
 
-import { boardLink, cardFor, fieldsHash, linkTitle } from './cards.ts';
-import { besidePlace } from './convert.ts';
+import { eachBoard } from './cards.ts';
 import { findMiroLinks, type MiroLink } from './miro/link.ts';
-import { MiroApiError, MiroNotConnected } from './miro/rest.ts';
 import type { PlaneEvent } from './plane/webhook.ts';
 import type { SeenWorkItem, TenantRuntime } from './runtime.ts';
 import type { Store } from './store.ts';
@@ -35,29 +32,21 @@ async function placeAll(
 ): Promise<void> {
 	const workItem = await eligible(rt, event, links);
 	if (workItem === null) return;
-	// One link's failure must not cost the others their card; a retryable one is thrown after the rest were tried
-	// (the boards already placed are idempotent on the retry).
-	let retry: unknown;
-	let failed = false;
-	for (const link of links) {
-		try {
-			await placeCardForLink(rt, store, workItem, link, log);
-		} catch (error) {
-			if (isRetryable(error)) {
-				if (!failed) retry = error;
-				failed = true;
-			} else if (error instanceof MiroApiError) {
-				log({
-					event: 'link.card_failed',
-					level: 'error',
-					tenant: rt.tenant.id,
-					boardId: link.boardId,
-					status: error.status,
-				});
-			} else throw error;
-		}
-	}
-	if (failed) throw retry;
+	// The boards already placed are idempotent on the retry of a retryable failure.
+	await eachBoard(
+		rt,
+		links,
+		(link) => placeCardForLink(rt, store, workItem, link, log),
+		(link, status) =>
+			log({
+				event: 'link.card_failed',
+				level: 'error',
+				tenant: rt.tenant.id,
+				boardId: link.boardId,
+				status,
+			}),
+		log,
+	);
 }
 
 export function handleCommentLinks(
@@ -86,68 +75,32 @@ export function handleLinkCreated(
 }
 
 /**
- * One board link → one card of the work item on that board. A card already there is not duplicated, but its
- * link is still ensured: a retry after a failed createLink must not end on «card exists» with no link. A board
- * of another Miro team (or one whose reply names no team) gets nothing, only a log line.
+ * One board link → one card of the work item on that board. A card already there is not duplicated, but it is
+ * brought up to date and its link is ensured: a retry after a failed createLink must not end on «card exists» with
+ * no link. A board of another Miro team (or one whose reply names no team) gets nothing, only a log line.
  */
-export async function placeCardForLink(
+async function placeCardForLink(
 	rt: TenantRuntime,
 	store: Store,
 	workItem: SeenWorkItem,
 	link: MiroLink,
 	log: Log,
 ): Promise<void> {
-	try {
-		const board = await rt.miro.getBoard(link.boardId);
-		if (board === null) {
-			log({
-				event: 'link.board_no_access',
-				level: 'warn',
-				tenant: rt.tenant.id,
-				boardId: link.boardId,
-			});
-			return;
-		}
-		// Probe: another team's public board answers 200 too; a card there would carry the item out of the tenant.
-		if (board.teamId !== rt.tenant.miroTeamId) {
-			log({
-				event: 'link.board_other_team',
-				level: 'warn',
-				tenant: rt.tenant.id,
-				boardId: link.boardId,
-			});
-			return;
-		}
-		const item = link.itemId === null ? null : await rt.miro.getItem(link.boardId, link.itemId);
-		const existing = store.cardOnBoard(rt.tenant.id, workItem.id, link.boardId);
-		let cardId: string;
-		if (existing !== null) cardId = existing.cardId;
-		else {
-			const card = await cardFor(rt, workItem);
-			const place = item === null ? { x: 0, y: 0, parentId: null } : besidePlace(item);
-			cardId = await rt.miro.createAppCard(link.boardId, card, place);
-			store.putCard({
-				tenant: rt.tenant.id,
-				boardId: link.boardId,
-				cardId,
-				workItemId: workItem.id,
-				projectId: workItem.projectId,
-				fieldsHash: fieldsHash(card),
-			});
-		}
-		const frameId = item === null ? null : item.type === 'frame' ? item.id : item.parentId;
-		const title = await linkTitle(rt, link.boardId, board.name, frameId);
-		await rt.plane.createLink(workItem, {
-			url: boardLink(link.boardId, cardId),
-			title,
-		});
-		log({ event: 'link.card_placed', tenant: rt.tenant.id, boardId: link.boardId, cardId });
-	} catch (error) {
-		if (error instanceof MiroNotConnected) {
-			log({ event: 'miro.not_connected', level: 'error', tenant: rt.tenant.id });
-			return;
-		}
-		// Retryable errors (isRetryable) go to the queue as they are.
-		throw error;
+	const { boardId } = link;
+	const board = await rt.miro.getBoard(boardId);
+	if (board === null) {
+		log({ event: 'link.board_no_access', level: 'warn', tenant: rt.tenant.id, boardId });
+		return;
 	}
+	// Probe: another team's public board answers 200 too; a card there would carry the item out of the tenant.
+	if (board.teamId !== rt.tenant.miroTeamId) {
+		log({ event: 'link.board_other_team', level: 'warn', tenant: rt.tenant.id, boardId });
+		return;
+	}
+	const near = link.itemId === null ? null : await rt.miro.getItem(boardId, link.itemId);
+	const spot = { boardId, boardName: board.name, near };
+	const done = await store.cards.put(rt, workItem, spot, log);
+	// null: the work item vanished while its card was being placed
+	if (done !== null)
+		log({ event: 'link.card_placed', tenant: rt.tenant.id, boardId, cardId: done.cardId });
 }

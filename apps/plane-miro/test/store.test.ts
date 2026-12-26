@@ -17,98 +17,27 @@ function tmpPath(): string {
 	return join(dir, 'state.sqlite');
 }
 
-describe('Store: источники, карточки, токены', () => {
-	test('источник: сначала задача, потом карточка', () => {
+describe('Store: источники, токены', () => {
+	test('источник читается только своим тенантом', () => {
 		const s = new Store(':memory:');
 		s.putSource('acme', 'uXjVb1=', '101', { workItemId: 'w1', projectId: 'p1', key: 'LAB-1' });
 		expect(s.getSource('acme', 'uXjVb1=', '101')).toEqual({
 			workItemId: 'w1',
 			projectId: 'p1',
 			key: 'LAB-1',
-			cardId: null,
 		});
-		s.setSourceCard('acme', 'uXjVb1=', '101', '900');
-		expect(s.getSource('acme', 'uXjVb1=', '101')?.cardId).toBe('900');
 		expect(s.getSource('beta', 'uXjVb1=', '101')).toBeNull();
 	});
 
-	test('повторный putSource заменяет задачу и сбрасывает карточку', () => {
+	test('повторный putSource заменяет задачу', () => {
 		const s = new Store(':memory:');
 		s.putSource('acme', 'uXjVb1=', '101', { workItemId: 'w1', projectId: 'p1', key: 'LAB-1' });
-		s.setSourceCard('acme', 'uXjVb1=', '101', '900');
 		s.putSource('acme', 'uXjVb1=', '101', { workItemId: 'w2', projectId: 'p2', key: 'LAB-2' });
 		expect(s.getSource('acme', 'uXjVb1=', '101')).toEqual({
 			workItemId: 'w2',
 			projectId: 'p2',
 			key: 'LAB-2',
-			cardId: null,
 		});
-	});
-
-	test('карточки задачи видит только свой тенант', () => {
-		const s = new Store(':memory:');
-		s.putCard({
-			tenant: 'acme',
-			boardId: 'uXjVb1=',
-			cardId: '900',
-			workItemId: 'w1',
-			projectId: 'p1',
-			fieldsHash: null,
-		});
-		s.putCard({
-			tenant: 'acme',
-			boardId: 'uXjVb2=',
-			cardId: '901',
-			workItemId: 'w1',
-			projectId: 'p1',
-			fieldsHash: null,
-		});
-		expect(
-			s
-				.cardsOfItem('acme', 'w1')
-				.map((c) => c.cardId)
-				.sort(),
-		).toEqual(['900', '901']);
-		expect(s.cardsOfItem('beta', 'w1')).toEqual([]);
-		expect(s.cardOnBoard('acme', 'w1', 'uXjVb2=')?.cardId).toBe('901');
-		expect(s.cardOnBoard('beta', 'w1', 'uXjVb2=')).toBeNull();
-	});
-
-	test('putCard — upsert по (доска, карточка)', () => {
-		const s = new Store(':memory:');
-		const row = {
-			tenant: 'acme',
-			boardId: 'uXjVb1=',
-			cardId: '900',
-			workItemId: 'w1',
-			projectId: 'p1',
-			fieldsHash: null,
-		};
-		s.putCard(row);
-		s.putCard({ ...row, workItemId: 'w2', projectId: 'p2', fieldsHash: 'h9' });
-		expect(s.findCard('uXjVb1=', '900')).toEqual({
-			...row,
-			workItemId: 'w2',
-			projectId: 'p2',
-			fieldsHash: 'h9',
-		});
-		expect(s.cardsOfItem('acme', 'w1')).toEqual([]);
-	});
-
-	test('хеш полей и удаление карточки', () => {
-		const s = new Store(':memory:');
-		s.putCard({
-			tenant: 'acme',
-			boardId: 'uXjVb1=',
-			cardId: '900',
-			workItemId: 'w1',
-			projectId: 'p1',
-			fieldsHash: null,
-		});
-		s.setFieldsHash('uXjVb1=', '900', 'h1');
-		expect(s.findCard('uXjVb1=', '900')?.fieldsHash).toBe('h1');
-		s.deleteCard('uXjVb1=', '900');
-		expect(s.findCard('uXjVb1=', '900')).toBeNull();
 	});
 
 	test('токен Miro команды заменяется новым', () => {

@@ -18,7 +18,7 @@ const commentWithBoardLink: Extract<PlaneEvent, { kind: 'comment.created' }> = {
 const cardIds = (w: World) => w.miro.cardsOn(BOARD).map((c) => c.id);
 
 describe('a card deleted on the board while the work item stayed the same', () => {
-	test.failing('"To Plane" on its sticker again puts a new card', async () => {
+	test('"To Plane" on its sticker again puts a new card', async () => {
 		const w = world({ keepSource: true });
 		const convert = async () => {
 			const request = { boardId: BOARD, boardName: 'Доска', projectId: 'p1', author: 'Аня' };
@@ -39,7 +39,7 @@ describe('a card deleted on the board while the work item stayed the same', () =
 		]);
 	});
 
-	test.failing('a new board link puts a new card', async () => {
+	test('a new board link puts a new card', async () => {
 		const w = world({ keepSource: true });
 		seedItem(w.plane, 'w1');
 		const old = await placed(w, 'w1');
@@ -55,7 +55,7 @@ describe('a card deleted on the board while the work item stayed the same', () =
 		});
 	});
 
-	test.failing('a board link takes the card that is still there', async () => {
+	test('a board link takes the card that is still there', async () => {
 		const w = world({ keepSource: true });
 		seedItem(w.plane, 'w1');
 		for (const itemId of ['101', '102']) {

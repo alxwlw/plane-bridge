@@ -2,11 +2,12 @@ import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { readDelivery } from '@alxwlw/plane-app/webhook';
 import { describe, expect, test } from 'bun:test';
 
-import { handleCommentLinks, handleLinkCreated, placeCardForLink } from '../src/links.ts';
+import { convertItems } from '../src/convert.ts';
+import { handleCommentLinks, handleLinkCreated } from '../src/links.ts';
 import { MiroApiError, MiroNotConnected } from '../src/miro/rest.ts';
 import { type PlaneEvent, parsePlaneDelivery } from '../src/plane/webhook.ts';
 import { fixture } from './fixtures.ts';
-import { BOARD, cardUrl, seedItem, synced, world } from './world.ts';
+import { BOARD, cardUrl, gateCreateAppCard, seedItem, synced, world } from './world.ts';
 
 type Commented = Extract<PlaneEvent, { kind: 'comment.created' }>;
 type Linked = Extract<PlaneEvent, { kind: 'link.created' }>;
@@ -124,6 +125,21 @@ describe('handleCommentLinks', () => {
 		expect(w.plane.links.get('w1')).toHaveLength(1);
 	});
 
+	test('на доске, где карточку задачи поставил convert, обновляется она, вторая не ставится', async () => {
+		const w = setup();
+		const request = { boardId: BOARD, boardName: 'Доска', projectId: 'p1', author: 'Аня' };
+		await convertItems(w.rt, w.store, { ...request, itemIds: ['101'] }, w.log);
+		w.plane.items.get('fake-w-1')!.stateId = 's-started';
+		await handleCommentLinks(
+			w.rt,
+			w.store,
+			commented(href(BOARD), { workItemId: 'fake-w-1' }),
+			w.log,
+		);
+		expect(w.miro.calls.filter((c) => c === 'createAppCard')).toHaveLength(1);
+		expect(w.miro.cardsOn(BOARD).map((c) => c.card.fields[0]?.value)).toEqual(['In Progress']);
+	});
+
 	test('повтор после сбоя createLink → вторая карточка не ставится, ссылка создаётся', async () => {
 		const w = setup();
 		w.plane.failNext('createLink', new PlaneApiError(503, 'POST', '/links/'));
@@ -232,6 +248,42 @@ describe('handleCommentLinks', () => {
 		expect(w.logs).toContainEqual({ event: 'miro.not_connected', level: 'error', tenant: 'acme' });
 	});
 
+	test('Miro не подключён, ссылок три → одна строка miro.not_connected', async () => {
+		const w = setup();
+		w.miro.addBoard('uXjVb3=', 'Третья');
+		for (let i = 0; i < 3; i++) w.miro.failNext('getBoard', new MiroNotConnected());
+		const html = href(BOARD) + href(BOARD2) + href('uXjVb3=');
+		await handleCommentLinks(w.rt, w.store, commented(html), w.log);
+		expect(w.logs).toEqual([{ event: 'miro.not_connected', level: 'error', tenant: 'acme' }]);
+		expect(w.miro.calls).toEqual(['getBoard']);
+	});
+
+	test('ответ Miro без id карточки → link.card_failed, вторая доска получает карточку', async () => {
+		const w = setup();
+		const path = '/v2/boards/{board}/app_cards';
+		w.miro.failNext('createAppCard', new MiroApiError(201, 'POST', path, 'response has no id'));
+		await handleCommentLinks(w.rt, w.store, commented(href(BOARD) + href(BOARD2)), w.log);
+		expect(w.logs).toContainEqual({
+			event: 'link.card_failed',
+			level: 'error',
+			tenant: 'acme',
+			boardId: BOARD,
+			status: 201,
+		});
+		expect(w.miro.cardsOn(BOARD2)).toHaveLength(1);
+	});
+
+	test('задача пропала, пока ставилась карточка → строки link.card_placed нет, исключения нет', async () => {
+		const w = setup();
+		const gate = gateCreateAppCard(w.miro);
+		const pending = handleCommentLinks(w.rt, w.store, commented(href(BOARD)), w.log);
+		await gate.entered;
+		w.plane.items.delete('w1');
+		gate.open();
+		await pending;
+		expect(w.logs).toEqual([]);
+	});
+
 	test('повторяемая ошибка Miro на первой ссылке: вторая доска получает карточку, ошибка уходит наружу', async () => {
 		const w = setup();
 		w.miro.failNext('createAppCard', new MiroApiError(503, 'POST', '/v2/boards/{board}/app_cards'));
@@ -326,16 +378,5 @@ describe('handleLinkCreated', () => {
 			y: 20,
 			parentId: '77',
 		});
-	});
-});
-
-describe('placeCardForLink', () => {
-	test('вызывается напрямую: карточка и ссылка', async () => {
-		const w = setup();
-		const stored = w.plane.items.get('w1');
-		const item = stored === undefined ? null : w.rt.visible(stored);
-		if (item === null) throw new Error('seed');
-		await placeCardForLink(w.rt, w.store, item, { boardId: BOARD, itemId: null }, w.log);
-		expect(w.miro.cardsOn(BOARD)).toHaveLength(1);
 	});
 });

@@ -372,11 +372,31 @@ describe('convertItems', () => {
 		expect(w.plane.links.size).toBe(0);
 	});
 
-	test('карточка уже показывает задачу как есть → не обновляется', async () => {
+	test('первый convert карточку не переписывает, повтор переписывает один раз', async () => {
 		const w = world({ keepSource: true });
 		await convertItems(w.rt, w.store, req(['101']), w.log);
-		await convertItems(w.rt, w.store, req(['101']), w.log);
 		expect(w.miro.calls).not.toContain('updateAppCard');
+		await convertItems(w.rt, w.store, req(['101']), w.log);
+		expect(w.miro.calls.filter((c) => c === 'updateAppCard')).toHaveLength(1);
+	});
+
+	test('доска стала только для чтения → повтор board_no_access; доступ вернули → та же карточка', async () => {
+		const w = world({ keepSource: true });
+		const first = (await convertItems(w.rt, w.store, req(['101']), w.log))[0];
+		w.miro.failNext('updateAppCard', new MiroApiError(403, 'PATCH', '/v2/boards/x/app_cards/1'));
+		expect((await convertItems(w.rt, w.store, req(['101']), w.log))[0]).toMatchObject({
+			error: 'board_no_access',
+		});
+		expect((await convertItems(w.rt, w.store, req(['101']), w.log))[0]).toEqual(first);
+		expect(w.miro.cardsOn(BOARD)).toHaveLength(1);
+	});
+
+	test('Miro ответила без id карточки → miro_failed', async () => {
+		const w = world();
+		w.miro.failNext('createAppCard', new MiroApiError(201, 'POST', '/a', 'response has no id'));
+		expect((await convertItems(w.rt, w.store, req(['101']), w.log))[0]).toMatchObject({
+			error: 'miro_failed',
+		});
 	});
 
 	test('статус сменился, пока ставилась карточка, а ссылка не встала → повтор обновляет карточку', async () => {
@@ -655,12 +675,12 @@ describe('convertItems', () => {
 		expect(b[0]).toMatchObject({ error: 'not_found' });
 	});
 
-	test('403, пришедший не от Miro, не становится board_no_access', async () => {
+	test('403, пришедший не от Miro, не становится board_no_access: это plane_failed', async () => {
 		const w = world();
 		w.miro.failNext('createAppCard', new PlaneApiError(403, 'POST', '/x'));
 		expect((await convertItems(w.rt, w.store, req(['101']), w.log))[0]).toMatchObject({
 			ok: false,
-			error: 'miro_failed',
+			error: 'plane_failed',
 		});
 	});
 
