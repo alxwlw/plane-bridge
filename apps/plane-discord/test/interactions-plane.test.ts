@@ -21,6 +21,7 @@ import {
 	THREAD,
 	type World,
 } from './interactions-world.ts';
+import { setMembers } from './fake-plane.ts';
 
 const slash = (w: World, key: unknown) =>
 	w.ask(
@@ -33,19 +34,23 @@ const slash = (w: World, key: unknown) =>
 	);
 
 function seed(w: World, assignees: string[] = []) {
-	w.plane.states.set(P_LAB, [{ id: 's-doing', name: 'В работе', group: 'started' }]);
-	w.plane.members = [{ id: 'plane-user-2', displayName: 'Мира', avatarUrl: null }];
-	w.plane.items.set('w40', {
+	const { server } = w.plane;
+	server.addState({ id: 's-doing', project: P_LAB, name: 'В работе', group: 'started' });
+	setMembers(w.plane, { id: 'plane-user-2', displayName: 'Мира', avatarUrl: null });
+	server.addItem({
 		id: 'w40',
-		projectId: P_LAB,
-		sequenceId: 40,
+		project: P_LAB,
+		sequence_id: 40,
 		name: 'Починить вход',
-		stateId: 's-doing',
+		state: 's-doing',
 		assignees,
 		priority: 'urgent',
-		descriptionHtml: null,
 	});
 }
+
+/** A work item of the hidden project. */
+const seedSecret = (w: World) =>
+	w.plane.server.addItem({ id: 'wz', project: P_HIDDEN, sequence_id: 7, name: 'Секретная задача' });
 
 describe('/plane KEY: two hosts', () => {
 	test('the card links to the web address', async () => {
@@ -116,16 +121,7 @@ describe('/plane KEY', () => {
 
 	test('ключ скрытого проекта → как несуществующий', async () => {
 		const w = await setup();
-		w.plane.items.set('wz', {
-			id: 'wz',
-			projectId: P_HIDDEN,
-			sequenceId: 7,
-			name: 'Секретная задача',
-			stateId: 's',
-			assignees: [],
-			priority: 'none',
-			descriptionHtml: null,
-		});
+		seedSecret(w);
 		await slash(w, 'ZEN-7');
 		await w.settle();
 		expect(w.discord.callsOf('editOriginal')).toEqual([]);
@@ -177,11 +173,10 @@ describe('/plane KEY', () => {
 		expect(embed.fields[1].value).toBe(`<@${LINKED}>, Мира, кто-то`);
 	});
 
-	test('нет состояния и пустое имя участника → «—» и «кто-то»', async () => {
+	test('нет состояния и неизвестный участник → «—» и «кто-то»', async () => {
 		const w = await setup();
-		seed(w, ['plane-user-2']);
-		w.plane.members = [{ id: 'plane-user-2', displayName: '', avatarUrl: null }];
-		w.plane.states.set(P_LAB, []);
+		seed(w, ['plane-user-3']);
+		w.plane.server.states.clear();
 		await slash(w, 'LAB-40');
 		await w.settle();
 		const embed = (w.discord.callsOf('editOriginal')[0]?.[1] as { embeds: any[] }).embeds[0];
@@ -275,8 +270,8 @@ describe('/plane KEY', () => {
 		seed(w);
 		await slash(w, 'LAB-40');
 		await w.settle();
-		w.plane.states.get(P_LAB)?.push({ id: 's-new', name: 'Ревью', group: 'started' });
-		w.plane.items.get('w40')!.stateId = 's-new';
+		w.plane.server.addState({ id: 's-new', project: P_LAB, name: 'Ревью', group: 'started' });
+		w.plane.server.items.get('w40')!.state = 's-new';
 		await slash(w, 'LAB-40');
 		await w.settle();
 		const embed = (w.discord.callsOf('editOriginal')[1]?.[1] as { embeds: any[] }).embeds[0];
@@ -286,16 +281,7 @@ describe('/plane KEY', () => {
 
 	test('нет такого ключа и скрытый проект → ровно одна запись лога ix.done/not_found, без текстов', async () => {
 		const w = await setup();
-		w.plane.items.set('wz', {
-			id: 'wz',
-			projectId: P_HIDDEN,
-			sequenceId: 7,
-			name: 'Секретная задача',
-			stateId: 's',
-			assignees: [],
-			priority: 'none',
-			descriptionHtml: null,
-		});
+		seedSecret(w);
 		await slash(w, 'LAB-99');
 		await slash(w, 'ZEN-7');
 		await w.settle();
@@ -322,9 +308,7 @@ describe('/plane KEY', () => {
 	test('без исполнителей, которых нужно называть, участники не спрашиваются', async () => {
 		const w = await setup();
 		seed(w, ['plane-user-1']);
-		w.plane.listMembers = async () => {
-			throw new PlaneApiError(503, 'GET', '/x');
-		};
+		w.plane.failNext('listMembers', new PlaneApiError(503, 'GET', '/x'));
 		await slash(w, 'LAB-40');
 		await w.settle();
 		const embed = (w.discord.callsOf('editOriginal')[0]?.[1] as { embeds: any[] }).embeds[0];
@@ -340,10 +324,11 @@ describe('/plane KEY', () => {
 	test('участники запрашиваются один раз на карточку, сколько бы ни было неизвестных исполнителей', async () => {
 		const w = await setup();
 		seed(w, ['plane-user-2', 'plane-user-3']);
-		w.plane.members = [
+		setMembers(
+			w.plane,
 			{ id: 'plane-user-2', displayName: 'Мира', avatarUrl: null },
 			{ id: 'plane-user-3', displayName: 'Дана', avatarUrl: null },
-		];
+		);
 		await slash(w, 'LAB-40');
 		await w.settle();
 		const embed = (w.discord.callsOf('editOriginal')[0]?.[1] as { embeds: any[] }).embeds[0];
@@ -356,12 +341,12 @@ describe('/plane KEY', () => {
 	test('markdown в имени состояния и исполнителя приходит в поля экранированным', async () => {
 		const w = await setup();
 		seed(w, ['plane-user-2']);
-		w.plane.members = [
-			{ id: 'plane-user-2', displayName: '**Мира** [x](https://example.com)', avatarUrl: null },
-		];
-		w.plane.states.set(P_LAB, [
-			{ id: 's-doing', name: '[x](https://example.com) **жирно**', group: 'started' },
-		]);
+		setMembers(w.plane, {
+			id: 'plane-user-2',
+			displayName: '**Мира** [x](https://example.com)',
+			avatarUrl: null,
+		});
+		w.plane.server.states.get('s-doing')!.name = '[x](https://example.com) **жирно**';
 		await slash(w, 'LAB-40');
 		await w.settle();
 		const embed = (w.discord.callsOf('editOriginal')[0]?.[1] as { embeds: any[] }).embeds[0];
@@ -408,10 +393,9 @@ describe('/plane KEY', () => {
 describe('/plane KEY in English', () => {
 	test('card command in English', async () => {
 		const w = await setup({ locale: 'en' });
-		seed(w, ['plane-user-2', 'plane-user-3']);
-		w.plane.members = [{ id: 'plane-user-2', displayName: '', avatarUrl: null }];
-		w.plane.items.get('w40')!.name = 'Fix login';
-		w.plane.states.set(P_LAB, [{ id: 's-doing', name: 'Doing', group: 'started' }]);
+		seed(w, ['plane-user-3', 'plane-user-4']);
+		w.plane.server.items.get('w40')!.name = 'Fix login';
+		w.plane.server.states.get('s-doing')!.name = 'Doing';
 		await slash(w, 'LAB-40');
 		await w.settle();
 		const [, payload] = w.discord.callsOf('editOriginal')[0] as [string, { embeds: any[] }];
@@ -463,7 +447,7 @@ describe('hiddenLabels: задача со скрытой меткой отвеч
 	const labelled = async () => {
 		const w = await setup();
 		seed(w);
-		w.plane.items.get('w40')!.labels = [LABEL];
+		w.plane.server.items.get('w40')!.labels = [LABEL];
 		hide(w);
 		return w;
 	};
@@ -501,12 +485,7 @@ describe('hiddenLabels: задача со скрытой меткой отвеч
 
 	test('/plane-link на тред, привязанный к скрытой меткой задаче: её ключ не называется', async () => {
 		const w = await labelled();
-		w.plane.items.set('w41', {
-			...w.plane.items.get('w40')!,
-			id: 'w41',
-			sequenceId: 41,
-			labels: [],
-		});
+		w.plane.server.addItem({ id: 'w41', project: P_LAB, sequence_id: 41, name: 'Другая' });
 		w.links.bind({
 			tenant: 'initech',
 			workItemId: 'w40',
@@ -529,19 +508,22 @@ describe('hiddenLabels: задача со скрытой меткой отвеч
 		expect(edits(w)).toEqual(['Задача не найдена.']);
 		expect(w.discord.callsOf('sendMessage')).toEqual([]);
 		expect(w.discord.callsOf('startThreadFromMessage')).toEqual([]);
-		expect(w.plane.createdItems).toEqual([]);
+		expect(w.plane.server.createdItems).toEqual([]);
 	});
 
 	test('задача найдена по external_id и уже скрыта: «не найдена», ни ключа, ни треда', async () => {
 		const w = await labelled();
-		Object.assign(w.plane.items.get('w40')!, { externalSource: 'discord', externalId: MSG });
+		Object.assign(w.plane.server.items.get('w40')!, {
+			external_source: 'discord',
+			external_id: MSG,
+		});
 		const { customId } = await open(w);
 		await submitCreate(w, customId, { title: 'Другое' });
 		await w.settle();
 		expect(edits(w)).toEqual(['Задача не найдена.']);
 		expect(w.discord.callsOf('sendMessage')).toEqual([]);
 		expect(w.discord.callsOf('startThreadFromMessage')).toEqual([]);
-		expect(w.plane.createdItems).toEqual([]);
+		expect(w.plane.server.createdItems).toEqual([]);
 	});
 });
 
@@ -550,7 +532,7 @@ describe('тред из ответа бота: связь человека не 
 		const w = await setup();
 		const startThread = w.discord.startThreadFromMessage.bind(w.discord);
 		w.discord.startThreadFromMessage = async (channelId, messageId, name) => {
-			const itemId = w.plane.createdItems[0]!.id;
+			const itemId = w.plane.server.createdItems[0]!.id;
 			w.links.bind({
 				tenant: 'initech',
 				workItemId: itemId,
@@ -563,7 +545,7 @@ describe('тред из ответа бота: связь человека не 
 		const { customId } = await open(w, { channel: { id: MAPPED, type: 0 } });
 		await submitCreate(w, customId, { title: 'T' });
 		await w.settle();
-		const itemId = w.plane.createdItems[0]!.id;
+		const itemId = w.plane.server.createdItems[0]!.id;
 		expect(w.links.ofItem('initech', itemId).map((l) => l.threadId)).toEqual([THREAD]);
 		expect(w.logs.filter((l) => l.event === 'thread.not_bound')).toEqual([
 			{

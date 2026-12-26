@@ -45,8 +45,7 @@ const calls = (discord: FakeDiscord): string[] => discord.calls.map((c) => JSON.
 function notifyWorld() {
 	const channels = [route(FORUM)];
 	const w = notifySetup(channels, { ...notifyTenantOf(channels), locale: DEFAULT_LOCALE });
-	const item = w.plane.items.get(ITEM)!;
-	w.plane.items.set(ITEM, { ...item, name: 'Title' });
+	w.plane.server.items.get(ITEM)!.name = 'Title';
 	return w;
 }
 
@@ -70,7 +69,6 @@ describe('a tenant without locale sends no Cyrillic', () => {
 	test('discord: a Plane comment on a work item with a thread is relayed in English', async () => {
 		const w = notifyWorld();
 		bindThread(w.links, FORUM, '140000000000000001');
-		w.plane.members = [{ id: ID(98), displayName: '', avatarUrl: null }];
 		await runAll(await w.notify(comment(`<p>Looks good ${mentionTag(ID(98))}</p>`, BOB)));
 		expect(w.discord.callsOf('executeWebhook')).toHaveLength(1);
 		expectEnglishOnly(calls(w.discord), '@someone');
@@ -84,17 +82,17 @@ describe('a tenant without locale sends no Cyrillic', () => {
 		});
 		const submit = await submitCreate(w, customId, { title: 'Fix login', description: 'Details' });
 		await w.settle();
-		expect(w.plane.createdItems).toHaveLength(1);
+		expect(w.plane.server.createdItems).toHaveLength(1);
 		expect(submit.status).toBe(200);
 		const bodies = [
 			JSON.stringify(body),
 			JSON.stringify(submit.body),
-			JSON.stringify(w.plane.createdItems),
+			JSON.stringify(w.plane.server.createdItems),
 			...calls(w.discord),
 		];
 		expectEnglishOnly(bodies, 'Plane work item');
 		expect(bodies.some((b) => b.includes('From Discord'))).toBe(true);
-		expect(w.plane.createdItems[0]?.projectId).toBe(P_LAB);
+		expect(w.plane.server.createdItems[0]?.project).toBe(P_LAB);
 	});
 
 	test('discord: a command registered in Russian before the default flipped dispatches and answers in English', async () => {
@@ -107,11 +105,11 @@ describe('a tenant without locale sends no Cyrillic', () => {
 		expect(body.data.title).toBe('Plane work item');
 		const submit = await submitCreate(w, customId, { title: 'Fix login', description: 'Details' });
 		await w.settle();
-		expect(w.plane.createdItems).toHaveLength(1);
+		expect(w.plane.server.createdItems).toHaveLength(1);
 		const bodies = [
 			JSON.stringify(body),
 			JSON.stringify(submit.body),
-			JSON.stringify(w.plane.createdItems),
+			JSON.stringify(w.plane.server.createdItems),
 			...calls(w.discord),
 		];
 		expectEnglishOnly(bodies, 'From Discord');
@@ -119,16 +117,19 @@ describe('a tenant without locale sends no Cyrillic', () => {
 
 	test('discord: /plane answers with an English card', async () => {
 		const w = await interactionsWorld();
-		w.plane.states.set(P_LAB, [{ id: 's-doing', name: 'In Progress', group: 'started' }]);
-		w.plane.items.set('w40', {
+		w.plane.server.addState({
+			id: 's-doing',
+			project: P_LAB,
+			name: 'In Progress',
+			group: 'started',
+		});
+		w.plane.server.addItem({
 			id: 'w40',
-			projectId: P_LAB,
-			sequenceId: 40,
+			project: P_LAB,
+			sequence_id: 40,
 			name: 'Fix login',
-			stateId: 's-doing',
-			assignees: [],
+			state: 's-doing',
 			priority: 'urgent',
-			descriptionHtml: null,
 		});
 		const res = await w.ask(
 			chatInputPayload({

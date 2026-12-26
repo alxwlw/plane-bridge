@@ -1,0 +1,113 @@
+{
+	"recorded": {
+		"edition": "PLANE_COMMERCIAL",
+		"version": "v4.1.0",
+		"at": "2026-12-26"
+	},
+	"world": {
+		"main": "00000000-0000-4000-8000-000000000001",
+		"other": "00000000-0000-4000-8000-000000000002",
+		"me": "00000000-0000-4000-8000-000000000003",
+		"missing": "00000000-0000-4000-8000-000000000004",
+		"identifier": "ZZFAKE",
+		"id": {},
+		"key": {},
+		"state": {
+			"backlog": "00000000-0000-4000-8000-000000000005",
+			"unstarted": "00000000-0000-4000-8000-000000000006",
+			"started": "00000000-0000-4000-8000-000000000007",
+			"completed": "00000000-0000-4000-8000-000000000008",
+			"cancelled": "00000000-0000-4000-8000-000000000009"
+		}
+	},
+	"exchanges": [
+		{
+			"method": "POST",
+			"path": "/projects/00000000-0000-4000-8000-000000000001/labels/",
+			"query": {},
+			"body": {
+				"name": "made-once",
+				"color": "#d9534f"
+			},
+			"status": 201,
+			"answer": {
+				"id": "00000000-0000-4000-8000-000000000010",
+				"deleted_by": null,
+				"deleted_at": null,
+				"created_at": "2026-01-01T00:00:00Z",
+				"updated_at": "2026-01-01T00:00:01Z",
+				"name": "made-once",
+				"description": "",
+				"color": "#d9534f",
+				"sort_order": 0,
+				"external_source": null,
+				"external_id": null,
+				"created_by": "00000000-0000-4000-8000-000000000003",
+				"updated_by": null,
+				"workspace": "00000000-0000-4000-8000-000000000011",
+				"project": "00000000-0000-4000-8000-000000000001",
+				"parent": null
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/projects/00000000-0000-4000-8000-000000000001/labels/",
+			"query": {
+				"per_page": "100"
+			},
+			"status": 200,
+			"answer": {
+				"grouped_by": null,
+				"sub_grouped_by": null,
+				"total_count": 1,
+				"next_cursor": "text",
+				"prev_cursor": "text",
+				"next_page_results": false,
+				"prev_page_results": false,
+				"count": 1,
+				"total_pages": 1,
+				"total_results": 1,
+				"total_groups": null,
+				"next_group_offset": null,
+				"sub_total_groups": null,
+				"sub_next_group_offset": null,
+				"extra_stats": null,
+				"results": [
+					{
+						"id": "00000000-0000-4000-8000-000000000010",
+						"deleted_by": null,
+						"deleted_at": null,
+						"created_at": "2026-01-01T00:00:00Z",
+						"updated_at": "2026-01-01T00:00:01Z",
+						"name": "made-once",
+						"description": "",
+						"color": "#d9534f",
+						"sort_order": 0,
+						"external_source": null,
+						"external_id": null,
+						"created_by": "00000000-0000-4000-8000-000000000003",
+						"updated_by": null,
+						"workspace": "00000000-0000-4000-8000-000000000011",
+						"project": "00000000-0000-4000-8000-000000000001",
+						"parent": null
+					}
+				]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/projects/00000000-0000-4000-8000-000000000001/labels/",
+			"query": {},
+			"body": {
+				"name": "made-once",
+				"color": "#d9534f"
+			},
+			"status": 409,
+			"answer": {
+				"error": "text",
+				"id": "00000000-0000-4000-8000-000000000010",
+				"name": "made-once"
+			}
+		}
+	]
+}

@@ -8,6 +8,7 @@
 		"@alxwlw/plane-kit": "workspace:*"
 	},
 	"devDependencies": {
+		"@alxwlw/plane-fake": "workspace:*",
 		"@alxwlw/tsconfig": "catalog:dev",
 		"@types/bun": "catalog:dev",
 		"typescript": "catalog:dev"

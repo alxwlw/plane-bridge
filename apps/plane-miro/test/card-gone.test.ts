@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { bindItem, convertItems } from '../src/convert.ts';
 import { handleCommentLinks } from '../src/links.ts';
 import type { PlaneEvent } from '../src/plane/webhook.ts';
-import { BOARD, cardUrl, placed, seedItem, type World, world } from './world.ts';
+import { BOARD, cardUrl, placed, seedItem, type World, world, linksOf } from './world.ts';
 
 const commentWithBoardLink: Extract<PlaneEvent, { kind: 'comment.created' }> = {
 	kind: 'comment.created',
@@ -41,7 +41,7 @@ describe('a card deleted on the board while the work item stayed the same', () =
 		expect(again.cardId).toBe(next.cardId);
 		expect(cardIds(w)).toEqual([next.cardId]);
 		expect(goneLogs(w)).toEqual([goneLog(old.cardId)]);
-		expect(w.plane.links.get('fake-w-1')?.map((l) => l.url)).toEqual([
+		expect(linksOf(w.plane, 'fake-w-1')?.map((l) => l.url)).toEqual([
 			cardUrl(BOARD, old.cardId),
 			cardUrl(BOARD, next.cardId),
 		]);

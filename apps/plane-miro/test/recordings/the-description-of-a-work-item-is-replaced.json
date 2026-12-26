@@ -1,0 +1,203 @@
+{
+	"recorded": {
+		"edition": "PLANE_COMMERCIAL",
+		"version": "v4.1.0",
+		"at": "2026-12-26"
+	},
+	"world": {
+		"main": "00000000-0000-4000-8000-000000000001",
+		"other": "00000000-0000-4000-8000-000000000002",
+		"me": "00000000-0000-4000-8000-000000000003",
+		"missing": "00000000-0000-4000-8000-000000000004",
+		"identifier": "ZZFAKE",
+		"id": {
+			"task": "00000000-0000-4000-8000-000000000005"
+		},
+		"key": {
+			"task": "ZZFAKE-45"
+		},
+		"state": {
+			"backlog": "00000000-0000-4000-8000-000000000006",
+			"unstarted": "00000000-0000-4000-8000-000000000007",
+			"started": "00000000-0000-4000-8000-000000000008",
+			"completed": "00000000-0000-4000-8000-000000000009",
+			"cancelled": "00000000-0000-4000-8000-000000000010"
+		}
+	},
+	"exchanges": [
+		{
+			"method": "GET",
+			"path": "/projects/00000000-0000-4000-8000-000000000001/work-items/00000000-0000-4000-8000-000000000005/",
+			"query": {},
+			"status": 200,
+			"answer": {
+				"id": "00000000-0000-4000-8000-000000000005",
+				"deleted_by": null,
+				"deleted_at": null,
+				"assignees": [],
+				"labels": [],
+				"type_id": null,
+				"parent": null,
+				"cycle_id": null,
+				"created_at": "2026-01-01T00:00:00Z",
+				"updated_at": "2026-01-01T00:00:01Z",
+				"created_via": {
+					"id": "00000000-0000-4000-8000-000000000011",
+					"kind": "text"
+				},
+				"updated_via": null,
+				"point": null,
+				"name": "Miro: described",
+				"description_html": "<p>before</p>",
+				"description_stripped": "before",
+				"description_binary": null,
+				"priority": "none",
+				"start_date": null,
+				"target_date": null,
+				"sequence_id": 45,
+				"sort_order": 0,
+				"completed_at": null,
+				"archived_at": null,
+				"last_activity_at": "2026-01-01T00:00:02Z",
+				"is_draft": false,
+				"external_source": null,
+				"external_id": null,
+				"min_assignee_first_name": null,
+				"min_label_name": null,
+				"min_module_name": null,
+				"priority_rank": 0,
+				"state_group": "backlog",
+				"created_by": "00000000-0000-4000-8000-000000000003",
+				"updated_by": null,
+				"project": "00000000-0000-4000-8000-000000000001",
+				"workspace": "00000000-0000-4000-8000-000000000012",
+				"state": "00000000-0000-4000-8000-000000000006",
+				"estimate_point": null,
+				"type": null
+			}
+		},
+		{
+			"method": "PATCH",
+			"path": "/projects/00000000-0000-4000-8000-000000000001/work-items/00000000-0000-4000-8000-000000000005/",
+			"query": {},
+			"body": {
+				"description_html": "<p>after</p>"
+			},
+			"status": 200,
+			"answer": {
+				"id": "00000000-0000-4000-8000-000000000005",
+				"deleted_by": null,
+				"deleted_at": null,
+				"type_id": null,
+				"parent": null,
+				"cycle_id": null,
+				"created_at": "2026-01-01T00:00:00Z",
+				"updated_at": "2026-01-01T00:00:04Z",
+				"created_via": {
+					"id": "00000000-0000-4000-8000-000000000011",
+					"kind": "text"
+				},
+				"updated_via": {
+					"kind": "text",
+					"id": "00000000-0000-4000-8000-000000000011"
+				},
+				"point": null,
+				"name": "Miro: described",
+				"description_html": "<p>after</p>",
+				"description_stripped": "after",
+				"description_binary": null,
+				"priority": "none",
+				"start_date": null,
+				"target_date": null,
+				"sequence_id": 45,
+				"sort_order": 0,
+				"completed_at": null,
+				"archived_at": null,
+				"last_activity_at": "2026-01-01T00:00:03Z",
+				"is_draft": false,
+				"external_source": null,
+				"external_id": null,
+				"min_assignee_first_name": null,
+				"min_label_name": null,
+				"min_module_name": null,
+				"priority_rank": 0,
+				"state_group": "backlog",
+				"created_by": "00000000-0000-4000-8000-000000000003",
+				"updated_by": "00000000-0000-4000-8000-000000000003",
+				"project": "00000000-0000-4000-8000-000000000001",
+				"workspace": "00000000-0000-4000-8000-000000000012",
+				"state": "00000000-0000-4000-8000-000000000006",
+				"estimate_point": null,
+				"type": null,
+				"assignees": [],
+				"labels": []
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/projects/00000000-0000-4000-8000-000000000001/work-items/00000000-0000-4000-8000-000000000005/",
+			"query": {},
+			"status": 200,
+			"answer": {
+				"id": "00000000-0000-4000-8000-000000000005",
+				"deleted_by": null,
+				"deleted_at": null,
+				"assignees": [],
+				"labels": [],
+				"type_id": null,
+				"parent": null,
+				"cycle_id": null,
+				"created_at": "2026-01-01T00:00:00Z",
+				"updated_at": "2026-01-01T00:00:04Z",
+				"created_via": {
+					"id": "00000000-0000-4000-8000-000000000011",
+					"kind": "text"
+				},
+				"updated_via": {
+					"id": "00000000-0000-4000-8000-000000000011",
+					"kind": "text"
+				},
+				"point": null,
+				"name": "Miro: described",
+				"description_html": "<p>after</p>",
+				"description_stripped": "after",
+				"description_binary": null,
+				"priority": "none",
+				"start_date": null,
+				"target_date": null,
+				"sequence_id": 45,
+				"sort_order": 0,
+				"completed_at": null,
+				"archived_at": null,
+				"last_activity_at": "2026-01-01T00:00:03Z",
+				"is_draft": false,
+				"external_source": null,
+				"external_id": null,
+				"min_assignee_first_name": null,
+				"min_label_name": null,
+				"min_module_name": null,
+				"priority_rank": 0,
+				"state_group": "backlog",
+				"created_by": "00000000-0000-4000-8000-000000000003",
+				"updated_by": "00000000-0000-4000-8000-000000000003",
+				"project": "00000000-0000-4000-8000-000000000001",
+				"workspace": "00000000-0000-4000-8000-000000000012",
+				"state": "00000000-0000-4000-8000-000000000006",
+				"estimate_point": null,
+				"type": null
+			}
+		},
+		{
+			"method": "PATCH",
+			"path": "/projects/00000000-0000-4000-8000-000000000001/work-items/00000000-0000-4000-8000-000000000004/",
+			"query": {},
+			"body": {
+				"description_html": "<p>after</p>"
+			},
+			"status": 403,
+			"answer": {
+				"detail": "text"
+			}
+		}
+	]
+}

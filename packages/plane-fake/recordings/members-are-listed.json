@@ -1,0 +1,48 @@
+{
+	"recorded": {
+		"edition": "PLANE_COMMERCIAL",
+		"version": "v4.1.0",
+		"at": "2026-12-26"
+	},
+	"world": {
+		"main": "00000000-0000-4000-8000-000000000001",
+		"other": "00000000-0000-4000-8000-000000000002",
+		"me": "00000000-0000-4000-8000-000000000003",
+		"missing": "00000000-0000-4000-8000-000000000004",
+		"identifier": "ZZFAKE",
+		"id": {},
+		"key": {},
+		"state": {
+			"backlog": "00000000-0000-4000-8000-000000000005",
+			"unstarted": "00000000-0000-4000-8000-000000000006",
+			"started": "00000000-0000-4000-8000-000000000007",
+			"completed": "00000000-0000-4000-8000-000000000008",
+			"cancelled": "00000000-0000-4000-8000-000000000009"
+		}
+	},
+	"exchanges": [
+		{
+			"method": "GET",
+			"path": "/members/",
+			"query": {
+				"per_page": "100"
+			},
+			"status": 200,
+			"answer": [
+				{
+					"id": "00000000-0000-4000-8000-000000000003",
+					"first_name": "text",
+					"last_name": "",
+					"email": "text",
+					"avatar": "",
+					"avatar_url": "text",
+					"display_name": "text",
+					"role": 0,
+					"role_slug": "text",
+					"is_active": true,
+					"is_bot": false
+				}
+			]
+		}
+	]
+}

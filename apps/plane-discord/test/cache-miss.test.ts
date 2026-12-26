@@ -27,6 +27,7 @@ import {
 	TEXT,
 	route,
 } from './notify-world.ts';
+import { addProjects, type FakePlane, setMembers } from './fake-plane.ts';
 
 const P_NEW = '00000000-0000-4000-8000-0000000000a4';
 const DAVE = ID(14);
@@ -46,26 +47,29 @@ const slash = (w: World, name: string, key: string, channel?: Record<string, unk
 		}),
 	);
 
-const item = (id: string, projectId: string, sequenceId: number, assignees: string[] = []) => ({
-	id,
-	projectId,
-	sequenceId,
-	name: 'Починить вход',
-	stateId: '',
-	assignees,
-	priority: 'none',
-	descriptionHtml: null,
-});
+/** A work item in a state of its project; a second call with the same id replaces it. */
+const seedItem = (
+	plane: FakePlane,
+	id: string,
+	project: string,
+	number: number,
+	assignees: string[] = [],
+) =>
+	plane.server.addItem({
+		id,
+		project,
+		sequence_id: number,
+		name: 'Починить вход',
+		assignees,
+	});
 
 describe('what appeared in Plane after the cache was filled', () => {
 	test('/plane-link names the item of a new project that holds the thread', async () => {
 		const w = await interactions();
-		w.plane.projects = [
-			...w.plane.projects,
-			{ id: P_NEW, identifier: 'NEW', name: 'New', archived: false },
-		];
-		w.plane.items.set('w40', item('w40', P_LAB, 40));
-		w.plane.items.set('new1', item('new1', P_NEW, 1));
+		addProjects(w.plane, [{ id: P_NEW, identifier: 'NEW', name: 'New', archived: false }]);
+		w.plane.server.addState({ id: 's-new', project: P_NEW, name: 'Todo', group: 'unstarted' });
+		seedItem(w.plane, 'w40', P_LAB, 40);
+		seedItem(w.plane, 'new1', P_NEW, 1);
 		w.links.bind({
 			tenant: 'initech',
 			workItemId: 'new1',
@@ -84,7 +88,7 @@ describe('what appeared in Plane after the cache was filled', () => {
 	test('a new member is named in a channel message', async () => {
 		const w = notifier([route(TEXT)]);
 		await runAll(await w.notify(created({}, CAROL)));
-		w.plane.members = [...w.plane.members, member(DAVE, 'Dave')];
+		w.plane.server.addMember({ id: DAVE, display_name: 'Dave' });
 		await runAll(await w.notify({ ...created({}, DAVE), eventKey: 'issue.created:y' }));
 		const content = sent(w.discord)[1]?.[1].content;
 		expect(content).toContain('Dave');
@@ -107,7 +111,8 @@ describe('what appeared in Plane after the cache was filled', () => {
 		const w = notifier([route(FORUM)]);
 		bindThread(w.links, FORUM, NOTIFY_THREAD);
 		await runAll(await w.notify(comment('<p>раз</p>', CAROL)));
-		w.plane.members = [...w.plane.members, member(DAVE, 'Dave'), member(EVE, 'Eve')];
+		for (const { id, displayName } of [member(DAVE, 'Dave'), member(EVE, 'Eve')])
+			w.plane.server.addMember({ id, display_name: displayName });
 		await runAll(
 			await w.notify({ ...comment(`<p>${mentionTag(EVE)}</p>`, DAVE), eventKey: 'comment:c2' }),
 		);
@@ -120,15 +125,12 @@ describe('what appeared in Plane after the cache was filled', () => {
 	test('a new member who mentions the bot in a comment is named', async () => {
 		const w = notifier([route(TEXT)]);
 		await runAll(await w.notify(created({}, CAROL)));
-		w.plane.members = [...w.plane.members, member(DAVE, 'Dave')];
-		w.plane.comments.push({
+		w.plane.server.addMember({ id: DAVE, display_name: 'Dave' });
+		w.plane.server.addComment({
 			id: ID(200),
-			html: '<p>Привет</p>',
-			actorId: DAVE,
-			externalSource: null,
-			externalId: null,
-			projectId: PROJECT,
-			workItemId: ITEM,
+			issue: ITEM,
+			actor: DAVE,
+			comment_html: '<p>Привет</p>',
 		});
 		await runAll(await w.notify(agentMention()));
 		expect(sent(w.discord)[1]?.[1].content).toContain('Упомянули бота · Dave\n');
@@ -136,12 +138,12 @@ describe('what appeared in Plane after the cache was filled', () => {
 
 	test('/plane names a new assignee', async () => {
 		const w = await interactions();
-		w.plane.members = [member('plane-user-2', 'Мира')];
-		w.plane.items.set('w40', item('w40', P_LAB, 40, ['plane-user-2']));
+		setMembers(w.plane, member('plane-user-2', 'Мира'));
+		seedItem(w.plane, 'w40', P_LAB, 40, ['plane-user-2']);
 		await slash(w, 'plane', 'LAB-40');
 		await w.settle();
-		w.plane.members = [...w.plane.members, member('plane-user-3', 'Дана')];
-		w.plane.items.set('w40', item('w40', P_LAB, 40, ['plane-user-3']));
+		w.plane.server.addMember({ id: 'plane-user-3', display_name: 'Дана' });
+		seedItem(w.plane, 'w40', P_LAB, 40, ['plane-user-3']);
 		await slash(w, 'plane', 'LAB-40');
 		await w.settle();
 		const [, reply] = w.discord.callsOf('editOriginal')[1] as [

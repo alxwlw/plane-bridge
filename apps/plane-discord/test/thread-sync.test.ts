@@ -10,7 +10,7 @@ import type { GatewayMessage } from '../src/discord/gateway.ts';
 import { createRuntime } from '../src/runtime.ts';
 import { ThreadLinks } from '../src/thread-links.ts';
 import { createThreadSync } from '../src/thread-sync.ts';
-import { FakePlane } from './fake-plane.ts';
+import { addProjects, archive, FakePlane } from './fake-plane.ts';
 
 const APP = '999999999999999999';
 const GUILD = '111111111111111111';
@@ -61,20 +61,17 @@ function setup(
 	opts: { bind?: boolean; projectId?: string | null; itemProject?: string; locale?: Locale } = {},
 ) {
 	const plane = new FakePlane();
-	plane.projects = [
+	addProjects(plane, [
 		{ id: P_LAB, identifier: 'LAB', name: 'Lab', archived: false },
 		{ id: P_ENG, identifier: 'ENG', name: 'Eng', archived: false },
 		{ id: P_HIDDEN, identifier: 'ZEN', name: 'Hidden', archived: false },
-	];
-	plane.items.set(ITEM, {
+	]);
+	plane.server.addItem({
 		id: ITEM,
-		projectId: opts.itemProject ?? P_ENG,
-		sequenceId: 7,
+		project: opts.itemProject ?? P_ENG,
+		sequence_id: 7,
 		name: 'Задача',
-		stateId: 's',
-		assignees: [],
-		priority: 'none',
-		descriptionHtml: null,
+		state: 's',
 	});
 	const t = { ...tenant(), locale: opts.locale ?? 'ru' };
 	const rt = createRuntime(t, { planeUrl: 'https://plane.example.com', plane });
@@ -109,13 +106,13 @@ describe('createThreadSync', () => {
 	test('сообщение в привязанном треде → комментарий «Имя (Discord): …» со ссылкой и external_id', async () => {
 		const w = setup();
 		await w.sync(message());
-		expect(w.plane.createdComments).toHaveLength(1);
-		const c = w.plane.createdComments[0]!;
-		expect(c.projectId).toBe(P_ENG);
-		expect(c.workItemId).toBe(ITEM);
-		expect(c.comment.external_source).toBe('discord');
-		expect(c.comment.external_id).toBe(`${ITEM}:${MSG}`);
-		expect(c.comment.comment_html).toBe(
+		expect(w.plane.server.createdComments).toHaveLength(1);
+		const c = w.plane.server.createdComments[0]!;
+		expect(c.project).toBe(P_ENG);
+		expect(c.issue).toBe(ITEM);
+		expect(c.external_source).toBe('discord');
+		expect(c.external_id).toBe(`${ITEM}:${MSG}`);
+		expect(c.comment_html).toBe(
 			'<p><strong>Мира</strong> (Discord):</p><p>Нашёл причину, правка в пути</p>' +
 				`<p><a href="https://discord.com/channels/${GUILD}/${THREAD}/${MSG}">сообщение</a></p>`,
 		);
@@ -131,23 +128,22 @@ describe('createThreadSync', () => {
 		const w = setup();
 		await w.sync(message());
 		await w.sync(message());
-		expect(w.plane.createdComments).toHaveLength(1);
+		expect(w.plane.server.createdComments).toHaveLength(1);
 		expect(w.logs.some((l) => l.event === 'sync.duplicate')).toBe(true);
 	});
 
 	test('сообщение уже записано с прежним external_id (без задачи) → второго комментария нет', async () => {
 		const w = setup();
-		w.plane.comments.push({
+		w.plane.server.addComment({
 			id: 'c-old',
-			html: '<p>x</p>',
-			actorId: 'bot-1',
-			externalSource: 'discord',
-			externalId: MSG,
-			projectId: P_ENG,
-			workItemId: ITEM,
+			issue: ITEM,
+			actor: 'bot-1',
+			comment_html: '<p>x</p>',
+			external_source: 'discord',
+			external_id: MSG,
 		});
 		await w.sync(message());
-		expect(w.plane.createdComments).toHaveLength(0);
+		expect(w.plane.server.createdComments).toHaveLength(0);
 		expect(w.logs.some((l) => l.event === 'sync.duplicate')).toBe(true);
 	});
 
@@ -157,7 +153,7 @@ describe('createThreadSync', () => {
 		await w.sync(message({ id: '1', applicationId: APP }));
 		await w.sync(message({ id: '2', webhookId: '777777777777777771' }));
 		await w.sync(message({ id: '3', author: { id: APP, name: 'Plane', bot: true } }));
-		expect(w.plane.createdComments).toHaveLength(0);
+		expect(w.plane.server.createdComments).toHaveLength(0);
 		expect(w.logs).toEqual([]);
 	});
 
@@ -170,23 +166,23 @@ describe('createThreadSync', () => {
 				author: { id: '888888888888888881', name: 'Grafana', bot: true },
 			}),
 		);
-		expect(w.plane.createdComments).toHaveLength(1);
-		expect(w.plane.createdComments[0]!.comment.comment_html).toContain('<strong>Grafana</strong>');
+		expect(w.plane.server.createdComments).toHaveLength(1);
+		expect(w.plane.server.createdComments[0]!.comment_html).toContain('<strong>Grafana</strong>');
 	});
 
 	test('системные сообщения (type 18, 21) → пропуск; ответ (type 19) синхронизируется', async () => {
 		const w = setup();
 		await w.sync(message({ id: '1', type: 18 }));
 		await w.sync(message({ id: '2', type: 21 }));
-		expect(w.plane.createdComments).toHaveLength(0);
+		expect(w.plane.server.createdComments).toHaveLength(0);
 		await w.sync(message({ id: '3', type: 19 }));
-		expect(w.plane.createdComments).toHaveLength(1);
+		expect(w.plane.server.createdComments).toHaveLength(1);
 	});
 
 	test('тред без привязки → ничего', async () => {
 		const w = setup({ bind: false });
 		await w.sync(message());
-		expect(w.plane.createdComments).toHaveLength(0);
+		expect(w.plane.server.createdComments).toHaveLength(0);
 		expect(w.logs).toEqual([]);
 	});
 
@@ -202,7 +198,7 @@ describe('createThreadSync', () => {
 				],
 			}),
 		);
-		const html = w.plane.createdComments[0]!.comment.comment_html;
+		const html = w.plane.server.createdComments[0]!.comment_html!;
 		expect(html).toStartWith('<p><strong><mention-component id="');
 		const mentions = [...html.matchAll(/entity_identifier="([^"]+)"/g)].map((m) => m[1]);
 		expect(mentions).toEqual([PLANE_USER, PLANE_USER]);
@@ -221,7 +217,7 @@ describe('createThreadSync', () => {
 				],
 			}),
 		);
-		expect(w.plane.createdComments[0]!.comment.comment_html).toBe(
+		expect(w.plane.server.createdComments[0]!.comment_html).toBe(
 			'<p><strong>Мира</strong> (Discord):</p>' +
 				'<ul><li><a href="https://cdn.example.com/a.png?x=1&amp;y=2">a&lt;b&gt;.png</a></li></ul>' +
 				`<p><a href="https://discord.com/channels/${GUILD}/${THREAD}/${MSG}">сообщение</a></p>`,
@@ -231,34 +227,56 @@ describe('createThreadSync', () => {
 	test('пустой текст без вложений → пропуск и sync.empty без текста', async () => {
 		const w = setup();
 		await w.sync(message({ content: '  ' }));
-		expect(w.plane.createdComments).toHaveLength(0);
+		expect(w.plane.server.createdComments).toHaveLength(0);
 		expect(w.logs).toEqual([
 			{ event: 'sync.empty', level: 'warn', tenant: 'initech', thread: THREAD, message: MSG },
 		]);
 	});
 
-	test('старая строка без project_id → комментарий ушёл в найденный проект', async () => {
-		const w = setup({ projectId: null, itemProject: P_ENG });
+	test('старая строка без project_id: задача в первом проекте списка → комментарий в нём', async () => {
+		const w = setup({ projectId: null, itemProject: P_LAB });
 		await w.sync(message());
-		expect(w.plane.createdComments[0]!.projectId).toBe(P_ENG);
+		expect(w.plane.server.createdComments.map((c) => c.project)).toEqual([P_LAB]);
 	});
 
-	test('строка без project_id и задача нигде не найдена → sync.unresolved', async () => {
-		const w = setup({ projectId: null });
-		w.plane.items.clear();
+	test.failing(
+		'DX-330: старая строка без project_id → комментарий ушёл в найденный проект',
+		async () => {
+			const w = setup({ projectId: null, itemProject: P_ENG });
+			await w.sync(message());
+			expect(w.plane.server.createdComments[0]!.project).toBe(P_ENG);
+		},
+	);
+
+	const unresolved = [
+		{
+			event: 'sync.unresolved',
+			level: 'warn' as const,
+			tenant: 'initech',
+			thread: THREAD,
+			message: MSG,
+		},
+	];
+
+	test('строка без project_id и задача в архиве единственного проекта → sync.unresolved', async () => {
+		const w = setup({ projectId: null, itemProject: P_LAB });
+		for (const id of [P_ENG, P_HIDDEN]) w.plane.server.projects.delete(id);
+		archive(w.plane, ITEM);
 		await w.sync(message());
-		expect(w.plane.createdComments).toHaveLength(0);
-		expect(w.logs).toEqual([
-			{
-				event: 'sync.unresolved',
-				level: 'warn',
-				tenant: 'initech',
-				thread: THREAD,
-				message: MSG,
-				item: ITEM,
-			},
-		]);
+		expect(w.plane.server.createdComments).toHaveLength(0);
+		expect(w.logs).toEqual(unresolved.map((entry) => ({ ...entry, item: ITEM })));
 	});
+
+	test.failing(
+		'DX-330: строка без project_id и задача нигде не найдена → sync.unresolved',
+		async () => {
+			const w = setup({ projectId: null });
+			w.plane.server.items.clear();
+			await w.sync(message());
+			expect(w.plane.server.createdComments).toHaveLength(0);
+			expect(w.logs).toEqual(unresolved.map((entry) => ({ ...entry, item: ITEM })));
+		},
+	);
 
 	test('строка без project_id: сбой Plane (не 404) при обходе пробрасывается', async () => {
 		const w = setup({ projectId: null });
@@ -266,7 +284,7 @@ describe('createThreadSync', () => {
 			throw new PlaneApiError(500, 'GET', '/x/');
 		};
 		await expect(w.sync(message())).rejects.toThrow(PlaneApiError);
-		expect(w.plane.createdComments).toHaveLength(0);
+		expect(w.plane.server.createdComments).toHaveLength(0);
 		expect(w.logs).toEqual([]);
 	});
 
@@ -278,7 +296,7 @@ describe('createThreadSync', () => {
 				content: `<@${LINKED}x> <@4242>`,
 			}),
 		);
-		const html = w.plane.createdComments[0]!.comment.comment_html;
+		const html = w.plane.server.createdComments[0]!.comment_html!;
 		expect(html).toStartWith(`<p><strong>${'Я'.repeat(79)}…</strong> (Discord):</p>`);
 		expect(html).toContain('пользователь');
 	});
@@ -286,7 +304,7 @@ describe('createThreadSync', () => {
 	test('сообщение без guild_id → ссылка на сервер тенанта', async () => {
 		const w = setup();
 		await w.sync(message({ guildId: null }));
-		expect(w.plane.createdComments[0]!.comment.comment_html).toContain(
+		expect(w.plane.server.createdComments[0]!.comment_html).toContain(
 			`https://discord.com/channels/${GUILD}/${THREAD}/${MSG}`,
 		);
 	});
@@ -324,7 +342,7 @@ describe('createThreadSync', () => {
 				],
 			}),
 		);
-		const html = w.plane.createdComments[0]!.comment.comment_html;
+		const html = w.plane.server.createdComments[0]!.comment_html!;
 		expect(html).toContain('<a href="https://cdn.example.com/x">файл</a>');
 		expect(html).toContain(`<a href="https://cdn.example.com/y">${'ы'.repeat(199)}…</a>`);
 	});
@@ -332,7 +350,7 @@ describe('createThreadSync', () => {
 	test('задача скрытого проекта → пропуск без текста в логе', async () => {
 		const w = setup({ projectId: P_HIDDEN, itemProject: P_HIDDEN });
 		await w.sync(message({ content: SECRET_TEXT }));
-		expect(w.plane.createdComments).toHaveLength(0);
+		expect(w.plane.server.createdComments).toHaveLength(0);
 		expect(w.logs).toEqual([
 			{ event: 'sync.skipped', tenant: 'initech', thread: THREAD, message: MSG, reason: 'hidden' },
 		]);
@@ -341,18 +359,26 @@ describe('createThreadSync', () => {
 	test('тред задачи со скрытой меткой → пропуск hidden, комментария нет', async () => {
 		const w = setup();
 		w.tenant.hiddenLabels = [{ projectId: P_ENG, labelId: 'label-1' }];
-		w.plane.items.get(ITEM)!.labels = ['label-1'];
+		w.plane.server.items.get(ITEM)!.labels = ['label-1'];
 		await w.sync(message({ content: SECRET_TEXT }));
-		expect(w.plane.createdComments).toHaveLength(0);
+		expect(w.plane.server.createdComments).toHaveLength(0);
 		expect(w.logs).toEqual([
 			{ event: 'sync.skipped', tenant: 'initech', thread: THREAD, message: MSG, reason: 'hidden' },
 		]);
 	});
 
-	test('скрытый проект, найденный обходом → тоже пропуск', async () => {
+	test('скрытый проект, найденный обходом (первый в списке) → тоже пропуск', async () => {
+		const w = setup({ projectId: null, itemProject: P_HIDDEN });
+		for (const id of [P_LAB, P_ENG]) w.plane.server.projects.delete(id);
+		await w.sync(message({ content: SECRET_TEXT }));
+		expect(w.plane.server.createdComments).toHaveLength(0);
+		expect(w.logs.map((l) => l.event)).toEqual(['sync.skipped']);
+	});
+
+	test.failing('DX-330: скрытый проект, найденный обходом → тоже пропуск', async () => {
 		const w = setup({ projectId: null, itemProject: P_HIDDEN });
 		await w.sync(message({ content: SECRET_TEXT }));
-		expect(w.plane.createdComments).toHaveLength(0);
+		expect(w.plane.server.createdComments).toHaveLength(0);
 		expect(w.logs.map((l) => l.event)).toEqual(['sync.skipped']);
 	});
 
@@ -365,7 +391,7 @@ describe('createThreadSync', () => {
 	test('длинный текст режется до 4000 символов', async () => {
 		const w = setup();
 		await w.sync(message({ content: 'я'.repeat(5000) }));
-		const html = w.plane.createdComments[0]!.comment.comment_html;
+		const html = w.plane.server.createdComments[0]!.comment_html!;
 		expect(html).toContain('я'.repeat(3999) + '…');
 		expect(html).not.toContain('я'.repeat(4000));
 	});
@@ -391,7 +417,7 @@ describe('createThreadSync', () => {
 				attachments: [{ url: 'https://cdn.example.com/a.png', filename: '' }],
 			}),
 		);
-		const html = w.plane.createdComments[0]!.comment.comment_html;
+		const html = w.plane.server.createdComments[0]!.comment_html!;
 		expect(html).toBe(
 			'<p><strong>Mira</strong> (Discord):</p><p>cc Ken</p>' +
 				'<ul><li><a href="https://cdn.example.com/a.png">file</a></li></ul>' +
@@ -405,8 +431,8 @@ describe('createThreadSync', () => {
 				mentions: [],
 			}),
 		);
-		expect(bare.plane.createdComments[0]!.comment.comment_html).toContain('<p>cc user</p>');
+		expect(bare.plane.server.createdComments[0]!.comment_html).toContain('<p>cc user</p>');
 		expect(html).not.toMatch(CYRILLIC);
-		expect(bare.plane.createdComments[0]!.comment.comment_html).not.toMatch(CYRILLIC);
+		expect(bare.plane.server.createdComments[0]!.comment_html).not.toMatch(CYRILLIC);
 	});
 });

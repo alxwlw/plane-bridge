@@ -17,6 +17,7 @@ import {
 	vercelRequest,
 	world,
 } from './server-harness.ts';
+import { itemsOf } from './fake-plane.ts';
 
 /** A request whose body must never be read: any read marks `touched`. */
 function untouchable(req: Request): { req: Request; touched: () => boolean } {
@@ -39,7 +40,7 @@ function untouchable(req: Request): { req: Request; touched: () => boolean } {
 }
 
 const incItems = (w: ReturnType<typeof world>) =>
-	w.plane.workItems.filter((item) => item.project === 'p-inc');
+	itemsOf(w.plane).filter((item) => item.project === 'p-inc');
 
 describe('маршруты', () => {
 	test('чужой путь — 404, не тот метод — 405, без строк лога', async () => {

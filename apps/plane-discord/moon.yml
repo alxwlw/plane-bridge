@@ -6,6 +6,7 @@ layer: 'application'
 # The workspace packages the app imports: a change in them re-runs the app's test and typecheck.
 dependsOn:
   - 'plane-app'
+  - 'plane-fake'
   - 'plane-kit'
 
 # The canon looks at src/ and tests/; here the test directory is test/, plus scripts/.
@@ -20,8 +21,10 @@ tasks:
   test:
     inputs:
       - '/packages/plane-app/src/**/*'
+      - '/packages/plane-fake/{recordings,src}/**/*'
       - '/packages/plane-kit/src/**/*'
   typecheck:
     inputs:
       - '/packages/plane-app/src/**/*'
+      - '/packages/plane-fake/src/**/*'
       - '/packages/plane-kit/src/**/*'

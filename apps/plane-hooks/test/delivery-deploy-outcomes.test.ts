@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { tenantOf } from './config-fixture.ts';
 import { deliveryWorld, fact, keysOf, REPO, squash } from './delivery-world.ts';
+import { releasesIn } from './fake-plane.ts';
 
 describe('handleDeploy: ignored, релиз, сбои', () => {
 	test('окружение не из конфига (Preview – docs) — ignored, курсор не тронут', async () => {
@@ -25,7 +26,7 @@ describe('handleDeploy: ignored, релиз, сбои', () => {
 		expect(w.cursor.get(REPO, 'Preview – docs')).toBeNull();
 		expect(w.plane.calls).toHaveLength(planeCalls);
 		expect(w.gh.calls).toEqual([]);
-		expect(w.plane.commentsOf(id)).toEqual([]);
+		expect(w.plane.server.commentsOf(id)).toEqual([]);
 	});
 
 	test('репозиторий без правила, тенант без delivery, репозиторий без App — ignored', async () => {
@@ -82,12 +83,12 @@ describe('handleDeploy: ignored, релиз, сбои', () => {
 			releaseId: result.release?.releaseId as string,
 		});
 		expect(result.releaseError).toBeNull();
-		expect(w.plane.releases).toHaveLength(1);
-		expect(w.plane.releases[0]).toMatchObject({
+		expect(releasesIn(w.plane)).toHaveLength(1);
+		expect(releasesIn(w.plane)[0]).toMatchObject({
 			name: '2026-10-28 · m1 — Release 2026.10',
 			external_source: 'github-deploy',
 			external_id: 'acme/api@m1',
-			workItemIds: [id],
+			work_items: [id],
 		});
 		expect(w.stateOf(id)).toBe('eng-done');
 		expect(keysOf(result)).toEqual(['ENG-1']);
@@ -98,15 +99,15 @@ describe('handleDeploy: ignored, релиз, сбои', () => {
 
 		await w.delivery.deploy(deploy);
 
-		expect(w.plane.releases).toHaveLength(1);
-		expect(w.plane.releases[0]).toMatchObject({
+		expect(releasesIn(w.plane)).toHaveLength(1);
+		expect(releasesIn(w.plane)[0]).toMatchObject({
 			name: '2026-10-28 · m1 — Release 2026.10',
 			release_date: '2026-10-28',
 			external_id: 'acme/api@m1',
-			workItemIds: [id],
+			work_items: [id],
 		});
 		const commit = 'https://github.com/acme/api/commit';
-		expect(w.plane.releases[0]?.changelog).toBe(
+		expect(releasesIn(w.plane)[0]?.changelog).toBe(
 			`<h3>Коммиты</h3><ul><li><a href="${commit}/m1">m1</a> Merge pull request #5 from acme/staging</li><li><a href="${commit}/s1">s1</a> ENG-1 change (#1)</li></ul><h3>Задачи</h3><ul><li><code>ENG-1</code></li></ul>`,
 		);
 	});
@@ -159,7 +160,7 @@ describe('handleDeploy: ignored, релиз, сбои', () => {
 		expect(w.cursor.get(REPO, 'staging')).toBe('a2');
 		for (const id of ids) {
 			expect(w.stateOf(id)).toBe('eng-on-staging');
-			expect(w.plane.commentsOf(id)).toHaveLength(2);
+			expect(w.plane.server.commentsOf(id)).toHaveLength(2);
 			expect(w.linksOf(id)).toHaveLength(1);
 		}
 		expect(w.commentIds(ids[0])).toEqual([
@@ -206,7 +207,7 @@ describe('handleDeploy: ignored, релиз, сбои', () => {
 		await w.delivery.deploy(fact('a2', { deploymentId: 3 }));
 
 		expect(w.moves()).toEqual([move('ENG-1'), move('ENG-2')]);
-		for (const id of ids) expect(w.plane.commentsOf(id)).toHaveLength(2);
+		for (const id of ids) expect(w.plane.server.commentsOf(id)).toHaveLength(2);
 	});
 
 	test('проект закрыт для бота (403) — его задачи пропущены, остальные доставлены, курсор сдвинут', async () => {
@@ -218,7 +219,7 @@ describe('handleDeploy: ignored, релиз, сбои', () => {
 		w.gh.deploy(REPO, 'staging', 'a2', 'success');
 		w.item('ENG-1', 'In Review');
 		const ops = w.item('OPS-5', 'In Progress');
-		w.plane.forbiddenProjects.add('p-eng');
+		w.plane.server.forbidden.add('p-eng');
 		w.cursor.set(REPO, 'staging', 'a0');
 
 		const result = await w.delivery.deploy(fact('a2', { deploymentId: 2 }));
@@ -229,6 +230,9 @@ describe('handleDeploy: ignored, релиз, сбои', () => {
 		expect(w.cursor.get(REPO, 'staging')).toBe('a2');
 	});
 
+	// The 404 is canned: live Plane keeps it for an archived work item, yet takes a comment on one all the same
+	// (scripts/probe-plane.ts, row 14). A deleted one is taken to be 403 (DX-330), not recorded for a new comment:
+	// the fake takes it from the other routes under a work item.
 	test('задача исчезла между чтением и комментарием (404) — пропущена, остальные доставлены', async () => {
 		const w = deliveryWorld();
 		w.gh.commit('a0', [], 'init');
@@ -243,7 +247,7 @@ describe('handleDeploy: ignored, релиз, сбои', () => {
 		const result = await w.delivery.deploy(fact('a2', { deploymentId: 2 }));
 
 		expect(keysOf(result)).toEqual(['ENG-2']);
-		expect(w.plane.commentsOf(first)).toEqual([]);
+		expect(w.plane.server.commentsOf(first)).toEqual([]);
 		expect(w.stateOf(second)).toBe('eng-on-staging');
 		expect(w.warns.some((x) => x.reason === 'plane_not_found:ENG')).toBe(true);
 		expect(w.cursor.get(REPO, 'staging')).toBe('a2');
@@ -260,14 +264,14 @@ describe('handleDeploy: ignored, релиз, сбои', () => {
 			fact('a1', { environment: 'production', deploymentId: last, logUrl: null }),
 		);
 
-		expect(w.plane.releases).toHaveLength(1);
-		expect(w.plane.releases[0]).toMatchObject({
+		expect(releasesIn(w.plane)).toHaveLength(1);
+		expect(releasesIn(w.plane)[0]).toMatchObject({
 			name: '2026-10-28 · a1',
 			release_date: '2026-10-28',
 			external_id: 'acme/api@a1',
-			workItemIds: [id],
+			work_items: [id],
 		});
-		expect(w.plane.releases[0]?.changelog).toBe(
+		expect(releasesIn(w.plane)[0]?.changelog).toBe(
 			'<h3>Коммиты</h3><ul><li><a href="https://github.com/acme/api/commit/a1">a1</a> ENG-4 hotfix</li></ul><h3>Задачи</h3><ul><li><code>ENG-4</code></li></ul>',
 		);
 	});

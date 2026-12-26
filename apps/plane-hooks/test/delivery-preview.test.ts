@@ -17,7 +17,7 @@ const PREVIEW: VercelPreview = {
 };
 
 function text(w: ReturnType<typeof deliveryWorld>, id: string): string[] {
-	return w.plane.commentsOf(id).map((c) => c.comment_html);
+	return w.plane.server.commentsOf(id).map((c) => c.comment_html ?? '');
 }
 
 describe('handlePreview', () => {
@@ -36,7 +36,7 @@ describe('handlePreview', () => {
 			'<p>Превью <code>web</code>: <a href="https://web-abc-example.vercel.app">https://web-abc-example.vercel.app</a> · ветка <code>feat/ENG-1-retries</code> · <code>0123456</code></p>',
 		]);
 		expect(w.commentIds(id)).toEqual([`preview:${id}:web`]);
-		expect(w.plane.commentsOf(id)[0]?.external_source).toBe('plane-hooks');
+		expect(w.plane.server.commentsOf(id)[0]?.external_source).toBe('plane-hooks');
 
 		const next = { ...PREVIEW, url: 'https://web-def-example.vercel.app', sha: OTHER_SHA };
 		expect(await w.delivery.preview(next)).toEqual([{ key: 'ENG-1', action: 'updated' }]);
@@ -45,7 +45,7 @@ describe('handlePreview', () => {
 		]);
 
 		expect(await w.delivery.preview(next)).toEqual([{ key: 'ENG-1', action: 'noop' }]);
-		expect(w.plane.commentsOf(id)).toHaveLength(1);
+		expect(w.plane.server.commentsOf(id)).toHaveLength(1);
 	});
 
 	test('два проекта Vercel одной ветки — два комментария', async () => {
@@ -83,7 +83,7 @@ describe('handlePreview', () => {
 		]);
 		expect(w.gh.calls).toEqual([]);
 		expect(await w.delivery.preview({ ...PREVIEW, branch: null })).toEqual([]);
-		expect(w.plane.commentsOf(id)).toHaveLength(1);
+		expect(w.plane.server.commentsOf(id)).toHaveLength(1);
 	});
 
 	test('ключи открытого PR — из заголовка и ветки; ключ из описания PR — без комментария', async () => {
@@ -102,7 +102,7 @@ describe('handlePreview', () => {
 		expect(result.map((r) => r.key).sort()).toEqual(['ENG-1', 'ENG-2']);
 		expect(w.commentIds(inTitle)).toHaveLength(1);
 		expect(w.commentIds(inBranch)).toHaveLength(1);
-		expect(w.plane.commentsOf(inBody)).toEqual([]);
+		expect(w.plane.server.commentsOf(inBody)).toEqual([]);
 	});
 
 	test('неизвестный ключ и tenant без delivery — ничего не пишут', async () => {
@@ -111,7 +111,7 @@ describe('handlePreview', () => {
 		const off = deliveryWorld({ tenant: tenantOf({ delivery: null }) });
 		const id = off.item('ENG-1', 'In Progress');
 		expect(await off.delivery.preview(PREVIEW)).toEqual([]);
-		expect(off.plane.commentsOf(id)).toEqual([]);
+		expect(off.plane.server.commentsOf(id)).toEqual([]);
 	});
 
 	test('комментарий создан параллельно (409) — обновляется, а не дублируется', async () => {
@@ -134,7 +134,7 @@ describe('handlePreview', () => {
 		expect(await w.delivery.preview(next)).toEqual([{ key: 'ENG-1', action: 'updated' }]);
 		// The second create is the one Plane answered 409 to.
 		expect(w.plane.calls.filter((call) => call === 'createComment')).toHaveLength(2);
-		expect(w.plane.commentsOf(id)).toHaveLength(1);
+		expect(w.plane.server.commentsOf(id)).toHaveLength(1);
 		expect(text(w, id)[0]).toContain('web-def-example');
 	});
 
@@ -146,6 +146,8 @@ describe('handlePreview', () => {
 		expect(text(w, id)[0]).not.toContain('<a ');
 	});
 
+	// The 404 is canned: live Plane keeps it for an archived work item, yet lists the comments of one all the same
+	// (scripts/probe-plane.ts, row 14). A deleted one is 403 (DX-330).
 	test('задача недоступна (404) — пропускается с предупреждением, остальные получают комментарий', async () => {
 		let gone = '';
 		const w = deliveryWorld({
@@ -175,6 +177,23 @@ describe('handlePreview', () => {
 		expect(w.commentIds(ok)).toHaveLength(1);
 		expect(w.warns).toEqual([{ reason: 'plane_not_found:ENG', entry: { project: 'ENG' } }]);
 	});
+
+	// DX-330: the live Plane answers 403 for a deleted work item, which reads as «the bot is not in the project».
+	test.failing(
+		'DX-330: задача удалена после чтения по ключу — предупреждение, что её нет',
+		async () => {
+			const w = deliveryWorld();
+			const id = w.item('ENG-1', 'In Progress');
+			const read = w.plane.getWorkItemByKey.bind(w.plane);
+			w.plane.getWorkItemByKey = async (key) => {
+				const item = await read(key);
+				w.plane.server.items.delete(id);
+				return item;
+			};
+			expect(await w.delivery.preview(PREVIEW)).toEqual([]);
+			expect(w.warns).toEqual([{ reason: 'plane_not_found:ENG', entry: { project: 'ENG' } }]);
+		},
+	);
 
 	test('текст экранируется: имя проекта и ветка с разметкой', async () => {
 		const w = deliveryWorld();

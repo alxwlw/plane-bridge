@@ -6,7 +6,7 @@ import type { Pull } from '../src/github/client.ts';
 import { tenantOf } from './config-fixture.ts';
 import { BASE_PULL, deliveryWorld, tenantProjects } from './delivery-world.ts';
 import { FakeGitHub } from './fake-github.ts';
-import { FakePlane, type StateRow } from './fake-plane.ts';
+import { FakePlane, type StateSpec } from './fake-plane.ts';
 
 describe('syncTask: цепочка PR', () => {
 	test('PR готов к ревью — In Progress → In Review, комментарий со ссылкой на PR', async () => {
@@ -21,7 +21,7 @@ describe('syncTask: цепочка PR', () => {
 			to: 'In Review',
 		});
 		expect(w.stateOf(id)).toBe('eng-in-review');
-		const [comment, ...rest] = w.plane.commentsOf(id);
+		const [comment, ...rest] = w.plane.server.commentsOf(id);
 		expect(rest).toEqual([]);
 		expect(comment?.external_id).toBe(`state:${id}:eng-in-review:pr:acme/api#1:d1`);
 		expect(comment?.external_source).toBe('plane-hooks');
@@ -348,10 +348,9 @@ describe('syncTask: PR, которого хаб не видит', () => {
 	test('ссылка на не-PR URL игнорируется', async () => {
 		const w = deliveryWorld();
 		const id = w.item('ENG-1', 'In Progress');
-		w.plane.links.push({
+		w.plane.server.addLink({
 			id: 'l-x',
-			project: 'p-eng',
-			workItemId: id,
+			issue: id,
 			url: 'https://example.com/acme/api/pull/1',
 			title: 'x',
 		});
@@ -370,7 +369,7 @@ describe('syncTask: комментарии перехода', () => {
 		const second = await syncTask(w.event(), 'ENG-1', w.pr());
 		expect(second).toMatchObject({ action: 'moved' });
 		expect(w.stateOf(id)).toBe('eng-in-review');
-		expect(w.plane.commentsOf(id)).toHaveLength(1);
+		expect(w.plane.server.commentsOf(id)).toHaveLength(1);
 	});
 
 	test('другая доставка — новый комментарий', async () => {
@@ -380,7 +379,7 @@ describe('syncTask: комментарии перехода', () => {
 		await syncTask(w.event(), 'ENG-1', w.pr(null, 'd1'));
 		await w.plane.setWorkItemState('p-eng', id, 'eng-in-progress');
 		await syncTask(w.event(), 'ENG-1', w.pr(null, 'd2'));
-		expect(w.plane.commentsOf(id).map((c) => c.external_id)).toEqual([
+		expect(w.plane.server.commentsOf(id).map((c) => c.external_id)).toEqual([
 			`state:${id}:eng-in-review:pr:acme/api#1:d1`,
 			`state:${id}:eng-in-review:pr:acme/api#1:d2`,
 		]);
@@ -400,7 +399,7 @@ describe('syncTask: комментарии перехода', () => {
 			environment: 'staging',
 			sha: 'abcdef1234567',
 		});
-		const [comment] = w.plane.commentsOf(id);
+		const [comment] = w.plane.server.commentsOf(id);
 		expect(comment?.external_id).toBe(
 			`state:${id}:eng-on-staging:deploy:acme/api:staging:abcdef1234567`,
 		);
@@ -457,11 +456,10 @@ describe('syncTask: края', () => {
 
 	test('состояние задачи, которого нет в проекте, — noop', async () => {
 		const w = deliveryWorld();
-		const item = w.plane.seedWorkItem('p-eng', { sequence: 1, state: 'gone' });
-		w.plane.links.push({
+		const item = w.plane.server.addItem({ project: 'p-eng', sequence_id: 1, state: 'gone' });
+		w.plane.server.addLink({
 			id: 'l1',
-			project: 'p-eng',
-			workItemId: item.id,
+			issue: item.id,
 			url: 'https://github.com/acme/api/pull/1',
 			title: 't',
 		});
@@ -509,8 +507,8 @@ describe('syncTask: несколько задач, сбои записи, пер
 		const cause = { kind: 'deploy' as const, repo: 'acme/api', environment: 'staging', sha: 'm1' };
 		await syncTask(w.event(), 'ENG-1', cause);
 		await syncTask(w.event(), 'ENG-2', cause);
-		expect(w.plane.commentsOf(a)).toHaveLength(1);
-		expect(w.plane.commentsOf(b)).toHaveLength(1);
+		expect(w.plane.server.commentsOf(a)).toHaveLength(1);
+		expect(w.plane.server.commentsOf(b)).toHaveLength(1);
 		expect([w.stateOf(a), w.stateOf(b)]).toEqual(['eng-on-staging', 'eng-on-staging']);
 	});
 
@@ -519,8 +517,8 @@ describe('syncTask: несколько задач, сбои записи, пер
 		const [a, b] = twoTasks(w);
 		await syncTask(w.event(), 'ENG-1', w.pr());
 		await syncTask(w.event(), 'ENG-2', w.pr());
-		expect(w.plane.commentsOf(a)).toHaveLength(1);
-		expect(w.plane.commentsOf(b)).toHaveLength(1);
+		expect(w.plane.server.commentsOf(a)).toHaveLength(1);
+		expect(w.plane.server.commentsOf(b)).toHaveLength(1);
 	});
 
 	test('человек перевёл задачу в Done, пока шли запросы, — состояние остаётся', async () => {
@@ -538,7 +536,7 @@ describe('syncTask: несколько задач, сбои записи, пер
 		w.gh.pull({ repo: 'acme/api', number: 1, title: 'ENG-1 api' });
 		expect(await syncTask(w.event(), 'ENG-1', w.pr())).toMatchObject({ action: 'noop' });
 		expect(w.stateOf(id)).toBe('eng-done');
-		expect(w.plane.commentsOf(id)).toHaveLength(0);
+		expect(w.plane.server.commentsOf(id)).toHaveLength(0);
 	});
 
 	test('сбой записи комментария — повтор даёт один комментарий и переход', async () => {
@@ -549,7 +547,7 @@ describe('syncTask: несколько задач, сбои записи, пер
 		await expect(syncTask(w.event(), 'ENG-1', w.pr())).rejects.toThrow();
 		expect(w.stateOf(id)).toBe('eng-in-progress');
 		expect(await syncTask(w.event(), 'ENG-1', w.pr())).toMatchObject({ action: 'moved' });
-		expect(w.plane.commentsOf(id)).toHaveLength(1);
+		expect(w.plane.server.commentsOf(id)).toHaveLength(1);
 		expect(w.stateOf(id)).toBe('eng-in-review');
 	});
 
@@ -560,7 +558,7 @@ describe('syncTask: несколько задач, сбои записи, пер
 		w.plane.failNext('setWorkItemState');
 		await expect(syncTask(w.event(), 'ENG-1', w.pr())).rejects.toThrow();
 		await syncTask(w.event(), 'ENG-1', w.pr());
-		expect(w.plane.commentsOf(id)).toHaveLength(1);
+		expect(w.plane.server.commentsOf(id)).toHaveLength(1);
 		expect(w.stateOf(id)).toBe('eng-in-review');
 	});
 
@@ -709,7 +707,7 @@ describe('syncTask: позиция PR и состояния проекта', () 
 		expect(w.stateOf(id)).toBe('eng-in-progress');
 	});
 
-	const ENG_ROWS: StateRow[] = [
+	const ENG_ROWS: StateSpec[] = [
 		// A new work item of FakePlane starts in Backlog: a set without it cannot seed one.
 		['Backlog', 'backlog', 15000],
 		['In Progress', 'started', 35000],
@@ -718,7 +716,7 @@ describe('syncTask: позиция PR и состояния проекта', () 
 		['Done', 'completed', 45000],
 	];
 	/** The world with `rows` as the states of ENG, and ENG-1 in `state` with its merged PR deployed to `environment`. */
-	async function syncDeployed(rows: StateRow[], state: string, environment: string) {
+	async function syncDeployed(rows: StateSpec[], state: string, environment: string) {
 		const w = deliveryWorld({ plane: FakePlane.delivery({ ENG: rows }) });
 		const id = mergedIn(w, state);
 		w.gh.deploy('acme/api', environment, 'm1', 'success');
@@ -727,7 +725,7 @@ describe('syncTask: позиция PR и состояния проекта', () 
 	}
 
 	test('группа состояния важнее sequence: Done с меньшим sequence, чем у In Progress, — Done', async () => {
-		const rows = ENG_ROWS.map((row): StateRow =>
+		const rows = ENG_ROWS.map((row): StateSpec =>
 			row[0] === 'Done' ? ['Done', 'completed', 30000] : row,
 		);
 		const w = await syncDeployed(rows, 'In Progress', 'production');
@@ -735,7 +733,7 @@ describe('syncTask: позиция PR и состояния проекта', () 
 	});
 
 	test('из backlog в unstarted — вперёд, хоть sequence и меньше', async () => {
-		const rows = ENG_ROWS.map((row): StateRow =>
+		const rows = ENG_ROWS.map((row): StateSpec =>
 			row[0] === 'In Review' ? ['In Review', 'unstarted', 10000] : row,
 		);
 		const w = deliveryWorld({ plane: FakePlane.delivery({ ENG: rows }) });

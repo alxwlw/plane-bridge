@@ -1,0 +1,102 @@
+// What the route files share: the shape of a route, a refusal, a list page.
+import type { ItemRow, MemberRow } from '../rows.ts';
+import type { PlaneServer } from '../server.ts';
+
+/** The `:name` segments of every route. A handler reads only the ones its own path has. */
+export type Params = Record<
+	'project' | 'item' | 'comment' | 'module' | 'release' | 'run' | 'key',
+	string
+>;
+
+export type Context = {
+	server: PlaneServer;
+	/** The `:name` segments of the path, decoded. A `:project` is known and open to the bot. */
+	params: Params;
+	query: URLSearchParams;
+	/** Only the fields the route declares. */
+	body: Record<string, unknown>;
+};
+export type Reply = { status: number; body?: unknown };
+export type Route = {
+	method: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+	path: string;
+	/** 'origin': the path starts at the Plane URL, not at the workspace API root. */
+	base?: 'origin';
+	query?: readonly string[];
+	fields?: readonly string[];
+	handle: (context: Context) => Reply | Promise<Reply>;
+};
+
+// Where a rule comes from. «Recorded in '<scenario>'»: the recording of that scenario holds it. «Read»: a request to the
+// live Commercial v4.1.0, 2026-12-26, that no recording holds. «Community source» in the `Not recorded:` comments:
+// github.com/makeplane/plane, branch preview at 6f14055, under apps/api/plane/; no recording or probe holds such a rule,
+// and the deployed edition may differ.
+
+/** A non-2xx answer of Plane. */
+export class Refused extends Error {
+	readonly body: Record<string, unknown>;
+
+	/**
+	 * `more`: the fields beside the message. `message`: the fields that say what is wrong, when they are not the usual
+	 * one. The message of a 403 is `detail` (recorded in 'an unknown project is refused'), that of a 400, a 404 and a 409
+	 * is `error` (recorded in 'a repeated link exists', 'a work item is read by key', 'a label is made once').
+	 */
+	constructor(
+		readonly status: number,
+		more: Record<string, unknown> = {},
+		message: Record<string, unknown> = { [status === 403 ? 'detail' : 'error']: 'refused' },
+	) {
+		super(`refused ${status}`);
+		this.body = { ...message, ...more };
+	}
+}
+
+export const ok = (body: unknown): Reply => ({ status: 200, body });
+export const created = (body: unknown): Reply => ({ status: 201, body });
+
+export const PAGE_QUERY = ['per_page', 'cursor'] as const;
+
+/**
+ * Plane's page of a list. Not recorded: a request for a further page, for a recording joins the pages; the cursor is
+ * `<per_page>:<page>:<is_prev>` (`Cursor` of Community source, utils/paginator.py:24-32).
+ */
+export function page(query: URLSearchParams, rows: readonly unknown[]): Reply {
+	const size = Number(query.get('per_page') ?? 1000);
+	const index = Number(query.get('cursor')?.split(':')[1] ?? 0);
+	const results = rows.slice(index * size, (index + 1) * size);
+	return ok({
+		results,
+		next_cursor: `${size}:${index + 1}:0`,
+		next_page_results: (index + 1) * size < rows.length,
+		total_count: rows.length,
+		count: results.length,
+	});
+}
+
+/**
+ * A member as Plane shows one: the picture is in `avatar_url`, `avatar` is empty (recorded in 'members are listed').
+ * Not recorded: `avatar_url` is null without a picture (Community source, db/models/user.py:143-151).
+ */
+export const person = (row: MemberRow) => ({ ...row, avatar: '' });
+
+/** A string field of a body; null when it is absent or of another type. */
+export const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
+
+/**
+ * The work item of the path. One the project does not have is 403, whether another project has it, it is deleted or none
+ * does (recorded in 'an unknown, an archived and a deleted work item are not shown by id'), and so are its comments
+ * (recorded in 'an unknown work item has no list of comments') and an edit of it (recorded in 'the description of a work
+ * item is replaced'). Read: the same for an archived one of another project.
+ * Not recorded: the same on the other routes under a work item, taken from those three.
+ * Not recorded: an archived work item of the project is let through, so its comments, links and relations answer as
+ * those of an open one (Community source, api/views/issue.py:1182,1464,1558,2588: they look it up in `Issue.objects`,
+ * which keeps an archived one).
+ */
+export function itemOf({ server, params }: Context): ItemRow {
+	const item = server.items.get(params.item);
+	if (item === undefined || item.project !== params.project) throw new Refused(403);
+	return item;
+}
+
+/** Plane looks for a duplicate before it writes and does not look again. */
+export const pause = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));

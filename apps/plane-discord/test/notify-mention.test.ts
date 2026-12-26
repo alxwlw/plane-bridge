@@ -44,14 +44,11 @@ describe('createNotifier: agent.mention', () => {
 		urls?: { planeUrl?: string; planeWebUrl?: string },
 	) => {
 		const ctx = setup(channels, undefined, urls);
-		ctx.plane.comments.push({
+		ctx.plane.server.addComment({
 			id: ID(200),
-			html: `<p>Привет, ${mentionTag(ALICE)} ${mentionTag(CAROL)} привет</p>`,
-			actorId: ALICE,
-			externalSource: null,
-			externalId: null,
-			projectId: PROJECT,
-			workItemId: ITEM,
+			issue: ITEM,
+			actor: ALICE,
+			comment_html: `<p>Привет, ${mentionTag(ALICE)} ${mentionTag(CAROL)} привет</p>`,
 		});
 		return ctx;
 	};
@@ -70,7 +67,7 @@ describe('createNotifier: agent.mention', () => {
 				},
 			],
 		]);
-		expect(plane.activities).toEqual([{ runId: ID(300), body: `→ Discord: ${TEXT}` }]);
+		expect(plane.server.activities).toEqual([{ run: ID(300), body: `→ Discord: ${TEXT}` }]);
 
 		const none = setupMention([
 			route(TEXT, { events: ['created'] }),
@@ -78,8 +75,8 @@ describe('createNotifier: agent.mention', () => {
 		]);
 		await runAll(await none.notify(agentMention()));
 		expect(none.discord.calls).toEqual([]);
-		expect(none.plane.activities).toEqual([
-			{ runId: ID(300), body: 'Канал для проекта не настроен' },
+		expect(none.plane.server.activities).toEqual([
+			{ run: ID(300), body: 'Канал для проекта не настроен' },
 		]);
 	});
 
@@ -102,9 +99,11 @@ describe('createNotifier: agent.mention', () => {
 			`agent_run:r1→channel:${TEXT}`,
 			`agent_run:r1→run:${ID(300)}`,
 		]);
-		expect(plane.activities).toEqual([]);
+		expect(plane.server.activities).toEqual([]);
 		await runAll(deliveries);
-		expect(plane.activities).toEqual([{ runId: ID(300), body: `→ Discord: ${FORUM}, ${TEXT}` }]);
+		expect(plane.server.activities).toEqual([
+			{ run: ID(300), body: `→ Discord: ${FORUM}, ${TEXT}` },
+		]);
 		expect(discord.callsOf('createForumPost')).toHaveLength(1);
 	});
 
@@ -118,7 +117,7 @@ describe('createNotifier: agent.mention', () => {
 
 	test('длинная цитата режется до 1000 символов и стоит после ссылки', async () => {
 		const { notify, discord, plane } = setupMention([route(TEXT)]);
-		plane.comments[0]!.html = `<p>${'я'.repeat(3000)}</p>`;
+		plane.server.comments.get(ID(200))!.comment_html = `<p>${'я'.repeat(3000)}</p>`;
 		await runAll(await notify(agentMention()));
 		const lines = (sent(discord)[0]?.[1].content ?? '').split('\n');
 		expect(lines[3]).toBe(`> ${'я'.repeat(999)}…`);
@@ -128,14 +127,14 @@ describe('createNotifier: agent.mention', () => {
 
 	test('в цитате упомянутый, которого нет ни в таблице, ни в members → «@кто-то»', async () => {
 		const { notify, discord, plane } = setupMention([route(TEXT)]);
-		plane.comments[0]!.html = `<p>${mentionTag(ID(99))}</p>`;
+		plane.server.comments.get(ID(200))!.comment_html = `<p>${mentionTag(ID(99))}</p>`;
 		await runAll(await notify(agentMention()));
 		expect((sent(discord)[0]?.[1].content ?? '').split('\n')[3]).toBe('> @кто-то');
 	});
 
 	test('комментарий без текста → сообщение без цитаты', async () => {
 		const { notify, discord, plane } = setupMention([route(TEXT)]);
-		plane.comments[0]!.html = '<p></p>';
+		plane.server.comments.get(ID(200))!.comment_html = '<p></p>';
 		await runAll(await notify(agentMention()));
 		expect(sent(discord)[0]?.[1].content).toBe(
 			`**LAB-41** Название\nУпомянули бота · <@${D_ALICE}>\n${LINK}`,
@@ -144,7 +143,7 @@ describe('createNotifier: agent.mention', () => {
 
 	test('многострочная цитата — каждая строка с «> »', async () => {
 		const { notify, discord, plane } = setupMention([route(TEXT)]);
-		plane.comments[0]!.html = '<p>первая</p><p>вторая</p>';
+		plane.server.comments.get(ID(200))!.comment_html = '<p>первая</p><p>вторая</p>';
 		await runAll(await notify(agentMention()));
 		expect((sent(discord)[0]?.[1].content ?? '').split('\n').slice(3)).toEqual([
 			'> первая',
@@ -154,7 +153,7 @@ describe('createNotifier: agent.mention', () => {
 	});
 
 	const NO_PROJECT = {
-		runId: ID(300),
+		run: ID(300),
 		body: 'Не удалось отправить в Discord: проект не найден в Plane',
 	};
 	const UNKNOWN_PROJECT = {
@@ -168,7 +167,7 @@ describe('createNotifier: agent.mention', () => {
 	for (const status of [403, 404])
 		test(`проекта нет в списке Plane → run всё равно получает ответ, задача не читается (чтение ответило бы ${status})`, async () => {
 			const { notify, plane, discord, logs } = setupMention([route(TEXT)]);
-			plane.projects = [];
+			plane.server.projects.clear();
 			let reads = 0;
 			plane.getWorkItem = async () => {
 				reads++;
@@ -177,7 +176,7 @@ describe('createNotifier: agent.mention', () => {
 			await runAll(await notify(agentMention()));
 			expect(reads).toBe(0);
 			expect(discord.calls).toEqual([]);
-			expect(plane.activities).toEqual([NO_PROJECT]);
+			expect(plane.server.activities).toEqual([NO_PROJECT]);
 			expect(logs).toContainEqual(UNKNOWN_PROJECT);
 		});
 
@@ -185,14 +184,15 @@ describe('createNotifier: agent.mention', () => {
 		const { notify, plane, discord, logs } = setupMention([route(TEXT)]);
 		const read = plane.getWorkItem.bind(plane);
 		plane.getWorkItem = async (projectId, workItemId) => {
-			plane.projects = [];
+			const item = await read(projectId, workItemId);
+			plane.server.projects.clear();
 			// The list expires during the read.
 			clock.t += CACHE_TTL_MS;
-			return read(projectId, workItemId);
+			return item;
 		};
 		await runAll(await notify(agentMention()));
 		expect(discord.calls).toEqual([]);
-		expect(plane.activities).toEqual([NO_PROJECT]);
+		expect(plane.server.activities).toEqual([NO_PROJECT]);
 		expect(logs).toContainEqual(UNKNOWN_PROJECT);
 	});
 });
@@ -247,10 +247,10 @@ describe('hiddenProjects: проект скрыт полностью', () => {
 		expect(deliveries).toHaveLength(1);
 		await runAll(deliveries);
 		expect(discord.calls).toEqual([]);
-		expect(plane.activities).toEqual([
-			{ runId: ID(300), body: 'Пересылка в Discord для этого проекта отключена' },
+		expect(plane.server.activities).toEqual([
+			{ run: ID(300), body: 'Пересылка в Discord для этого проекта отключена' },
 		]);
-		expect(JSON.stringify(plane.activities)).not.toContain(TEXT);
+		expect(JSON.stringify(plane.server.activities)).not.toContain(TEXT);
 		expect(logs).toEqual([skipEntry('agent_run:r1')]);
 	});
 
@@ -283,14 +283,11 @@ describe('createNotifier: English tenant, agent.mention', () => {
 	const EN_LINK = '[Open in Plane](<https://plane.example.com/example-ws/browse/LAB-41/>)';
 	const world = (channels: ChannelRoute[], over: Partial<Tenant> = {}) => {
 		const ctx = setup(channels, { ...english(tenantOf(channels)), ...over });
-		ctx.plane.comments.push({
+		ctx.plane.server.addComment({
 			id: ID(200),
-			html: `<p>Привет, ${mentionTag(ALICE)} ${mentionTag(ID(99))}</p>`,
-			actorId: ALICE,
-			externalSource: null,
-			externalId: null,
-			projectId: PROJECT,
-			workItemId: ITEM,
+			issue: ITEM,
+			actor: ALICE,
+			comment_html: `<p>Привет, ${mentionTag(ALICE)} ${mentionTag(ID(99))}</p>`,
 		});
 		return ctx;
 	};
@@ -306,7 +303,7 @@ describe('createNotifier: English tenant, agent.mention', () => {
 				},
 			],
 		]);
-		expect(plane.activities).toEqual([{ runId: ID(300), body: `→ Discord: ${TEXT}` }]);
+		expect(plane.server.activities).toEqual([{ run: ID(300), body: `→ Discord: ${TEXT}` }]);
 	});
 
 	test('a bot mention without a comment names someone in English', async () => {
@@ -326,10 +323,10 @@ describe('createNotifier: English tenant, agent.mention', () => {
 		bindThread(inThread.links, FORUM, '140000000000000001');
 		await runAll(await inThread.notify(agentMention()));
 		const noProject = world([route(TEXT)]);
-		noProject.plane.projects = [];
+		noProject.plane.server.projects.clear();
 		await runAll(await noProject.notify(agentMention()));
 		const bodies = [hidden, noChannel, inThread, noProject].map((w) =>
-			w.plane.activities.map((a) => a.body),
+			w.plane.server.activities.map((a) => a.body),
 		);
 		expect(bodies).toEqual([
 			['Forwarding to Discord is turned off for this project'],
@@ -378,7 +375,7 @@ describe('общий воркспейс: на упоминание агента 
 	test('два тенанта одного workspace: отвечает тот, чей проект; второй молчит', async () => {
 		const w = world('umbrella');
 		await w.mention();
-		expect(w.plane.activities).toEqual([{ runId: ID(300), body: `→ Discord: ${ANNOUNCE}` }]);
+		expect(w.plane.server.activities).toEqual([{ run: ID(300), body: `→ Discord: ${ANNOUNCE}` }]);
 		expect(sent(w.discord).map(([channel]) => channel)).toEqual([ANNOUNCE]);
 		expect(skips(w.logs)).toEqual([['initech', 'not_owner']]);
 	});
@@ -386,8 +383,8 @@ describe('общий воркспейс: на упоминание агента 
 	test('проекта нет ни у кого: нейтральный ответ первого тенанта', async () => {
 		const w = world('nobody');
 		await w.mention();
-		expect(w.plane.activities).toEqual([
-			{ runId: ID(300), body: 'Пересылка в Discord для этого проекта отключена' },
+		expect(w.plane.server.activities).toEqual([
+			{ run: ID(300), body: 'Пересылка в Discord для этого проекта отключена' },
 		]);
 		expect(w.discord.calls).toEqual([]);
 		expect(skips(w.logs)).toEqual([
@@ -398,10 +395,10 @@ describe('общий воркспейс: на упоминание агента 
 
 	test('скрытая метка: один нейтральный ответ, в Discord ничего', async () => {
 		const w = world('umbrella', { hiddenLabels: [{ projectId: PROJECT, labelId: ID(40) }] });
-		w.plane.items.get(ITEM)!.labels = [ID(40)];
+		w.plane.server.items.get(ITEM)!.labels = [ID(40)];
 		await w.mention();
-		expect(w.plane.activities).toEqual([
-			{ runId: ID(300), body: 'Пересылка в Discord для этого проекта отключена' },
+		expect(w.plane.server.activities).toEqual([
+			{ run: ID(300), body: 'Пересылка в Discord для этого проекта отключена' },
 		]);
 		expect(w.discord.calls).toEqual([]);
 		expect(skips(w.logs)).toEqual([

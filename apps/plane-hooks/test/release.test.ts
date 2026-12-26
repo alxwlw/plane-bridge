@@ -10,7 +10,7 @@ import {
 	type ReleaseItem,
 	releaseName,
 } from '../src/release.ts';
-import { FakePlane } from './fake-plane.ts';
+import { FakePlane, releasesIn } from './fake-plane.ts';
 
 const SHA = '89abcdef0123456789abcdef0123456789abcdef';
 const ONE = '1'.repeat(40);
@@ -116,8 +116,8 @@ describe('publishRelease', () => {
 			draft({ headline: TITLE }),
 			ITEMS,
 		);
-		expect(plane.releases).toHaveLength(1);
-		const [release] = plane.releases;
+		expect(releasesIn(plane)).toHaveLength(1);
+		const [release] = releasesIn(plane);
 		expect(result).toEqual({ action: 'created', releaseId: release?.id as string });
 		expect(release).toMatchObject({
 			name: `2026-10-06 · 89abcde — ${TITLE}`,
@@ -126,7 +126,7 @@ describe('publishRelease', () => {
 			external_source: 'github-deploy',
 			external_id: `example-org/app@${SHA}`,
 			changelog: changelogHtml(messages('ru'), draft(), ITEMS),
-			workItemIds: ['w12', 'w3'],
+			work_items: ['w12', 'w3'],
 		});
 	});
 
@@ -137,9 +137,9 @@ describe('publishRelease', () => {
 			draft({ at: '2026-10-07T08:00:00.000Z' }),
 			ITEMS,
 		);
-		expect(plane.releases).toHaveLength(1);
-		expect(again).toEqual({ action: 'noop', releaseId: plane.releases[0]?.id as string });
-		expect(plane.releases[0]?.release_date).toBe('2026-10-06');
+		expect(releasesIn(plane)).toHaveLength(1);
+		expect(again).toEqual({ action: 'noop', releaseId: releasesIn(plane)[0]?.id as string });
+		expect(releasesIn(plane)[0]?.release_date).toBe('2026-10-06');
 	});
 
 	test('повтор после сбоя changelog достраивает тот же релиз', async () => {
@@ -147,16 +147,16 @@ describe('publishRelease', () => {
 		await expect(
 			publishRelease({ plane, messages: messages('ru') }, draft(), ITEMS),
 		).rejects.toThrow();
-		expect(plane.releases).toHaveLength(1);
-		expect(plane.releases[0]?.changelog).toBe('');
-		expect(plane.releases[0]?.workItemIds).toEqual([]);
+		expect(releasesIn(plane)).toHaveLength(1);
+		expect(releasesIn(plane)[0]?.changelog).toBe('');
+		expect(releasesIn(plane)[0]?.work_items).toEqual([]);
 
 		expect(await publishRelease({ plane, messages: messages('ru') }, draft(), ITEMS)).toMatchObject(
 			{ action: 'noop' },
 		);
-		expect(plane.releases).toHaveLength(1);
-		expect(plane.releases[0]?.changelog).toBe(changelogHtml(messages('ru'), draft(), ITEMS));
-		expect(plane.releases[0]?.workItemIds).toEqual(['w12', 'w3']);
+		expect(releasesIn(plane)).toHaveLength(1);
+		expect(releasesIn(plane)[0]?.changelog).toBe(changelogHtml(messages('ru'), draft(), ITEMS));
+		expect(releasesIn(plane)[0]?.work_items).toEqual(['w12', 'w3']);
 	});
 
 	test('задач больше RELEASE_ITEMS_MAX — привязываются первые RELEASE_ITEMS_MAX, без RangeError', async () => {
@@ -165,13 +165,13 @@ describe('publishRelease', () => {
 			workItemId: `w${i}`,
 		}));
 		await publishRelease({ plane, messages: messages('ru') }, draft(), many);
-		expect(plane.releases[0]?.workItemIds).toHaveLength(RELEASE_ITEMS_MAX);
-		expect(plane.releases[0]?.workItemIds.at(-1)).toBe(`w${RELEASE_ITEMS_MAX - 1}`);
+		expect(releasesIn(plane)[0]?.work_items).toHaveLength(RELEASE_ITEMS_MAX);
+		expect(releasesIn(plane)[0]?.work_items.at(-1)).toBe(`w${RELEASE_ITEMS_MAX - 1}`);
 	});
 
 	test('повтор того же sha без коммитов не стирает changelog', async () => {
 		await publishRelease({ plane, messages: messages('ru') }, draft(), ITEMS);
-		const before = plane.releases[0]?.changelog;
+		const before = releasesIn(plane)[0]?.changelog;
 		expect(before).toContain('faster fills');
 		const again = await publishRelease(
 			{ plane, messages: messages('ru') },
@@ -179,14 +179,14 @@ describe('publishRelease', () => {
 			[],
 		);
 		expect(again).toMatchObject({ action: 'noop' });
-		expect(plane.releases).toHaveLength(1);
-		expect(plane.releases[0]?.changelog).toBe(before as string);
-		expect(plane.releases[0]?.workItemIds).toEqual(['w12', 'w3']);
+		expect(releasesIn(plane)).toHaveLength(1);
+		expect(releasesIn(plane)[0]?.changelog).toBe(before as string);
+		expect(releasesIn(plane)[0]?.work_items).toEqual(['w12', 'w3']);
 	});
 
 	test('новый релиз без коммитов получает changelog с пометкой о повторе', async () => {
 		await publishRelease({ plane, messages: messages('ru') }, draft({ commits: [] }), []);
-		expect(plane.releases[0]?.changelog).toBe(
+		expect(releasesIn(plane)[0]?.changelog).toBe(
 			changelogHtml(messages('ru'), draft({ commits: [] }), []),
 		);
 	});

@@ -10,7 +10,7 @@ import type {
 	StateRow,
 } from '../contract.ts';
 
-/** Reading Plane: everything the copy is built from. Implemented by PlaneClient and by test/fake-plane.ts. */
+/** Reading Plane: everything the copy is built from. Implemented by PlaneClient, which test/fake-plane.ts extends. */
 export interface PlaneReader {
 	listProjects(): Promise<ProjectRow[]>;
 	listStates(projectId: string): Promise<StateRow[]>;

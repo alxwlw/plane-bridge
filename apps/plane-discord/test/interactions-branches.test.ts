@@ -32,16 +32,7 @@ describe('createInteractionHandler: ветви, которые легко пот
 	const edits = (w: World) =>
 		w.discord.callsOf('editOriginal').map((c) => (c[1] as { content: string }).content);
 	const seedLab = (w: World) =>
-		w.plane.items.set('w40', {
-			id: 'w40',
-			projectId: P_LAB,
-			sequenceId: 40,
-			name: 'Старая задача',
-			stateId: '',
-			assignees: [],
-			priority: 'none',
-			descriptionHtml: null,
-		});
+		w.plane.server.addItem({ id: 'w40', project: P_LAB, sequence_id: 40, name: 'Старая задача' });
 
 	test('подписи и признаки полей обеих модалок', async () => {
 		const w = await setup();
@@ -64,7 +55,7 @@ describe('createInteractionHandler: ветви, которые легко пот
 		});
 		await submitCreate(w, customId, { title: 'T' });
 		await w.settle();
-		expect(w.plane.createdItems[0]!.item.description_html).toContain('автор: mira</p>');
+		expect(w.plane.server.createdItems[0]!.description_html).toContain('автор: mira</p>');
 	});
 
 	test('канал берётся из channel_id, когда объекта channel нет', async () => {
@@ -95,7 +86,7 @@ describe('createInteractionHandler: ветви, которые легко пот
 		expect(other.customId).not.toBe(customId);
 		expect((await submitCreate(w, customId, { title: 'T' })).body.type).toBe(5);
 		await w.settle();
-		expect(w.plane.createdItems).toHaveLength(1);
+		expect(w.plane.server.createdItems).toHaveLength(1);
 	});
 
 	test('новая форма не стирает живые старые', async () => {
@@ -124,7 +115,7 @@ describe('createInteractionHandler: ветви, которые легко пот
 		);
 		expect(res.body.data.content).toBe(EXPIRED);
 		await w.settle();
-		expect(w.plane.createdItems).toEqual([]);
+		expect(w.plane.server.createdItems).toEqual([]);
 		// The right server still can.
 		expect((await submitCreate(w, customId, { title: 'T' })).body.type).toBe(5);
 	});
@@ -228,8 +219,8 @@ describe('createInteractionHandler: ветви, которые легко пот
 			'Нужен ключ вида LAB-40.',
 			'→ комментарий в [`LAB-40`](<https://plane.example.com/example-ws/browse/LAB-40/>)',
 		]);
-		expect(w.plane.createdComments[0]!.comment.comment_html).not.toContain('<blockquote>');
-		expect(w.plane.createdItems).toHaveLength(1);
+		expect(w.plane.server.createdComments[0]!.comment_html).not.toContain('<blockquote>');
+		expect(w.plane.server.createdItems).toHaveLength(1);
 	});
 
 	test('больше 20 полей в отправке: лишние (в том числе нужное) отбрасываются', async () => {
@@ -256,7 +247,7 @@ describe('createInteractionHandler: ветви, которые легко пот
 		w.rt.tenant.hiddenProjects = [P_ENG];
 		await submitCreate(w, customId, { title: 'T' }, { project: [P_ENG] });
 		await w.settle();
-		expect(w.plane.createdItems).toEqual([]);
+		expect(w.plane.server.createdItems).toEqual([]);
 		expect(edits(w)).toEqual(['Этого проекта нет в списке, вызови команду ещё раз.']);
 	});
 
@@ -266,7 +257,7 @@ describe('createInteractionHandler: ветви, которые легко пот
 		w.rt.tenant.hiddenProjects = [P_LAB];
 		await submitCreate(w, customId, { title: 'T' });
 		await w.settle();
-		expect(w.plane.createdItems).toEqual([]);
+		expect(w.plane.server.createdItems).toEqual([]);
 		expect(edits(w)).toEqual(['Для этого проекта создание задач из Discord отключено.']);
 	});
 
@@ -286,7 +277,7 @@ describe('createInteractionHandler: ветви, которые легко пот
 		const { customId } = await open(w);
 		await submitCreate(w, customId, { title: 'T' });
 		await w.settle();
-		expect(w.plane.createdItems).toEqual([]);
+		expect(w.plane.server.createdItems).toEqual([]);
 		expect(edits(w)).toEqual(['Не получилось: внутренняя ошибка.']);
 	});
 
@@ -295,8 +286,7 @@ describe('createInteractionHandler: ветви, которые легко пот
 		const first = await open(w);
 		await submitCreate(w, first.customId, { title: 'T' });
 		await w.settle();
-		const fresh = await setup();
-		fresh.plane.items = w.plane.items;
+		const fresh = await setup({ server: w.plane.server });
 		const again = await open(fresh);
 		await submitCreate(fresh, again.customId, { title: 'T' });
 		await fresh.settle();
@@ -312,7 +302,7 @@ describe('createInteractionHandler: ветви, которые легко пот
 		const { customId } = await open(w);
 		await submitCreate(w, customId, { title: 'T' });
 		await w.settle();
-		expect(w.plane.createdItems).toHaveLength(1);
+		expect(w.plane.server.createdItems).toHaveLength(1);
 		expect(edits(w)).toEqual(['Не получилось: внутренняя ошибка.']);
 		expect(w.discord.callsOf('deleteOriginal')).toEqual([]);
 	});
@@ -330,7 +320,7 @@ describe('createInteractionHandler: ветви, которые легко пот
 		});
 		await submitCreate(w, customId, { key: 'LAB-40', text });
 		await w.settle();
-		const html = w.plane.createdComments[0]!.comment.comment_html;
+		const html = w.plane.server.createdComments[0]!.comment_html;
 		expect(html).toContain('entity_identifier="plane-user-1"');
 		expect(html).toContain('и bob&lt;b&gt;</p></blockquote>');
 	});
@@ -372,7 +362,7 @@ describe('createInteractionHandler: границы', () => {
 			description: `<@${id(49)}> <@${id(50)}>`,
 		});
 		await w.settle();
-		const html = w.plane.createdItems[0]!.item.description_html;
+		const html = w.plane.server.createdItems[0]!.description_html;
 		expect(html).toContain('<p>user49 пользователь</p>');
 		expect(html).toContain(`автор: ${'я'.repeat(79)}…</p>`);
 		expect(html).toContain(`>${'ф'.repeat(199)}…</a>`);

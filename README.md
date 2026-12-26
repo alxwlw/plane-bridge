@@ -94,6 +94,9 @@ Each app's Install checklist has the exact order, values and final check:
 - [`packages/release`](packages/release) — the release tool: which app versions to release, their tags and notes;
   see [RELEASING.md](RELEASING.md). Each app keeps a `CHANGELOG.md` next to its `package.json`; a
   change its users will notice ships with a [changeset](RELEASING.md#changesets).
+- [`packages/plane-fake`](packages/plane-fake) — for tests only: Plane in memory behind HTTP, checked against recorded
+  answers of a live Plane. The tests of plane-hooks, plane-discord, plane-miro and plane-graph run their own Plane
+  client over it.
 
 ## Development
 

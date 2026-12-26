@@ -4,7 +4,7 @@ import { describe, expect, test } from 'bun:test';
 import { incidentAnnotation } from '../src/grafana.ts';
 import { messages } from '../src/i18n.ts';
 import type { IncidentSignal } from '../src/incident.ts';
-import type { FakePlane } from './fake-plane.ts';
+import { type FakePlane, commentsIn, itemsOf } from './fake-plane.ts';
 import { FakePlane as Plane } from './fake-plane.ts';
 import { fixture, fixtureBytes } from './fixtures.ts';
 import {
@@ -29,14 +29,14 @@ function twoTenants() {
 		planes,
 	});
 	const incidents = (id: 'en-team' | 'ru-team') =>
-		(planes[id] as FakePlane).workItems.filter((item) => item.project === 'p-inc');
+		itemsOf(planes[id] as FakePlane).filter((item) => item.project === 'p-inc');
 	return { w, planes, incidents };
 }
 
 /** Everything a tenant's incident wrote to its Plane, as one string. */
 function written(planes: Record<string, FakePlane>, id: string): string {
 	const plane = planes[id] as FakePlane;
-	return JSON.stringify([plane.workItems, plane.comments]);
+	return JSON.stringify([itemsOf(plane), commentsIn(plane)]);
 }
 
 describe('two tenants in one process get incidents in their own language', () => {
@@ -75,23 +75,23 @@ describe('two tenants in one process get incidents in their own language', () =>
 			['ru-team', 'Погас: [prod] ServiceDown: order-gateway is down'],
 		]);
 		const comments = (id: 'en-team' | 'ru-team') =>
-			(planes[id] as FakePlane).comments.map((c) => c.comment_html);
-		expect(comments('en-team').some((html) => html.includes('Firing 2026-10-06 10:00 UTC'))).toBe(
+			commentsIn(planes[id] as FakePlane).map((c) => c.comment_html);
+		expect(comments('en-team').some((html) => html?.includes('Firing 2026-10-06 10:00 UTC'))).toBe(
 			true,
 		);
-		expect(comments('en-team').some((html) => html.includes('Resolved 2026-10-06 10:07 UTC'))).toBe(
-			true,
-		);
-		expect(comments('ru-team').some((html) => html.includes('Сработал 2026-10-06 10:00 UTC'))).toBe(
-			true,
-		);
-		expect(comments('ru-team').some((html) => html.includes('Погас 2026-10-06 10:07 UTC'))).toBe(
+		expect(
+			comments('en-team').some((html) => html?.includes('Resolved 2026-10-06 10:07 UTC')),
+		).toBe(true);
+		expect(
+			comments('ru-team').some((html) => html?.includes('Сработал 2026-10-06 10:00 UTC')),
+		).toBe(true);
+		expect(comments('ru-team').some((html) => html?.includes('Погас 2026-10-06 10:07 UTC'))).toBe(
 			true,
 		);
 		expect(written(planes, 'en-team')).not.toMatch(CYRILLIC);
 		expect(written(planes, 'ru-team')).toMatch(CYRILLIC);
-		expect((planes['en-team'] as FakePlane).comments.map((c) => c.external_id)).toEqual(
-			(planes['ru-team'] as FakePlane).comments.map((c) => c.external_id),
+		expect(commentsIn(planes['en-team'] as FakePlane).map((c) => c.external_id)).toEqual(
+			commentsIn(planes['ru-team'] as FakePlane).map((c) => c.external_id),
 		);
 	});
 
@@ -143,7 +143,7 @@ describe('two tenants in one process get incidents in their own language', () =>
 		expect((await w.send(githubRequest('deployment_status', payload, 1_000_001))).status).toBe(202);
 		expect((await w.send(githubRequest('deployment_status', payload, 1_000_002))).status).toBe(202);
 		const incident = (id: string) =>
-			(planes[id] as FakePlane).workItems.filter((item) => item.project === 'p-inc');
+			itemsOf(planes[id] as FakePlane).filter((item) => item.project === 'p-inc');
 		expect(incident('en-team').map((item) => item.name)).toEqual([
 			'Deploy failed: acme/api → production · abcdef0',
 		]);

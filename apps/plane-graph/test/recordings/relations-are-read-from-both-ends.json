@@ -1,0 +1,81 @@
+{
+	"recorded": {
+		"edition": "PLANE_COMMERCIAL",
+		"version": "v4.1.0",
+		"at": "2026-12-26"
+	},
+	"world": {
+		"main": "00000000-0000-4000-8000-000000000001",
+		"other": "00000000-0000-4000-8000-000000000002",
+		"me": "00000000-0000-4000-8000-000000000003",
+		"missing": "00000000-0000-4000-8000-000000000004",
+		"identifier": "ZZFAKE",
+		"id": {
+			"blocker": "00000000-0000-4000-8000-000000000005",
+			"blocked": "00000000-0000-4000-8000-000000000006",
+			"related": "00000000-0000-4000-8000-000000000007"
+		},
+		"key": {
+			"blocker": "ZZFAKE-30",
+			"blocked": "ZZFAKE-31",
+			"related": "ZZFAKE-32"
+		},
+		"state": {
+			"backlog": "00000000-0000-4000-8000-000000000008",
+			"unstarted": "00000000-0000-4000-8000-000000000009",
+			"started": "00000000-0000-4000-8000-000000000010",
+			"completed": "00000000-0000-4000-8000-000000000011",
+			"cancelled": "00000000-0000-4000-8000-000000000012"
+		}
+	},
+	"exchanges": [
+		{
+			"method": "GET",
+			"path": "/projects/00000000-0000-4000-8000-000000000001/work-items/00000000-0000-4000-8000-000000000005/relations/",
+			"query": {},
+			"status": 200,
+			"answer": {
+				"blocking": ["00000000-0000-4000-8000-000000000006"],
+				"blocked_by": [],
+				"start_after": [],
+				"start_before": [],
+				"finish_after": [],
+				"finish_before": [],
+				"relates_to": ["00000000-0000-4000-8000-000000000007"],
+				"duplicate": []
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/projects/00000000-0000-4000-8000-000000000001/work-items/00000000-0000-4000-8000-000000000006/relations/",
+			"query": {},
+			"status": 200,
+			"answer": {
+				"blocking": [],
+				"blocked_by": ["00000000-0000-4000-8000-000000000005"],
+				"start_after": [],
+				"start_before": [],
+				"finish_after": [],
+				"finish_before": [],
+				"relates_to": [],
+				"duplicate": []
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/projects/00000000-0000-4000-8000-000000000001/work-items/00000000-0000-4000-8000-000000000007/relations/",
+			"query": {},
+			"status": 200,
+			"answer": {
+				"blocking": [],
+				"blocked_by": [],
+				"start_after": [],
+				"start_before": [],
+				"finish_after": [],
+				"finish_before": [],
+				"relates_to": ["00000000-0000-4000-8000-000000000005"],
+				"duplicate": []
+			}
+		}
+	]
+}

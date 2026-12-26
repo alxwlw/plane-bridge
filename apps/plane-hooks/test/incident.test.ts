@@ -5,7 +5,7 @@ import {
 	type IncidentReporter,
 	type IncidentSignal,
 } from '../src/incident.ts';
-import { FakePlane } from './fake-plane.ts';
+import { FakePlane, commentsIn, itemsOf, labelsOf } from './fake-plane.ts';
 
 type Firing = Extract<IncidentSignal, { status: 'firing' }>;
 type Resolved = Extract<IncidentSignal, { status: 'resolved' }>;
@@ -84,6 +84,14 @@ class NoDefaultStatePlane extends FakePlane {
 let plane: FakePlane;
 let incidents: IncidentReporter;
 
+/** A comment on the work item as it was at `created_at`; `null` — a person's, without an external id. */
+function seedComment(issue: string, externalId: string | null, created_at: string): void {
+	const external_source = externalId === null ? null : 'seed';
+	plane.server.addComment({ issue, external_id: externalId, external_source, created_at });
+}
+
+const isArchived = (id: string) => plane.server.items.get(id)?.archived_at !== null;
+
 beforeEach(() => {
 	plane = new FakePlane();
 	incidents = createIncidentReporter({ plane, projectId: 'p-ops' });
@@ -93,8 +101,8 @@ describe('срабатывание', () => {
 	test('первое создаёт задачу с меткой и маркер', async () => {
 		const result = await incidents.report(firing());
 		expect(result.action).toBe('created');
-		expect(plane.workItems).toHaveLength(1);
-		const item = plane.workItems[0];
+		expect(itemsOf(plane)).toHaveLength(1);
+		const item = itemsOf(plane)[0];
 		expect(item).toMatchObject({
 			project: 'p-ops',
 			name: '[prod] ServiceDown',
@@ -103,12 +111,12 @@ describe('срабатывание', () => {
 			external_id: 'fp1',
 			external_source: 'grafana',
 		});
-		const alertLabel = plane.labels.get('p-ops')?.find((l) => l.name === 'alert');
+		const alertLabel = labelsOf(plane, 'p-ops').find((l) => l.name === 'alert');
 		expect(alertLabel).toBeDefined();
 		expect(item?.labels).toStrictEqual([alertLabel!.id]);
 		expect(result.workItemId).toBe(item?.id as string);
 		expect(
-			plane
+			plane.server
 				.commentsOf(item?.id as string)
 				.map((c) => [c.external_id, c.external_source, c.comment_html]),
 		).toEqual([['fp1:2026-10-06T10:00:00Z:firing', 'grafana', '<p>Сработал</p>']]);
@@ -118,16 +126,16 @@ describe('срабатывание', () => {
 		await incidents.report(firing());
 		const again = await incidents.report(firing());
 		expect(again.action).toBe('noop');
-		expect(plane.workItems).toHaveLength(1);
-		expect(plane.comments).toHaveLength(1);
+		expect(itemsOf(plane)).toHaveLength(1);
+		expect(commentsIn(plane)).toHaveLength(1);
 	});
 
 	test('новое срабатывание открытой задачи — комментарий без смены состояния', async () => {
 		await incidents.report(firing());
 		const next = await incidents.report(firing({ occurrence: T1, at: T1 }));
 		expect(next.action).toBe('commented');
-		expect(plane.comments).toHaveLength(2);
-		expect(plane.workItems[0]?.state).toBe('st-backlog');
+		expect(commentsIn(plane)).toHaveLength(2);
+		expect(itemsOf(plane)[0]?.state).toBe('st-backlog');
 		expect(plane.calls).not.toContain('setWorkItemState');
 	});
 
@@ -135,25 +143,25 @@ describe('срабатывание', () => {
 		'новое срабатывание задачи в %s — переоткрытие',
 		async (closed) => {
 			await incidents.report(firing());
-			(plane.workItems[0] as { state: string }).state = closed;
+			(itemsOf(plane)[0] as { state: string }).state = closed;
 			const next = await incidents.report(firing({ occurrence: T1, at: T1 }));
 			expect(next.action).toBe('reopened');
-			expect(plane.workItems[0]?.state).toBe('st-backlog');
+			expect(itemsOf(plane)[0]?.state).toBe('st-backlog');
 		},
 	);
 
 	test('метка находится по имени и не создаётся заново', async () => {
-		plane.labels.set('p-ops', [{ id: 'l-existing', name: 'alert' }]);
+		plane.server.addLabel({ id: 'l-existing', project: 'p-ops', name: 'alert' });
 		await incidents.report(firing());
 		await incidents.report(firing({ key: 'fp2' }));
-		expect(plane.workItems.map((w) => w.labels)).toEqual([['l-existing'], ['l-existing']]);
+		expect(itemsOf(plane).map((w) => w.labels)).toEqual([['l-existing'], ['l-existing']]);
 		expect(plane.calls).not.toContain('createLabel');
 		expect(plane.calls.filter((c) => c === 'listLabels')).toHaveLength(1);
 	});
 
 	test('неизвестное состояние считается открытым', async () => {
 		await incidents.report(firing());
-		(plane.workItems[0] as { state: string }).state = 'st-unknown';
+		(itemsOf(plane)[0] as { state: string }).state = 'st-unknown';
 		const next = await incidents.report(firing({ occurrence: T1, at: T1 }));
 		expect(next.action).toBe('commented');
 		expect(plane.calls).not.toContain('setWorkItemState');
@@ -161,10 +169,10 @@ describe('срабатывание', () => {
 
 	test('деплой: метка deploy-failed и приоритет из сигнала', async () => {
 		const result = await incidents.report(deployFiring('dpl_1'));
-		expect(plane.workItems).toHaveLength(1);
-		const item = plane.workItems[0];
+		expect(itemsOf(plane)).toHaveLength(1);
+		const item = itemsOf(plane)[0];
 		expect(item?.priority).toBe('high');
-		const deployFailedLabel = plane.labels.get('p-ops')?.find((l) => l.name === 'deploy-failed');
+		const deployFailedLabel = labelsOf(plane, 'p-ops').find((l) => l.name === 'deploy-failed');
 		expect(deployFailedLabel).toBeDefined();
 		expect(item?.labels).toStrictEqual([deployFailedLabel!.id]);
 	});
@@ -175,22 +183,22 @@ describe('метки тенанта', () => {
 		createIncidentReporter({ plane: on, projectId: 'p-ops', labels });
 	/** The label names of the `index`-th work item, in the order of the request. */
 	const namesOf = (index = 0, on: FakePlane = plane) =>
-		on.workItems[index]?.labels.map(
-			(id) => on.labels.get('p-ops')?.find((label) => label.id === id)?.name,
+		itemsOf(on)[index]?.labels?.map(
+			(id) => labelsOf(on, 'p-ops').find((label) => label.id === id)?.name,
 		);
 	const count = (method: string) => plane.calls.filter((call) => call === method).length;
 
 	test('новая задача получает alert и метки тенанта', async () => {
-		plane.labels.set('p-ops', [{ id: 'l-b', name: 'team-b' }]);
+		plane.server.addLabel({ id: 'l-b', project: 'p-ops', name: 'team-b' });
 		await reporterWith(['team-b', 'team-a']).report(firing());
 		expect(namesOf()).toStrictEqual(['alert', 'team-b', 'team-a']);
-		expect(plane.workItems[0]?.labels[1]).toBe('l-b');
+		expect(itemsOf(plane)[0]?.labels?.[1]).toBe('l-b');
 	});
 
 	test('метка тенанта, которой нет в проекте, создаётся один раз на два инцидента', async () => {
 		const reporter = reporterWith(['team-a']);
 		await Promise.all([reporter.report(firing()), reporter.report(firing({ key: 'fp2' }))]);
-		expect(plane.labels.get('p-ops')?.map((label) => label.name)).toEqual(['alert', 'team-a']);
+		expect(labelsOf(plane, 'p-ops').map((label) => label.name)).toEqual(['alert', 'team-a']);
 		expect([count('listLabels'), count('createLabel')]).toEqual([2, 2]);
 		expect([namesOf(0), namesOf(1)]).toEqual([
 			['alert', 'team-a'],
@@ -211,10 +219,10 @@ describe('метки тенанта', () => {
 	test('повторное срабатывание не меняет метки уже заведённой задачи', async () => {
 		const reporter = reporterWith(['team-a']);
 		await reporter.report(firing());
-		(plane.workItems[0] as { labels: string[] }).labels = ['l-manual'];
+		(itemsOf(plane)[0] as { labels: string[] }).labels = ['l-manual'];
 		plane.calls.length = 0;
 		await reporter.report(firing({ occurrence: T1, at: T1 }));
-		expect(plane.workItems[0]?.labels).toStrictEqual(['l-manual']);
+		expect(itemsOf(plane)[0]?.labels).toStrictEqual(['l-manual']);
 		expect(plane.calls).toEqual([
 			'createWorkItem',
 			'isWorkItemArchived',
@@ -226,7 +234,7 @@ describe('метки тенанта', () => {
 	});
 
 	test('без labels тело создания прежнее', async () => {
-		plane.labels.set('p-ops', [{ id: 'l-alert', name: 'alert' }]);
+		plane.server.addLabel({ id: 'l-alert', project: 'p-ops', name: 'alert' });
 		const bodies: unknown[] = [];
 		const create = plane.createWorkItem.bind(plane);
 		plane.createWorkItem = (projectId, item) => {
@@ -250,7 +258,7 @@ describe('метки тенанта', () => {
 		'ошибка %s метки тенанта — проброс, задача не заведена, повтор заводит с меткой',
 		async (method) => {
 			// `alert` exists, so the failing call is the one for the tenant's label.
-			plane.labels.set('p-ops', [{ id: 'l-alert', name: 'alert' }]);
+			plane.server.addLabel({ id: 'l-alert', project: 'p-ops', name: 'alert' });
 			const failure = new PlaneApiError(500, 'FAKE', method);
 			const original = plane[method].bind(plane) as (...args: string[]) => Promise<never>;
 			let calls = 0;
@@ -261,7 +269,7 @@ describe('метки тенанта', () => {
 			});
 			const reporter = reporterWith(['team-a']);
 			await expect(reporter.report(firing())).rejects.toBe(failure);
-			expect(plane.workItems).toHaveLength(0);
+			expect(itemsOf(plane)).toHaveLength(0);
 			expect(plane.calls).not.toContain('createWorkItem');
 			await reporter.report(firing());
 			expect(namesOf()).toStrictEqual(['alert', 'team-a']);
@@ -274,7 +282,7 @@ describe('восстановление', () => {
 		await incidents.report(firing());
 		expect((await incidents.report(resolved())).action).toBe('commented');
 		expect((await incidents.report(resolved())).action).toBe('noop');
-		expect(plane.comments.map((c) => [c.external_id, c.comment_html])).toEqual([
+		expect(commentsIn(plane).map((c) => [c.external_id, c.comment_html])).toEqual([
 			['fp1:2026-10-06T10:00:00Z:firing', '<p>Сработал</p>'],
 			['fp1:2026-10-06T10:00:00Z:resolved', '<p>Погас</p>'],
 		]);
@@ -282,7 +290,7 @@ describe('восстановление', () => {
 
 	test('без задачи — ничего', async () => {
 		expect(await incidents.report(resolved())).toEqual({ action: 'noop', workItemId: null });
-		expect(plane.workItems).toHaveLength(0);
+		expect(itemsOf(plane)).toHaveLength(0);
 		expect(plane.calls).not.toContain('createComment');
 	});
 
@@ -290,29 +298,36 @@ describe('восстановление', () => {
 		await incidents.report(deployFiring('dpl_1'));
 		expect((await incidents.report(deployResolved())).action).toBe('commented');
 		expect((await incidents.report(deployResolved())).action).toBe('noop');
-		expect(plane.comments.map((c) => c.external_id)).toEqual([
+		expect(commentsIn(plane).map((c) => c.external_id)).toEqual([
 			`${DEPLOY_KEY}:dpl_1:firing`,
 			`${DEPLOY_KEY}:dpl_1:resolved`,
 		]);
 	});
 
 	test('Vercel: берётся самое позднее по created_at срабатывание, а не порядок списка', async () => {
-		const item = plane.seedWorkItem('p-ops', {
+		const item = plane.server.addItem({
+			project: 'p-ops',
 			external_id: DEPLOY_KEY,
 			external_source: 'vercel',
 		});
-		plane.seedComment(item.id, `${DEPLOY_KEY}:dpl_1:firing`, '2026-10-06T10:00:00Z');
-		plane.seedComment(item.id, `${DEPLOY_KEY}:dpl_3:firing`, '2026-10-06T12:00:00Z');
-		plane.seedComment(item.id, `${DEPLOY_KEY}:dpl_2:firing`, '2026-10-06T11:00:00Z');
-		plane.seedComment(item.id, `${DEPLOY_KEY}:dpl_1:resolved`, '2026-10-06T10:30:00Z');
-		plane.seedComment(item.id, `${DEPLOY_KEY}:dpl_2:resolved`, '2026-10-06T11:30:00Z');
-		plane.seedComment(item.id, null, '2026-10-06T13:00:00Z');
+		seedComment(item.id, `${DEPLOY_KEY}:dpl_1:firing`, '2026-10-06T10:00:00Z');
+		seedComment(item.id, `${DEPLOY_KEY}:dpl_3:firing`, '2026-10-06T12:00:00Z');
+		seedComment(item.id, `${DEPLOY_KEY}:dpl_2:firing`, '2026-10-06T11:00:00Z');
+		seedComment(item.id, `${DEPLOY_KEY}:dpl_1:resolved`, '2026-10-06T10:30:00Z');
+		seedComment(item.id, `${DEPLOY_KEY}:dpl_2:resolved`, '2026-10-06T11:30:00Z');
+		seedComment(item.id, null, '2026-10-06T13:00:00Z');
+		// Plane lists the newest first: here the latest firing is neither the first nor the last of the list.
+		const list = plane.listComments.bind(plane);
+		plane.listComments = async (...args) =>
+			(await list(...args)).toSorted((a, b) => a.id.localeCompare(b.id));
 		expect((await incidents.report(deployResolved())).action).toBe('commented');
-		expect(plane.commentsOf(item.id).at(-1)?.external_id).toBe(`${DEPLOY_KEY}:dpl_3:resolved`);
+		expect(plane.server.createdComments.map((c) => c.external_id)).toEqual([
+			`${DEPLOY_KEY}:dpl_3:resolved`,
+		]);
 	});
 
 	test('Vercel: маркеров нет — ничего', async () => {
-		plane.seedWorkItem('p-ops', { external_id: DEPLOY_KEY, external_source: 'vercel' });
+		plane.server.addItem({ project: 'p-ops', external_id: DEPLOY_KEY, external_source: 'vercel' });
 		expect((await incidents.report(deployResolved())).action).toBe('noop');
 		expect(plane.calls).not.toContain('createComment');
 	});
@@ -334,7 +349,7 @@ describe('архивная задача (проверка дубля её вид
 	async function archivedIncident(): Promise<string> {
 		const { workItemId } = await incidents.report(firing());
 		const id = workItemId as string;
-		(plane.workItems[0] as { state: string }).state = 'st-done';
+		(itemsOf(plane)[0] as { state: string }).state = 'st-done';
 		await plane.archiveWorkItem('p-ops', id);
 		return id;
 	}
@@ -343,10 +358,10 @@ describe('архивная задача (проверка дубля её вид
 		const id = await archivedIncident();
 		const next = await incidents.report(firing({ occurrence: T1, at: T1 }));
 		expect(next).toEqual({ action: 'reopened', workItemId: id });
-		expect(plane.archived.has(id)).toBe(false);
-		expect(plane.workItems).toHaveLength(1);
-		expect(plane.workItems[0]?.state).toBe('st-backlog');
-		expect(plane.commentsOf(id).map((c) => c.external_id)).toEqual([
+		expect(isArchived(id)).toBe(false);
+		expect(itemsOf(plane)).toHaveLength(1);
+		expect(itemsOf(plane)[0]?.state).toBe('st-backlog');
+		expect(plane.server.commentsOf(id).map((c) => c.external_id)).toEqual([
 			'fp1:2026-10-06T10:00:00Z:firing',
 			'fp1:2026-10-06T11:00:00Z:firing',
 		]);
@@ -358,7 +373,7 @@ describe('архивная задача (проверка дубля её вид
 		await incidents.report(firing({ occurrence: T1, at: T1 }));
 		const again = await incidents.report(firing({ occurrence: T1, at: T1 }));
 		expect(again).toEqual({ action: 'noop', workItemId: id });
-		expect(plane.comments).toHaveLength(2);
+		expect(commentsIn(plane)).toHaveLength(2);
 		expect(unarchives()).toBe(1);
 	});
 
@@ -370,7 +385,7 @@ describe('архивная задача (проверка дубля её вид
 		expect(unarchives()).toBe(1);
 		expect(calls.indexOf('unarchiveWorkItem')).toBeGreaterThan(-1);
 		expect(calls.indexOf('unarchiveWorkItem')).toBeLessThan(calls.lastIndexOf('listComments'));
-		expect(plane.archived.has(id)).toBe(false);
+		expect(isArchived(id)).toBe(false);
 	});
 
 	test('ответ потерян после unarchive: повтор доставки доводит до reopened и одного маркера', async () => {
@@ -381,12 +396,12 @@ describe('архивная задача (проверка дубля её вид
 		await expect(incidents.report(firing({ occurrence: T1, at: T1 }))).rejects.toBeInstanceOf(
 			PlaneApiError,
 		);
-		expect(plane.archived.has(id)).toBe(false);
-		expect(plane.comments).toHaveLength(1);
+		expect(isArchived(id)).toBe(false);
+		expect(commentsIn(plane)).toHaveLength(1);
 		const retry = await incidents.report(firing({ occurrence: T1, at: T1 }));
 		expect(retry).toEqual({ action: 'reopened', workItemId: id });
-		expect(plane.workItems[0]?.state).toBe('st-backlog');
-		expect(plane.commentsOf(id).map((c) => c.external_id)).toEqual([
+		expect(itemsOf(plane)[0]?.state).toBe('st-backlog');
+		expect(plane.server.commentsOf(id).map((c) => c.external_id)).toEqual([
 			'fp1:2026-10-06T10:00:00Z:firing',
 			'fp1:2026-10-06T11:00:00Z:firing',
 		]);
@@ -397,10 +412,10 @@ describe('архивная задача (проверка дубля её вид
 		// Probe: an archived item takes comments (201), so the marker is written and the item stays archived.
 		const id = await archivedIncident();
 		expect(await incidents.report(resolved())).toEqual({ action: 'commented', workItemId: id });
-		expect(plane.archived.has(id)).toBe(true);
-		expect(plane.workItems[0]?.state).toBe('st-done');
+		expect(isArchived(id)).toBe(true);
+		expect(itemsOf(plane)[0]?.state).toBe('st-done');
 		expect(unarchives()).toBe(0);
-		expect(plane.commentsOf(id).map((c) => c.external_id)).toEqual([
+		expect(plane.server.commentsOf(id).map((c) => c.external_id)).toEqual([
 			'fp1:2026-10-06T10:00:00Z:firing',
 			'fp1:2026-10-06T10:00:00Z:resolved',
 		]);
@@ -419,8 +434,8 @@ describe('гонки и сбои', () => {
 	test('одновременные одинаковые срабатывания — одна задача и один маркер', async () => {
 		const results = await Promise.all([incidents.report(firing()), incidents.report(firing())]);
 		expect(results.map((r) => r.action).sort()).toEqual(['created', 'noop']);
-		expect(plane.workItems).toHaveLength(1);
-		expect(plane.comments).toHaveLength(1);
+		expect(itemsOf(plane)).toHaveLength(1);
+		expect(commentsIn(plane)).toHaveLength(1);
 	});
 
 	test('одновременные разные срабатывания одного ключа — одна задача, два маркера', async () => {
@@ -429,8 +444,8 @@ describe('гонки и сбои', () => {
 			incidents.report(firing({ occurrence: T1, at: T1 })),
 		]);
 		expect(results.map((r) => r.action).sort()).toEqual(['commented', 'created']);
-		expect(plane.workItems).toHaveLength(1);
-		expect(plane.comments).toHaveLength(2);
+		expect(itemsOf(plane)).toHaveLength(1);
+		expect(commentsIn(plane)).toHaveLength(2);
 	});
 
 	test('сбой посреди срабатывания: повтор доводит без дублей', async () => {
@@ -438,8 +453,8 @@ describe('гонки и сбои', () => {
 		await expect(incidents.report(firing())).rejects.toBeInstanceOf(PlaneApiError);
 		const retry = await incidents.report(firing());
 		expect(retry.action).toBe('commented');
-		expect(plane.workItems).toHaveLength(1);
-		expect(plane.comments).toHaveLength(1);
+		expect(itemsOf(plane)).toHaveLength(1);
+		expect(commentsIn(plane)).toHaveLength(1);
 	});
 
 	test('429 от Plane пробрасывается наружу, очередь ключа не блокируется', async () => {
@@ -451,53 +466,53 @@ describe('гонки и сбои', () => {
 
 	test('сбой переоткрытия: повтор переоткрывает', async () => {
 		await incidents.report(firing());
-		(plane.workItems[0] as { state: string }).state = 'st-done';
+		(itemsOf(plane)[0] as { state: string }).state = 'st-done';
 		plane.failNext('setWorkItemState');
 		await expect(incidents.report(firing({ occurrence: T1, at: T1 }))).rejects.toBeInstanceOf(
 			PlaneApiError,
 		);
 		const retry = await incidents.report(firing({ occurrence: T1, at: T1 }));
 		expect(retry.action).toBe('reopened');
-		expect(plane.workItems[0]?.state).toBe('st-backlog');
-		expect(plane.comments).toHaveLength(2);
+		expect(itemsOf(plane)[0]?.state).toBe('st-backlog');
+		expect(commentsIn(plane)).toHaveLength(2);
 	});
 
 	test('сбой чтения задачи кроме 404 (429) пробрасывается: маркер не пишется, задача не переоткрыта', async () => {
 		const first = await incidents.report(firing());
 		const id = first.workItemId as string;
-		(plane.workItems[0] as { state: string }).state = 'st-done';
+		(itemsOf(plane)[0] as { state: string }).state = 'st-done';
 		plane.failNext('getWorkItem', new PlaneApiError(429, 'GET', `/work-items/${id}/`));
 		const err = await incidents.report(firing({ occurrence: T1, at: T1 })).catch((e: unknown) => e);
 		expect(err).toBeInstanceOf(PlaneApiError);
 		expect((err as PlaneApiError).status).toBe(429);
-		expect(plane.comments).toHaveLength(1);
-		expect(plane.workItems[0]?.state).toBe('st-done');
+		expect(commentsIn(plane)).toHaveLength(1);
+		expect(itemsOf(plane)[0]?.state).toBe('st-done');
 	});
 
 	test('у проекта нет состояния по умолчанию: переоткрытие бросает, маркер не пишется', async () => {
 		plane = new NoDefaultStatePlane();
 		incidents = createIncidentReporter({ plane, projectId: 'p-ops' });
 		await incidents.report(firing());
-		(plane.workItems[0] as { state: string }).state = 'st-done';
+		(itemsOf(plane)[0] as { state: string }).state = 'st-done';
 		await expect(incidents.report(firing({ occurrence: T1, at: T1 }))).rejects.toThrow(
 			'Plane project p-ops has no default state',
 		);
-		expect(plane.comments).toHaveLength(1);
-		expect(plane.workItems[0]?.state).toBe('st-done');
+		expect(commentsIn(plane)).toHaveLength(1);
+		expect(itemsOf(plane)[0]?.state).toBe('st-done');
 	});
 
 	test('потерянный ответ на маркер: повтор — noop, задача уже переоткрыта', async () => {
 		plane = new LostAckPlane();
 		incidents = createIncidentReporter({ plane, projectId: 'p-ops' });
 		await incidents.report(firing());
-		(plane.workItems[0] as { state: string }).state = 'st-done';
+		(itemsOf(plane)[0] as { state: string }).state = 'st-done';
 		(plane as LostAckPlane).loseNextCommentAck = true;
 		await expect(incidents.report(firing({ occurrence: T1, at: T1 }))).rejects.toBeInstanceOf(
 			PlaneApiError,
 		);
 		const retry = await incidents.report(firing({ occurrence: T1, at: T1 }));
 		expect(retry.action).toBe('noop');
-		expect(plane.workItems[0]?.state).toBe('st-backlog');
-		expect(plane.comments).toHaveLength(2);
+		expect(itemsOf(plane)[0]?.state).toBe('st-backlog');
+		expect(commentsIn(plane)).toHaveLength(2);
 	});
 });

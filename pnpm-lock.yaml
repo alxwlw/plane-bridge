@@ -246,6 +246,9 @@ importers:
         specifier: workspace:*
         version: link:../../packages/plane-kit
     devDependencies:
+      '@alxwlw/plane-fake':
+        specifier: workspace:*
+        version: link:../../packages/plane-fake
       '@alxwlw/tsconfig':
         specifier: catalog:dev
         version: 1.26.0
@@ -265,6 +268,9 @@ importers:
         specifier: workspace:*
         version: link:../../packages/plane-kit
     devDependencies:
+      '@alxwlw/plane-fake':
+        specifier: workspace:*
+        version: link:../../packages/plane-fake
       '@alxwlw/tsconfig':
         specifier: catalog:dev
         version: 1.26.0
@@ -284,6 +290,9 @@ importers:
         specifier: workspace:*
         version: link:../../packages/plane-kit
     devDependencies:
+      '@alxwlw/plane-fake':
+        specifier: workspace:*
+        version: link:../../packages/plane-fake
       '@alxwlw/tsconfig':
         specifier: catalog:dev
         version: 1.26.0
@@ -328,6 +337,9 @@ importers:
         specifier: workspace:*
         version: link:../../packages/plane-kit
     devDependencies:
+      '@alxwlw/plane-fake':
+        specifier: workspace:*
+        version: link:../../packages/plane-fake
       '@alxwlw/tsconfig':
         specifier: catalog:dev
         version: 1.26.0
@@ -340,6 +352,25 @@ importers:
 
   packages/plane-app:
     dependencies:
+      '@alxwlw/plane-kit':
+        specifier: workspace:*
+        version: link:../plane-kit
+    devDependencies:
+      '@alxwlw/tsconfig':
+        specifier: catalog:dev
+        version: 1.26.0
+      '@types/bun':
+        specifier: catalog:dev
+        version: 1.5.0
+      typescript:
+        specifier: catalog:dev
+        version: 7.1.2
+
+  packages/plane-fake:
+    dependencies:
+      '@alxwlw/plane-app':
+        specifier: workspace:*
+        version: link:../plane-app
       '@alxwlw/plane-kit':
         specifier: workspace:*
         version: link:../plane-kit

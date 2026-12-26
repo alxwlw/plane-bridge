@@ -57,7 +57,7 @@ describe('handlePullRequest', () => {
 				['https://github.com/acme/api/pull/7', 'GitHub: acme/api#7'],
 			]);
 			expect(w.stateOf(id)).toBe('eng-in-progress');
-			expect(w.plane.commentsOf(id)).toEqual([]);
+			expect(w.plane.server.commentsOf(id)).toEqual([]);
 		}
 	});
 
@@ -74,7 +74,7 @@ describe('handlePullRequest', () => {
 		expect(w.commentIds(title)).toEqual([`state:${title}:eng-in-review:pr:acme/api#7:d1`]);
 		expect(w.stateOf(body)).toBe('eng-in-progress');
 		expect(w.linksOf(body)).toHaveLength(1);
-		expect(w.plane.commentsOf(body)).toEqual([]);
+		expect(w.plane.server.commentsOf(body)).toEqual([]);
 	});
 
 	test('переход — EventDeps.moved с причиной сразу после записи статуса; сбой записи — без moved', async () => {
@@ -104,7 +104,7 @@ describe('handlePullRequest', () => {
 		expect(first.linked).toBe(1);
 		expect(again.linked).toBe(0);
 		expect(w.linksOf(id)).toHaveLength(1);
-		expect(w.plane.commentsOf(id)).toHaveLength(1);
+		expect(w.plane.server.commentsOf(id)).toHaveLength(1);
 		expect(w.stateOf(id)).toBe('eng-in-review');
 	});
 
@@ -162,7 +162,7 @@ describe('handlePullRequest', () => {
 		const w = deliveryWorld();
 		w.item('ENG-1', 'In Progress');
 		const ops = w.item('OPS-5', 'In Progress');
-		w.plane.forbiddenProjects.add('p-eng');
+		w.plane.server.forbidden.add('p-eng');
 		const result = await w.delivery.pullRequest(
 			event({ title: 'ENG-1 and OPS-5', head: 'x', body: '' }),
 		);
@@ -182,6 +182,9 @@ describe('handlePullRequest', () => {
 		expect(w.stateOf(ops)).toBe('ops-in-progress');
 	});
 
+	// The 404 is canned: live Plane keeps it for an archived work item, yet takes a link of one as of an open one
+	// (Community source, not probed). A deleted one is taken to be 403 (DX-330), not recorded for a new link: the
+	// fake takes it from the other routes under a work item.
 	test('задача исчезла между чтением и ссылкой (404) — ключ пропущен с предупреждением', async () => {
 		const w = deliveryWorld();
 		w.item('ENG-1', 'In Progress');

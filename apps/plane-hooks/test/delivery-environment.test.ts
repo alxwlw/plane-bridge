@@ -14,9 +14,9 @@ function tenantRepos(repos: NonNullable<Tenant['delivery']>['repos']): Tenant {
 
 describe('what an environment runs decides where a merged PR stands', () => {
 	/** ENG-1 in In Progress with the merged acme/api#1; commits c1 <- c2 <- c3. */
-	function merged(mergeSha: string, tenant?: Tenant) {
-		const w = deliveryWorld({ tenant });
-		const id = w.item('ENG-1', 'In Progress', [['acme/api', 1]]);
+	function merged(mergeSha: string, links: Array<[string, number]> = [['acme/api', 1]]) {
+		const w = deliveryWorld();
+		const id = w.item('ENG-1', 'In Progress', links);
 		w.gh.commit('c1', [], 'one').commit('c2', ['c1'], 'two').commit('c3', ['c2'], 'three');
 		w.gh.pull({ repo: 'acme/api', number: 1, title: 'ENG-1 api' });
 		w.gh.mergePull('acme/api', 1, mergeSha);
@@ -88,17 +88,13 @@ describe('what an environment runs decides where a merged PR stands', () => {
 	});
 
 	test('one deployed merge commit says nothing about another of the same repository', async () => {
-		const w = merged('c1');
+		const w = merged('c1', [
+			['acme/api', 1],
+			['acme/api', 2],
+		]);
 		w.gh
 			.pull({ repo: 'acme/api', number: 2, title: 'ENG-1 api, again' })
 			.mergePull('acme/api', 2, 'c3');
-		w.plane.links.push({
-			id: 'l-2',
-			project: 'p-eng',
-			workItemId: w.id,
-			url: 'https://github.com/acme/api/pull/2',
-			title: 'GitHub: acme/api#2',
-		});
 		w.gh.deploy('acme/api', 'staging', 'c2', 'success');
 		expect(await w.state()).toBe('eng-in-review');
 	});
@@ -111,17 +107,13 @@ describe('what an environment runs decides where a merged PR stands', () => {
 	});
 
 	test('two PRs of one environment ask for its deployments once', async () => {
-		const w = merged('c1');
+		const w = merged('c1', [
+			['acme/api', 1],
+			['acme/api', 2],
+		]);
 		w.gh
 			.pull({ repo: 'acme/api', number: 2, title: 'ENG-1 api, again' })
 			.mergePull('acme/api', 2, 'c2');
-		w.plane.links.push({
-			id: 'l-2',
-			project: 'p-eng',
-			workItemId: w.id,
-			url: 'https://github.com/acme/api/pull/2',
-			title: 'GitHub: acme/api#2',
-		});
 		const deploymentId = w.gh.deploy('acme/api', 'staging', 'c2', 'success');
 		expect(await w.state()).toBe('eng-on-staging');
 		const calls = (prefix: string) => w.gh.calls.filter((c) => c.startsWith(prefix));
@@ -218,19 +210,13 @@ describe('a promote GitHub has no record of', () => {
 		});
 		w.gh.commit('a0', [], 'init').commit('a1', ['a0'], 'ENG-1 api (#1)');
 		w.gh.commit('b0', [], 'init').commit('b1', ['b0'], 'ENG-1 web (#2)');
-		const id = w.item('ENG-1', 'In Progress');
 		const pulls = twoPulls ? (['api', 'web'] as const) : (['api'] as const);
+		const links = pulls.map((name, i): [string, number] => [`acme/${name}`, i + 1]);
+		const id = w.item('ENG-1', 'In Progress', links);
 		for (const [i, name] of pulls.entries()) {
 			const repo = `acme/${name}`;
 			w.gh.pull({ repo, number: i + 1, title: `ENG-1 ${name}` });
 			w.gh.mergePull(repo, i + 1, i === 0 ? 'a1' : 'b1');
-			w.plane.links.push({
-				id: `l-${name}`,
-				project: 'p-eng',
-				workItemId: id,
-				url: `https://github.com/${repo}/pull/${i + 1}`,
-				title: `GitHub: ${repo}#${i + 1}`,
-			});
 		}
 		const handle = (over: Partial<DeployFact> & { repo: string; sha: string; at: string }) =>
 			w.delivery.deploy(fact(over.sha, { environment: 'production', ...over }));

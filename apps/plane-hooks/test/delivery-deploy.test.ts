@@ -4,6 +4,7 @@ import { describe, expect, test } from 'bun:test';
 import { type DeployCursor, Store } from '../src/store.ts';
 import { tenantOf } from './config-fixture.ts';
 import { deliveryWorld, fact, keysOf, REPO, squash } from './delivery-world.ts';
+import { commentsIn, linksIn, releasesIn } from './fake-plane.ts';
 
 describe('handleDeploy: доставка', () => {
 	test('staging: PR из диапазона от прошлого деплоя — Выкачено и On staging', async () => {
@@ -29,14 +30,14 @@ describe('handleDeploy: доставка', () => {
 			`deployed:${id}:acme/api:staging:a1`,
 			`state:${id}:eng-on-staging:deploy:acme/api:staging:a1`,
 		]);
-		expect(w.plane.commentsOf(id)[0]?.comment_html).toBe(
+		expect(w.plane.server.commentsOf(id)[0]?.comment_html).toBe(
 			'<p>Выкачено: <code>acme/api</code> → staging · <code>a1</code> · <a href="https://github.com/acme/api/actions/runs/1">прогон</a> · PR: <a href="https://github.com/acme/api/pull/1">acme/api#1</a></p>',
 		);
-		expect(w.plane.commentsOf(id)[0]?.external_source).toBe('plane-hooks');
+		expect(w.plane.server.commentsOf(id)[0]?.external_source).toBe('plane-hooks');
 		expect(w.linksOf(id).map((l) => [l.url, l.title])).toEqual([
 			['https://github.com/acme/api/pull/1', 'GitHub: acme/api#1'],
 		]);
-		expect(w.plane.releases).toEqual([]);
+		expect(releasesIn(w.plane)).toEqual([]);
 		expect(w.cursor.get(REPO, 'staging')).toBe('a1');
 	});
 
@@ -104,7 +105,7 @@ describe('handleDeploy: доставка', () => {
 		});
 		expect(w.plane.calls).toHaveLength(planeCalls);
 		expect(w.gh.calls).toEqual([]);
-		expect(w.plane.commentsOf(id)).toEqual([]);
+		expect(w.plane.server.commentsOf(id)).toEqual([]);
 		expect(w.cursor.get(REPO, 'staging')).toBe('a1');
 	});
 
@@ -122,8 +123,8 @@ describe('handleDeploy: доставка', () => {
 		expect(w.stateOf(id)).toBe('eng-on-staging');
 		// No PR to link, and the second line of the message is not a title.
 		expect(w.linksOf(id)).toEqual([]);
-		expect(w.plane.commentsOf(other)).toEqual([]);
-		expect(w.plane.commentsOf(id)[0]?.comment_html).toBe(
+		expect(w.plane.server.commentsOf(other)).toEqual([]);
+		expect(w.plane.server.commentsOf(id)[0]?.comment_html).toBe(
 			'<p>Выкачено: <code>acme/api</code> → staging · <code>a1</code> · <a href="https://github.com/acme/api/actions/runs/1">прогон</a></p>',
 		);
 	});
@@ -142,7 +143,7 @@ describe('handleDeploy: доставка', () => {
 		const result = await w.delivery.deploy(fact('a1', { deploymentId: last }));
 
 		expect(keysOf(result)).toEqual(['ENG-1']);
-		expect(w.plane.commentsOf(mentioned)).toEqual([]);
+		expect(w.plane.server.commentsOf(mentioned)).toEqual([]);
 		expect(w.linksOf(mentioned)).toEqual([]);
 		expect(w.stateOf(mentioned)).toBe('eng-in-review');
 	});
@@ -165,7 +166,7 @@ describe('handleDeploy: доставка', () => {
 		expect(w.linksOf(id)).toHaveLength(1);
 		expect(w.gh.calls.filter((c) => c.startsWith('mergedPullsForCommit'))).toHaveLength(3);
 		// One PR once: three commits of the range found it, the note names it a single time.
-		expect(w.plane.commentsOf(id)[0]?.comment_html).toBe(
+		expect(w.plane.server.commentsOf(id)[0]?.comment_html).toBe(
 			'<p>Выкачено: <code>acme/api</code> → staging · <code>mg</code> · <a href="https://github.com/acme/api/actions/runs/1">прогон</a> · PR: <a href="https://github.com/acme/api/pull/3">acme/api#3</a></p>',
 		);
 	});
@@ -202,11 +203,11 @@ describe('handleDeploy: откат и диапазон', () => {
 			fact: fact('a0', { deploymentId: back }),
 		});
 		expect(w.commentIds(ids[0] as string)).toEqual([`rolledback:${ids[0]}:acme/api:staging:a0`]);
-		expect(w.plane.commentsOf(ids[1] as string)[0]?.comment_html).toBe(
+		expect(w.plane.server.commentsOf(ids[1] as string)[0]?.comment_html).toBe(
 			'<p>Откачено: <code>acme/api</code> → staging · <code>a0</code> · <a href="https://github.com/acme/api/actions/runs/1">прогон</a></p>',
 		);
 		expect(ids.map((id) => w.stateOf(id))).toEqual(['eng-on-staging', 'eng-on-staging']);
-		expect(w.plane.links).toEqual([]);
+		expect(linksIn(w.plane)).toEqual([]);
 		expect(w.cursor.get(REPO, 'staging')).toBe('a0');
 	});
 
@@ -223,7 +224,7 @@ describe('handleDeploy: откат и диапазон', () => {
 
 		expect(result.action).toBe('rolled_back');
 		expect(result.release).toBeNull();
-		expect(w.plane.releases).toEqual([]);
+		expect(releasesIn(w.plane)).toEqual([]);
 	});
 
 	test('прошлый sha пропал после force-push — только PR самого sha, без отката', async () => {
@@ -265,7 +266,7 @@ describe('handleDeploy: откат и диапазон', () => {
 		const result = await w.delivery.deploy(fact('a2', { deploymentId: only }));
 
 		expect(keysOf(result)).toEqual(['ENG-2']);
-		expect(w.plane.commentsOf(earlier)).toEqual([]);
+		expect(w.plane.server.commentsOf(earlier)).toEqual([]);
 	});
 
 	test('потерянный деплой догоняется: курсор на A, событие B потеряно, деплой C — задачи B и C', async () => {
@@ -280,7 +281,7 @@ describe('handleDeploy: откат и диапазон', () => {
 		const result = await w.delivery.deploy(fact('a3', { deploymentId: 4 }));
 
 		expect(keysOf(result)).toEqual(['ENG-2', 'ENG-3']);
-		expect(w.plane.commentsOf(a)).toEqual([]);
+		expect(w.plane.server.commentsOf(a)).toEqual([]);
 		expect(w.cursor.get(REPO, 'staging')).toBe('a3');
 	});
 
@@ -346,7 +347,7 @@ describe('handleDeploy: откат и диапазон', () => {
 			'https://github.com/acme/api/pull/1',
 			'https://github.com/acme/api/pull/2',
 		]);
-		expect(w.plane.commentsOf(id)[0]?.comment_html).toContain(
+		expect(w.plane.server.commentsOf(id)[0]?.comment_html).toContain(
 			'PR: <a href="https://github.com/acme/api/pull/1">acme/api#1</a>, <a href="https://github.com/acme/api/pull/2">acme/api#2</a>',
 		);
 	});
@@ -361,7 +362,7 @@ describe('handleDeploy: откат и диапазон', () => {
 
 		await w.delivery.deploy(fact(sha, { logUrl: null }));
 
-		expect(w.plane.commentsOf(id)[0]?.comment_html).toBe(
+		expect(w.plane.server.commentsOf(id)[0]?.comment_html).toBe(
 			'<p>Выкачено: <code>acme/api</code> → staging · <code>0123456</code></p>',
 		);
 	});
@@ -415,16 +416,16 @@ describe('handleDeploy: откат и диапазон', () => {
 		w.cursor.set(REPO, 'staging', 'a0');
 
 		await w.delivery.deploy(fact('a2', { deploymentId: 3, at: '2026-10-28T10:05:00.000Z' }));
-		const comments = w.plane.comments.length;
+		const comments = commentsIn(w.plane).length;
 		const stale = await w.delivery.deploy(
 			fact('a1', { deploymentId: 2, at: '2026-10-28T10:00:00.000Z' }),
 		);
 
 		expect(stale.action).toBe('ignored');
 		expect(stale.notes).toEqual([]);
-		expect(w.plane.comments).toHaveLength(comments);
+		expect(commentsIn(w.plane)).toHaveLength(comments);
 		expect(w.cursor.get(REPO, 'staging')).toBe('a2');
-		expect(w.commentIds(ids[1]).some((c) => c.startsWith('rolledback:'))).toBe(false);
+		expect(w.commentIds(ids[1]).some((c) => c?.startsWith('rolledback:'))).toBe(false);
 
 		// A new deployment of a0, later than the cursor: a real rollback.
 		w.gh.deploy(REPO, 'staging', 'a0', 'success');
@@ -432,7 +433,7 @@ describe('handleDeploy: откат и диапазон', () => {
 			fact('a0', { deploymentId: 4, at: '2026-10-28T10:10:00.000Z' }),
 		);
 		expect(back.action).toBe('rolled_back');
-		expect(w.commentIds(ids[1]).some((c) => c.startsWith('rolledback:'))).toBe(true);
+		expect(w.commentIds(ids[1]).some((c) => c?.startsWith('rolledback:'))).toBe(true);
 		expect(w.cursor.get(REPO, 'staging')).toBe('a0');
 	});
 
@@ -470,10 +471,10 @@ describe('handleDeploy: откат и диапазон', () => {
 		expect(result.action).toBe('delivered');
 		expect(w.commentIds(id)[0]).toBe(`deployed:${id}:acme/api:production:m1`);
 		expect(w.stateOf(id)).toBe('eng-done');
-		expect(w.plane.releases).toHaveLength(1);
-		expect(w.plane.releases[0]?.name).toBe('2026-10-28 · m1 — ENG-1 release');
-		expect(w.plane.releases[0]?.workItemIds).toEqual([early, id]);
-		expect(w.plane.releases[0]?.changelog).toEndWith(
+		expect(releasesIn(w.plane)).toHaveLength(1);
+		expect(releasesIn(w.plane)[0]?.name).toBe('2026-10-28 · m1 — ENG-1 release');
+		expect(releasesIn(w.plane)[0]?.work_items).toEqual([early, id]);
+		expect(releasesIn(w.plane)[0]?.changelog).toEndWith(
 			'<h3>Задачи</h3><ul><li><code>ENG-2</code></li><li><code>ENG-1</code></li></ul>',
 		);
 		expect(w.warns.filter((x) => x.reason.startsWith('compare_'))).toHaveLength(1);
