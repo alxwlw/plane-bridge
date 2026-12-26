@@ -6,6 +6,7 @@ import { stripped } from './routes/items.ts';
 import {
 	type Given,
 	idOf,
+	MISSING,
 	type Scenario,
 	type ScenarioSet,
 	SOURCE,
@@ -22,16 +23,38 @@ import {
 	tapeFile,
 } from './tape.ts';
 
-/** For every scenario two tests: 'over the fake' (assertions, then `differences` is empty) and 'over the recording'. */
+/**
+ * For every scenario two tests: 'over the fake' (assertions, then `differences` is empty) and 'over the recording'. The
+ * second one is a todo as long as no scenario of the set has a tape, and a failure without one after that.
+ */
 export function contract<C>(client: (http: PlaneHttp) => C, sets: ScenarioSet<C>[]): void {
 	for (const { dir, scenarios } of sets) {
-		for (const scenario of scenarios) {
-			const tape = readTape(tapeFile(dir, scenario.name));
+		const tapes = scenarios.map(({ name }) => readTape(tapeFile(dir, name)));
+		const recorded = tapes.some((tape) => tape !== null);
+		for (const [i, scenario] of scenarios.entries()) {
+			const tape = tapes[i] ?? null;
 			test(`${scenario.name} over the fake`, () => overFake(client, scenario, tape));
-			if (tape === null) test.todo(`${scenario.name} over the recording: not recorded yet`);
-			else test(`${scenario.name} over the recording`, () => overRecording(client, scenario, tape));
+			const second = `${scenario.name} over the recording`;
+			if (tape !== null) test(second, () => overRecording(client, scenario, tape));
+			else if (!recorded) test.todo(`${second}: not recorded yet`);
+			// As a todo, a scenario added to a recorded set would stay unrecorded unseen.
+			else
+				test(second, () => {
+					throw new Error('not recorded, and other scenarios of its set are');
+				});
 		}
 	}
+}
+
+/** One run over a fake that holds what the scenario is given: its server afterwards, and what was asked. */
+export async function rehearsed<C>(
+	client: (http: PlaneHttp) => C,
+	scenario: Scenario<C>,
+): Promise<{ server: PlaneServer; exchanges: Exchange[] }> {
+	const { server, world } = staged(scenario.given);
+	const exchanges: Exchange[] = [];
+	await scenario.run(client(httpOver(recording(server.fetch, exchanges))), world);
+	return { server, exchanges };
 }
 
 /** `tape`: null while the scenario is not recorded, and then the answers of the fake are compared with nothing. */
@@ -40,9 +63,7 @@ export async function overFake<C>(
 	scenario: Scenario<C>,
 	tape: Tape | null,
 ): Promise<void> {
-	const { server, world } = staged(scenario.given);
-	const exchanges: Exchange[] = [];
-	await scenario.run(client(httpOver(recording(server.fetch, exchanges))), world);
+	const { exchanges } = await rehearsed(client, scenario);
 	if (tape !== null) expect(differences(scenario.name, exchanges, tape.exchanges)).toEqual([]);
 }
 
@@ -60,7 +81,7 @@ const MAIN = 'p-main';
 const OTHER = 'p-other';
 const ME = 'u-me';
 // Not recorded: the states of a new project (Community source, db/models/state.py:24-55).
-const NEW_STATES = [
+export const NEW_STATES = [
 	{ name: 'Backlog', group: 'backlog', sequence: 15_000, default: true },
 	{ name: 'Todo', group: 'unstarted', sequence: 25_000 },
 	{ name: 'In Progress', group: 'started', sequence: 35_000 },
@@ -83,7 +104,7 @@ export function staged(given: Given | undefined): { server: PlaneServer; world: 
 		main: MAIN,
 		other: OTHER,
 		me: ME,
-		missing: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
+		missing: MISSING,
 		identifier: project[MAIN],
 		id: {},
 		key: {},

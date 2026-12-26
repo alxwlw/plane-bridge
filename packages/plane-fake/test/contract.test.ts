@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -261,6 +261,32 @@ contract((http) => http, [
 			['a new one over the fake', false],
 			['a new one over the recording: not recorded yet', true],
 		]);
+	}, 60_000);
+
+	test('a scenario without a tape fails once another one of its set has one', async () => {
+		const home = join(dir, 'half');
+		mkdirSync(home);
+		writeFileSync(tapeFile(home, reads.name), JSON.stringify(tape()));
+		writeFileSync(
+			join(home, 'half.test.ts'),
+			`import { contract } from ${JSON.stringify(join(import.meta.dir, '../src/contract.ts'))};
+const run = async (client, w) => void (await client.listAll('/projects/' + w.main + '/labels/'));
+const given = { labels: ['red'] };
+contract((http) => http, [
+	{ dir: import.meta.dir, scenarios: [{ name: ${JSON.stringify(reads.name)}, given, run }, { name: 'a new one', given, run }] },
+]);
+`,
+		);
+		const child = Bun.spawn([process.execPath, 'test', './half.test.ts'], {
+			cwd: home,
+			stdout: 'ignore',
+			stderr: 'pipe',
+		});
+		const [code, output] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+		expect(code).toBe(1);
+		expect(output).toContain('not recorded, and other scenarios of its set are');
+		expect(output).toContain('(fail) a new one over the recording');
+		expect([/(\d+) pass/.exec(output)?.[1], /(\d+) fail/.exec(output)?.[1]]).toEqual(['3', '1']);
 	}, 60_000);
 });
 

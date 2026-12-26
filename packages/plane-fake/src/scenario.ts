@@ -40,6 +40,10 @@ export type Scenario<C> = { name: string; given?: Given; run(client: C, w: World
 export type ScenarioSet<C> = { dir: string; scenarios: Scenario<C>[] };
 /** The external_source of everything a scenario makes. */
 export const SOURCE = 'plane-fake';
+/** The two projects a run on a live Plane makes. A tape shows them, as it does the keys of their work items. */
+export const IDENTIFIER = { main: 'ZZFAKE', other: 'ZZFAKEB' } as const;
+/** The `missing` of every World. */
+export const MISSING = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
 
 function named(ids: Record<string, string>, ref: string): string {
 	const found = ids[ref];
