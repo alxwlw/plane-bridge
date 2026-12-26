@@ -56,8 +56,9 @@ Phases 1 to 3 (this version; a bound thread and its work item are synced both wa
   the bot may not read, stays bound and gets the comment through a new webhook. A 404 without that code fails the
   delivery and the link stays.
 
-Hidden projects (`hiddenProjects`) are hidden completely: no channel topics, no DMs, no modal, no
-forwarded mentions.
+Hidden projects (`hiddenProjects`) are hidden completely: no channel topics, no DMs, no forwarded mentions;
+`Create Plane work item` is refused in their channels and never lists them, and their keys are answered like
+unknown ones.
 
 Two Discord servers can share one Plane workspace: two tenants with their own `guildId` and the same `workspaceId`.
 Each of them then has to name `projects`, the UUIDs of the projects its server sees. No project may be in two of
