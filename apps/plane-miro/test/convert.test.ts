@@ -342,6 +342,20 @@ describe('convertItems', () => {
 		);
 	});
 
+	test('embed: правка описания, сделанная пока ставилась карточка, не теряется', async () => {
+		const w = world({ keepSource: true, embed: true });
+		const gate = gateCreateAppCard(w.miro);
+		const pending = convertItems(w.rt, w.store, req(['101']), w.log);
+		await gate.entered;
+		// a new object: FakePlane hands out the stored one, and the edit must not show through it
+		const stored = w.plane.items.get('fake-w-1')!;
+		w.plane.items.set('fake-w-1', { ...stored, descriptionHtml: '<p>Правка</p>' });
+		gate.open();
+		await pending;
+		const html = w.plane.descriptions.get('fake-w-1')!;
+		expect(html.startsWith('<p>Правка</p><external-embed-component')).toBe(true);
+	});
+
 	test('задача пропала между шагами → not_found, описание и карточка не трогаются (с embed и без)', async () => {
 		for (const embed of [true, false]) {
 			const w = world({ keepSource: true, embed });

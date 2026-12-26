@@ -185,7 +185,10 @@ async function processItem(ctx: Ctx, itemId: string, mode: Mode): Promise<ItemRe
 	}
 }
 
-/** The steps of one item in order; every step skips what an earlier run already did. */
+/**
+ * The steps of one item in order. A repeat reuses the work item and the comment; the card is written on every run
+ * (updated, or put anew when gone), and the link and the Embed block are added once per card URL.
+ */
 async function attempt(
 	ctx: Ctx,
 	itemId: string,

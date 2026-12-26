@@ -16,6 +16,13 @@ const commentWithBoardLink: Extract<PlaneEvent, { kind: 'comment.created' }> = {
 	commentHtml: `<p><a href="https://miro.com/app/board/${BOARD}/">x</a></p>`,
 };
 const cardIds = (w: World) => w.miro.cardsOn(BOARD).map((c) => c.id);
+const goneLogs = (w: World) => w.logs.filter((e) => e.event === 'card.gone');
+const goneLog = (cardId: string) => ({
+	event: 'card.gone',
+	tenant: 'acme',
+	boardId: BOARD,
+	cardId,
+});
 
 describe('a card deleted on the board while the work item stayed the same', () => {
 	test('"To Plane" on its sticker again puts a new card', async () => {
@@ -33,6 +40,7 @@ describe('a card deleted on the board while the work item stayed the same', () =
 		expect(next.cardId).not.toBe(old.cardId);
 		expect(again.cardId).toBe(next.cardId);
 		expect(cardIds(w)).toEqual([next.cardId]);
+		expect(goneLogs(w)).toEqual([goneLog(old.cardId)]);
 		expect(w.plane.links.get('fake-w-1')?.map((l) => l.url)).toEqual([
 			cardUrl(BOARD, old.cardId),
 			cardUrl(BOARD, next.cardId),
@@ -47,6 +55,7 @@ describe('a card deleted on the board while the work item stayed the same', () =
 		await handleCommentLinks(w.rt, w.store, commentWithBoardLink, w.log);
 		expect(cardIds(w)).toHaveLength(1);
 		expect(cardIds(w)[0]).not.toBe(old);
+		expect(goneLogs(w)).toEqual([goneLog(old)]);
 		expect(w.logs.at(-1)).toEqual({
 			event: 'link.card_placed',
 			tenant: 'acme',
