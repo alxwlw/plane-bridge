@@ -137,7 +137,9 @@ describe('PlaneServer', () => {
 		for (let i = 1; i <= 250; i++) server.addItem({ project: 'p', name: `item ${i}` });
 		const http = server.http();
 		const all = await http.listAll(path`/projects/p/work-items/`);
-		expect(all.map((row) => row.sequence_id)).toEqual(Array.from({ length: 250 }, (_, i) => i + 1));
+		expect(all.map((row) => row.sequence_id)).toEqual(
+			Array.from({ length: 250 }, (_, i) => 250 - i),
+		);
 
 		const page = async (query: Record<string, string>) =>
 			(await http.request('GET', path`/projects/p/work-items/`, { query })).body as Record<
@@ -153,7 +155,7 @@ describe('PlaneServer', () => {
 			count: 100,
 		});
 		const last = await page({ per_page: '100', cursor: '100:2:0' });
-		expect(last.results.map((r) => r.name).slice(0, 2)).toEqual(['item 201', 'item 202']);
+		expect(last.results.map((r) => r.name).slice(0, 2)).toEqual(['item 50', 'item 49']);
 		expect(last).toMatchObject({ next_page_results: false, total_count: 250, count: 50 });
 		// A last page that is full has no next one.
 		const full = await page({ per_page: '125', cursor: '125:1:0' });
@@ -174,7 +176,7 @@ describe('PlaneServer', () => {
 		expect((await http.listAll(route))[0]).toMatchObject({ name: 'after', labels: ['l1', 'l2'] });
 	});
 
-	test('a project the bot is not in answers 403, an unknown one 404', async () => {
+	test('a project the bot is not in answers 403, and so does an unknown one', async () => {
 		const server = seeded();
 		server.addProject({ id: 'closed', identifier: 'SEC' });
 		server.addItem({ project: 'closed', sequence_id: 4 });
@@ -186,8 +188,8 @@ describe('PlaneServer', () => {
 		expect(await status(path`/projects/closed/states/`)).toBe(403);
 		expect(await status(path`/work-items/SEC-4/`)).toBe(403);
 		expect(await status(path`/work-items/SEC-99/`)).toBe(403);
-		expect(await status(path`/projects/nope/states/`)).toBe(404);
-		expect(await status(path`/work-items/NOPE-1/`)).toBe(404);
+		expect(await status(path`/projects/nope/states/`)).toBe(403);
+		expect(await status(path`/work-items/NOPE-1/`)).toBe(403);
 		expect(await status(path`/work-items/word/`)).toBe(404);
 		expect(await status(path`/work-items/SEC-4x/`)).toBe(404);
 		expect(await status(path`/projects/p/work-items/missing/`)).toBe(404);
@@ -245,6 +247,24 @@ describe('PlaneServer', () => {
 			base: 'origin',
 		});
 		expect(bot.body).toEqual({ id: 'inst-3', app_bot: 'bot-7' });
+	});
+
+	test('a second label of one name in a project is 409 with the id of the first', async () => {
+		const server = seeded();
+		server.addProject({ id: 'q', identifier: 'OPS' });
+		server.addLabel({ id: 'lab-q', project: 'q', name: 'bug' });
+		const http = server.http();
+		const labels = path`/projects/p/labels/`;
+		const post = (name: string) =>
+			http.request('POST', labels, { body: { name, color: '#000000' }, allowed: [409] });
+
+		expect((await post('bug')).status).toBe(201);
+		expect(await post('bug')).toEqual({
+			status: 409,
+			body: { error: 'Label with the same name already exists in the project', id: 'fake-l-1' },
+		});
+		expect((await post('Bug')).status).toBe(201);
+		expect(await http.listAll(labels)).toHaveLength(2);
 	});
 
 	test('a release is created every time, takes a changelog and work items once', async () => {

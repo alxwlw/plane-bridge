@@ -22,6 +22,7 @@ export const moduleRoutes: Route[] = [
 		handle: ({ server, query, params }) => {
 			const module = server.modules.get(params.module);
 			if (module === undefined || module.project !== params.project) throw new Refused(404);
+			// Not recorded: oldest first (Community source, api/views/module.py:667).
 			return page(
 				query,
 				listed(server, module.project).filter((item) => module.items.includes(item.id)),

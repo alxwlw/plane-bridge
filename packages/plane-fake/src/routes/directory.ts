@@ -1,4 +1,4 @@
-import { created, ok, page, PAGE_QUERY, type Route } from './route.ts';
+import { created, ok, page, PAGE_QUERY, Refused, type Route } from './route.ts';
 
 export const directoryRoutes: Route[] = [
 	{
@@ -8,7 +8,8 @@ export const directoryRoutes: Route[] = [
 		handle: ({ server, query }) => page(query, [...server.projects.values()]),
 	},
 	{
-		// Not recorded: a page like every other list (plan of DX-264, phase 14).
+		// Not recorded: a page like every other list (plan of DX-264, phase 14); the Community source answers a bare
+		// array (api/views/member.py:109).
 		method: 'GET',
 		path: '/members/',
 		query: PAGE_QUERY,
@@ -40,7 +41,17 @@ export const directoryRoutes: Route[] = [
 		// The colour is taken and not kept: no answer of the fake carries it.
 		fields: ['name', 'color'],
 		handle: ({ server, params, body }) => {
-			const label = server.addLabel({ project: params.project, name: body.name as string });
+			const name = body.name as string;
+			// Not recorded: a name is unique in its project (Community source, api/views/issue.py:1022-1035).
+			const same = [...server.labels.values()].find(
+				(l) => l.project === params.project && l.name === name,
+			);
+			if (same !== undefined)
+				throw new Refused(409, {
+					error: 'Label with the same name already exists in the project',
+					id: same.id,
+				});
+			const label = server.addLabel({ project: params.project, name });
 			return created(label);
 		},
 	},

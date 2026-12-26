@@ -1,4 +1,4 @@
-import { path, PlaneApiError } from '@alxwlw/plane-app/http';
+import { path, PlaneApiError, type PlanePath } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
 import { PlaneServer } from '../src/index.ts';
@@ -55,7 +55,8 @@ describe('work items', () => {
 		const byKey = await http.request('GET', path`/work-items/ENG-7/`);
 		expect(byKey.body).toEqual(byId.body);
 		const ids = { assignees: ['u1', 'stranger'], labels: ['lab', 'gone'] };
-		expect((await http.listAll(path`/projects/p/work-items/`))[0]).toMatchObject(ids);
+		const list = await http.listAll(path`/projects/p/work-items/`);
+		expect(list.find((row) => row.id === item.id)).toMatchObject(ids);
 		const inModule = await http.listAll(path`/projects/p/modules/${module.id}/module-issues/`);
 		expect(inModule).toHaveLength(1);
 		expect(inModule[0]).toMatchObject({ id: item.id, ...ids });
@@ -236,7 +237,7 @@ describe('work items', () => {
 			},
 		] as never);
 		expect((await search('ENG-211')).map((i) => i.id)).toEqual([numbered.id]);
-		expect((await search('5 or 211')).map((i) => i.id)).toEqual([named.id, numbered.id]);
+		expect((await search('5 or 211')).map((i) => i.id)).toEqual([numbered.id, named.id]);
 		expect(await search('2')).toEqual([]);
 	});
 
@@ -250,11 +251,54 @@ describe('work items', () => {
 		expect(await status(http.request('GET', path`/work-items/ENG-99/`))).toBe(404);
 	});
 
-	test('a search without words finds every open work item', async () => {
+	test('a search without words finds nothing', async () => {
 		const { server, http } = seeded();
-		const open = server.addItem({ project: 'p', name: 'valve' });
-		const res = await http.request('GET', path`/work-items/search/`);
-		expect(res.body).toMatchObject({ issues: [{ id: open.id }] });
+		server.addItem({ project: 'p', name: 'valve' });
+		const route = path`/work-items/search/`;
+		expect((await http.request('GET', route)).body).toEqual({ issues: [] });
+		const empty = await http.request('GET', route, { query: { search: '' } });
+		expect(empty.body).toEqual({ issues: [] });
+	});
+
+	test('a search answers at most ten work items, the newest ones', async () => {
+		const { server, http } = seeded();
+		for (let i = 1; i <= 12; i++) server.addItem({ project: 'p', name: `pump ${i}` });
+		const res = await http.request('GET', path`/work-items/search/`, {
+			query: { search: 'pump' },
+		});
+		const { issues } = res.body as { issues: Array<{ name: string }> };
+		expect(issues.map((i) => i.name)).toEqual(
+			[12, 11, 10, 9, 8, 7, 6, 5, 4, 3].map((i) => `pump ${i}`),
+		);
+	});
+
+	test('the work item list is newest first, the items of a module oldest first', async () => {
+		const { server, http } = seeded();
+		const at = (day: string) => ({ project: 'p', created_at: `2026-10-${day}T00:00:00.000Z` });
+		const middle = server.addItem(at('02'));
+		const oldest = server.addItem(at('01'));
+		const newest = server.addItem(at('03'));
+		const module = server.addModule({
+			project: 'p',
+			name: 'M',
+			items: [newest.id, middle.id, oldest.id],
+		});
+		const ids = async (route: PlanePath) => (await http.listAll(route)).map((row) => row.id);
+		expect(await ids(path`/projects/p/work-items/`)).toEqual([newest.id, middle.id, oldest.id]);
+		expect(await ids(path`/projects/p/modules/${module.id}/module-issues/`)).toEqual([
+			oldest.id,
+			middle.id,
+			newest.id,
+		]);
+	});
+
+	test('a patch of an archived work item is 404 and changes nothing', async () => {
+		const { server, http } = seeded();
+		const item = server.addItem({ project: 'p', archived_at: '2026-10-05T00:00:00Z' });
+		const route = path`/projects/p/work-items/${item.id}/`;
+		const patch = http.request('PATCH', route, { body: { state: 'st-done' } });
+		expect(await status(patch)).toBe(404);
+		expect(item.state).toBe('st-backlog');
 	});
 
 	test('relations are seen from the item asked', async () => {
@@ -315,6 +359,8 @@ describe('work items', () => {
 		expect(item.archived_at).toBeNull();
 		expect(await status(http.request('DELETE', unarchive))).toBe(404);
 		item.state = 'st-no';
+		expect((await http.request('POST', archive)).status).toBe(200);
+		// An archived item again.
 		expect((await http.request('POST', archive)).status).toBe(200);
 	});
 });

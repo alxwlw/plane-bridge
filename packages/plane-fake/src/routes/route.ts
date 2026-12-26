@@ -27,6 +27,9 @@ export type Route = {
 	handle: (context: Context) => Reply | Promise<Reply>;
 };
 
+// «Community source» in the `Not recorded:` comments: github.com/makeplane/plane, branch preview at 6f14055, under
+// apps/api/plane/. No recording or probe holds such a rule, and the deployed edition may differ.
+
 /** A non-2xx answer of Plane. */
 export class Refused extends Error {
 	constructor(

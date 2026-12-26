@@ -12,11 +12,16 @@ import {
 	text,
 } from './route.ts';
 
-/** The work items of a project that lists show: ids in `assignees` and `labels`, no archived one. */
+/** Plane's limit of a search. */
+const SEARCH_LIMIT = 10;
+
+/**
+ * The work items of a project that lists show, oldest first: ids in `assignees` and `labels`, no archived one.
+ */
 export function listed(server: PlaneServer, project: string): ItemRow[] {
-	return [...server.items.values()].filter(
-		(item) => item.project === project && item.archived_at === null,
-	);
+	return [...server.items.values()]
+		.filter((item) => item.project === project && item.archived_at === null)
+		.sort((a, b) => a.created_at.localeCompare(b.created_at));
 }
 
 /** One work item as Plane answers it: objects instead of ids; an archived one is not there. */
@@ -39,8 +44,9 @@ export const itemRoutes: Route[] = [
 		handle: ({ server, query, params }) => {
 			const externalId = query.get('external_id');
 			const source = query.get('external_source');
-			if (externalId === null || source === null)
-				return page(query, listed(server, params.project));
+			// Not recorded: one half of the pair is not a lookup (Community source, api/views/issue.py:382).
+			// Not recorded: the list is newest first (Community source, api/views/issue.py:405).
+			if (!externalId || !source) return page(query, listed(server, params.project).toReversed());
 			// This read sees an archived item.
 			const found = [...server.items.values()].find(
 				(item) =>
@@ -97,6 +103,8 @@ export const itemRoutes: Route[] = [
 		fields: ['state', 'description_html'],
 		handle: (context) => {
 			const item = itemOf(context);
+			// Not recorded: an archived work item is not edited (Community source, api/views/issue.py:835-836).
+			if (item.archived_at !== null) throw new Refused(404);
 			const state = text(context.body.state);
 			if (state !== null) item.state = state;
 			const html = text(context.body.description_html);
@@ -114,6 +122,8 @@ export const itemRoutes: Route[] = [
 		query: ['search'],
 		handle: ({ server, query }) => {
 			const search = query.get('search') ?? '';
+			// Not recorded: no words find nothing (Community source, api/views/issue.py:2468).
+			if (search === '') return ok({ issues: [] });
 			const needle = search.toLowerCase();
 			// Any number of the query matches that number in every project (probe of plane-miro).
 			const numbers = new Set((search.match(/\d+/g) ?? []).map(Number));
@@ -123,6 +133,10 @@ export const itemRoutes: Route[] = [
 						item.archived_at === null &&
 						(item.name.toLowerCase().includes(needle) || numbers.has(item.sequence_id)),
 				)
+				// Not recorded: at most ten, the newest first (Community source, api/views/issue.py:2464,2509 and
+				// db/models/issue.py:178).
+				.sort((a, b) => b.created_at.localeCompare(a.created_at))
+				.slice(0, SEARCH_LIMIT)
 				.map((item) => ({
 					id: item.id,
 					name: item.name,
@@ -139,9 +153,12 @@ export const itemRoutes: Route[] = [
 		handle: ({ server, params }) => {
 			const [, identifier, number] = /^(.+)-(\d+)$/.exec(params.key) ?? [];
 			const project = [...server.projects.values()].find((p) => p.identifier === identifier);
-			if (project === undefined) throw new Refused(404);
-			// Not recorded: from Plane's source, apps/api/plane/api/views/issue.py.
-			if (server.forbidden.has(project.id)) throw new Refused(403);
+			// Not an identifier and a number at all: no such route.
+			if (identifier === undefined) throw new Refused(404);
+			// Not recorded: 403 for a project the bot is not in, an unknown identifier too (Community source,
+			// utils/permissions/project.py:98-105).
+			if (project === undefined || server.forbidden.has(project.id)) throw new Refused(403);
+
 			const item = [...server.items.values()].find(
 				(i) => i.project === project.id && i.sequence_id === Number(number),
 			);

@@ -10,6 +10,8 @@ export const archiveRoutes: Route[] = [
 		handle: (context) => {
 			const item = itemOf(context);
 			if (!CLOSED.has(context.server.states.get(item.state)?.group)) throw new Refused(400);
+			// Not recorded: archiving an archived item answers 200. No source: neither the probe nor the Community
+			// source, which has no archive route in api/urls/work_item.py, says what Plane does.
 			item.archived_at = context.server.itemTime();
 			return ok({ archived_at: item.archived_at });
 		},
