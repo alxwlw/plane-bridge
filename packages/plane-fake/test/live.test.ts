@@ -271,7 +271,7 @@ describe('when something fails', () => {
 		[
 			'the answer is no creation and it is not listed',
 			[],
-			(a) => (making(a) ? Response.json({ id: 'another' }) : undefined),
+			(a) => (making(a) ? Response.json({ id: 'another', identifier: 'ZZFAKE' }) : undefined),
 		],
 	];
 	for (const [when, left, instead] of doubts)
@@ -508,7 +508,7 @@ describe('the stage', () => {
 		const { plane, http } = stand();
 		plane.instead = ({ method, path: to }) =>
 			method === 'POST' && to === '/projects/'
-				? Response.json({ id: plane.road }, { status: 201 })
+				? Response.json({ id: plane.road, identifier: 'ZZFAKE' }, { status: 201 })
 				: undefined;
 		const failed = await liveStage(http).then(() => null, String);
 		expect(failed).toContain('Plane answered 201 to POST /projects/, and not with a new project');
