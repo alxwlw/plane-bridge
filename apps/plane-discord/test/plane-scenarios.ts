@@ -5,6 +5,7 @@ import type { PlaneHttp } from '@alxwlw/plane-app/http';
 import {
 	idOf,
 	numberOf,
+	refusal,
 	type Scenario,
 	type ScenarioSet,
 	shared,
@@ -69,6 +70,7 @@ const comment: Scenario<PlaneClient> = {
 			externalSource: SOURCE,
 			externalId: 'read-comment',
 		});
+		expect(await refusal(plane.getComment(w.main, task, w.missing))).toBe(404);
 	},
 };
 

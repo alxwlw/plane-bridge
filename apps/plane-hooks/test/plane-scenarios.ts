@@ -111,10 +111,12 @@ const links: Scenario<PlaneClient> = {
 	given: { items: [{ ref: 'task', name: 'Links: listed' }] },
 	async run(plane, w) {
 		const task = idOf(w, 'task');
-		const url = 'https://example.com/listed-link';
 		expect(await plane.listLinks(w.main, task)).toEqual([]);
-		await plane.createLink(w.main, task, { url, title: 'Listed link' });
-		expect((await plane.listLinks(w.main, task)).map((link) => link.url)).toEqual([url]);
+		const urls = ['https://example.com/listed-link', 'https://example.com/listed-link-later'];
+		for (const url of urls) await plane.createLink(w.main, task, { url, title: 'Listed link' });
+		// Not known yet: the order of two links.
+		const listed = (await plane.listLinks(w.main, task)).map((link) => link.url);
+		expect(listed.toSorted()).toEqual(urls);
 	},
 };
 
