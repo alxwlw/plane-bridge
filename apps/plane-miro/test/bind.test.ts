@@ -1,11 +1,18 @@
 import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
-import { boardLink, fieldsHash } from '../src/card.ts';
 import { bindItem, type BindRequest, convertItems } from '../src/convert.ts';
-import { type AppCardInput, MiroApiError } from '../src/miro/rest.ts';
-import { syncWorkItem } from '../src/sync.ts';
-import { BOARD, gateCreateAppCard, MIRO_WRITES, seedItem, sticky, world } from './world.ts';
+import { MiroApiError } from '../src/miro/rest.ts';
+import {
+	BOARD,
+	cardUrl,
+	gateCreateAppCard,
+	MIRO_WRITES,
+	seedItem,
+	sticky,
+	synced,
+	world,
+} from './world.ts';
 
 const bind = (over: Partial<BindRequest> = {}): BindRequest => ({
 	boardId: BOARD,
@@ -52,17 +59,18 @@ describe('bindItem', () => {
 			],
 		]);
 		expect(w.plane.links.get('w-ex')).toEqual([
-			{ url: boardLink(BOARD, cardId), title: 'Miro: Доска / Фрейм' },
+			{ url: cardUrl(BOARD, cardId), title: 'Miro: Доска / Фрейм' },
 		]);
 		expect(w.miro.item(BOARD, '101')).toBeNull();
 		expect(w.miro.connector('c1')?.startItemId).toBe(cardId);
-		expect(w.store.getSource('acme', BOARD, '101')).toEqual({
+		expect(w.store.getSource('acme', BOARD, '101')).toMatchObject({
 			workItemId: 'w-ex',
 			projectId: 'p1',
 			key: 'LAB-7',
-			cardId,
 		});
-		expect(w.store.findCard(BOARD, cardId)).toMatchObject({ workItemId: 'w-ex', tenant: 'acme' });
+		expect(w.miro.cardsOn(BOARD).map((c) => c.id)).toEqual([cardId]);
+		const viewed = await w.call('GET', `/miro/api/card?board=${BOARD}&item=${cardId}`);
+		expect(await viewed.json()).toMatchObject({ key: 'LAB-7' });
 	});
 
 	test('комментарий: несколько абзацев и экранирование автора и текста', async () => {
@@ -244,7 +252,7 @@ describe('bindItem', () => {
 		expect(w.miro.item(BOARD, '101')).not.toBeNull();
 		expect(w.miro.connector('c1')?.startItemId).toBe('101');
 		expect(w.plane.createdComments).toHaveLength(1);
-		expect(w.plane.links.get('w-ex')?.[0]?.url).toBe(boardLink(BOARD, cardId));
+		expect(w.plane.links.get('w-ex')?.[0]?.url).toBe(cardUrl(BOARD, cardId));
 	});
 
 	test('источник есть, задача удалена в Plane → not_found', async () => {
@@ -301,18 +309,7 @@ describe('bindItem', () => {
 		const live = w.plane.items.get('w-ex');
 		if (live === undefined) throw new Error('seed');
 		live.stateId = 's-started';
-		const { id, projectId, sequenceId, name, stateId, assignees } = live;
-		await syncWorkItem(
-			w.rt,
-			w.store,
-			{
-				kind: 'workitem.changed',
-				tenant: 'acme',
-				eventKey: 'e1',
-				item: { id, projectId, sequenceId, name, stateId, assignees },
-			},
-			w.log,
-		);
+		await synced(w, 'w-ex');
 		// the sync came while the card was being made: no card row yet, nothing updated
 		expect(w.miro.calls).not.toContain('updateAppCard');
 		gate.open();
@@ -325,9 +322,10 @@ describe('bindItem', () => {
 			textColor: '#1a1a1a',
 		});
 		// the stored hash is the shown card's, so the next sync of an unchanged item skips it
-		expect(w.store.findCard(BOARD, cards[0]?.id as string)?.fieldsHash).toBe(
-			fieldsHash(cards[0]?.card as AppCardInput),
-		);
+		const updates = () => w.miro.calls.filter((c) => c === 'updateAppCard').length;
+		expect(updates()).toBe(1);
+		await synced(w, 'w-ex');
+		expect(updates()).toBe(1);
 	});
 
 	test('лог привязки: ключ и id, без текста и автора', async () => {

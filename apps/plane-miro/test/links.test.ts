@@ -2,12 +2,11 @@ import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { readDelivery } from '@alxwlw/plane-app/webhook';
 import { describe, expect, test } from 'bun:test';
 
-import { boardLink } from '../src/card.ts';
 import { handleCommentLinks, handleLinkCreated, placeCardForLink } from '../src/links.ts';
 import { MiroApiError, MiroNotConnected } from '../src/miro/rest.ts';
 import { type PlaneEvent, parsePlaneDelivery } from '../src/plane/webhook.ts';
 import { fixture } from './fixtures.ts';
-import { BOARD, seedItem, world } from './world.ts';
+import { BOARD, cardUrl, seedItem, synced, world } from './world.ts';
 
 type Commented = Extract<PlaneEvent, { kind: 'comment.created' }>;
 type Linked = Extract<PlaneEvent, { kind: 'link.created' }>;
@@ -37,6 +36,15 @@ const linked = (url: string, over: Partial<Linked> = {}): Linked => ({
 const href = (board: string, item?: string) =>
 	`<p><a href="https://miro.com/app/board/${board}/${item === undefined ? '' : `?moveToWidget=${item}&amp;cot=14`}">x</a></p>`;
 
+/** The key of the work item whose card it is, as the card viewer of the front answers. */
+async function keyOfCard(w: ReturnType<typeof world>, cardId: string): Promise<unknown> {
+	const query = `board=${encodeURIComponent(BOARD)}&item=${cardId}`;
+	const res = await w.call('GET', `/miro/api/card?${query}`);
+	return ((await res.json()) as { key?: unknown }).key;
+}
+const updates = (w: ReturnType<typeof world>) =>
+	w.miro.calls.filter((c) => c === 'updateAppCard').length;
+
 function setup() {
 	const w = world();
 	w.miro.addBoard(BOARD2, 'Вторая');
@@ -58,19 +66,18 @@ describe('handleCommentLinks', () => {
 		expect(cards[0]?.card.title).toBe('LAB-7 Задача');
 		const cardId = cards[0]?.id as string;
 		expect(w.plane.links.get('w1')).toEqual([
-			{ url: boardLink(BOARD, cardId), title: 'Miro: Доска / Фрейм' },
+			{ url: cardUrl(BOARD, cardId), title: 'Miro: Доска / Фрейм' },
 		]);
-		expect(w.store.cardOnBoard('acme', 'w1', BOARD)).toMatchObject({
-			cardId,
-			projectId: 'p1',
-		});
+		expect(await keyOfCard(w, cardId)).toBe('LAB-7');
 		expect(w.logs).toContainEqual({
 			event: 'link.card_placed',
 			tenant: 'acme',
 			boardId: BOARD,
 			cardId,
 		});
-		expect(w.store.cardOnBoard('acme', 'w1', BOARD)?.fieldsHash).toMatch(/^[0-9a-f]{64}$/);
+		// the card is on record as showing the item: the sync of an unchanged item skips it
+		await synced(w, 'w1');
+		expect(updates(w)).toBe(0);
 	});
 
 	test('ссылка на фрейм → название фрейма берётся у самого фрейма', async () => {
@@ -128,7 +135,7 @@ describe('handleCommentLinks', () => {
 		expect(w.miro.cardsOn(BOARD)).toHaveLength(1);
 		const cardId = w.miro.cardsOn(BOARD)[0]?.id as string;
 		expect(w.plane.links.get('w1')).toEqual([
-			{ url: boardLink(BOARD, cardId), title: 'Miro: Доска / Фрейм' },
+			{ url: cardUrl(BOARD, cardId), title: 'Miro: Доска / Фрейм' },
 		]);
 	});
 
@@ -231,8 +238,13 @@ describe('handleCommentLinks', () => {
 		await expect(
 			handleCommentLinks(w.rt, w.store, commented(href(BOARD) + href(BOARD2)), w.log),
 		).rejects.toBeInstanceOf(MiroApiError);
-		expect(w.store.cardOnBoard('acme', 'w1', BOARD)).toBeNull();
+		expect(w.miro.cardsOn(BOARD)).toEqual([]);
 		expect(w.miro.cardsOn(BOARD2)).toHaveLength(1);
+		// nothing is on record for the first board: a change of the item updates the second card only
+		w.plane.items.get('w1')!.stateId = 's-backlog';
+		await synced(w, 'w1');
+		expect(updates(w)).toBe(1);
+		expect(w.logs.filter((l) => l.event === 'card.gone')).toEqual([]);
 	});
 
 	test('неповторяемая ошибка Miro на первой ссылке → лог link.card_failed, вторая доска получает карточку', async () => {

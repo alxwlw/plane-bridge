@@ -5,8 +5,14 @@ import { createApi } from '../src/api.ts';
 import { MiroApiError, MiroNotConnected } from '../src/miro/rest.ts';
 import { PlaneAuthError } from '../src/plane/auth.ts';
 import { createRuntime } from '../src/runtime.ts';
-import { BOARD, jwt, MIRO_WRITES, NOW_SEC, seedItem, world } from './world.ts';
+import { BOARD, jwt, MIRO_WRITES, NOW_SEC, placed, seedItem, type World, world } from './world.ts';
 
+/**
+ * A card of the work item, put on `w`'s board by a world over the same database, Plane and board: the caches of
+ * `w` stay cold. `over` is that world's tenant, the one the card belongs to.
+ */
+const placedBeside = (w: World, workItemId: string, over: Parameters<typeof world>[0] = {}) =>
+	placed(world(over, w), workItemId);
 const json = async (res: Response) => ({ status: res.status, body: (await res.json()) as unknown });
 const convertBody = (over: Record<string, unknown> = {}) => ({
 	boardId: BOARD,
@@ -386,23 +392,14 @@ describe('POST /miro/api/convert', () => {
 
 	test('отказ соединения и таймаут Plane вне элементов → 502 plane_failed JSON, одна строка api.failed', async () => {
 		const down = new PlaneApiError(0, 'GET', '/projects/');
-		for (const route of [
-			'/miro/api/projects',
-			'/miro/api/search?q=a',
-			'/miro/api/card?board=b&item=1',
-		]) {
+		for (const route of ['/miro/api/projects', '/miro/api/search?q=a', '/miro/api/card']) {
 			const w = world();
-			w.store.putCard({
-				tenant: 'acme',
-				boardId: 'b',
-				cardId: '1',
-				workItemId: 'w',
-				projectId: 'p1',
-				fieldsHash: null,
-			});
+			seedItem(w.plane, 'w');
+			const cardId = await placedBeside(w, 'w');
 			w.plane.failNext('listProjects', down);
 			w.plane.failNext('getWorkItem', down);
-			const res = await w.call('GET', route);
+			const query = route === '/miro/api/card' ? `?board=${BOARD}&item=${cardId}` : '';
+			const res = await w.call('GET', `${route}${query}`);
 			expect([res.status, await res.json()], route).toEqual([502, { error: 'plane_failed' }]);
 			expect(res.headers.get('content-type')).toBe('application/json; charset=utf-8');
 			expect(w.logs.filter((l) => l.event === 'api.failed')).toHaveLength(1);
@@ -625,25 +622,18 @@ describe('POST /miro/api/bind', () => {
 });
 
 describe('GET /miro/api/card', () => {
-	const setup = () => {
+	const path = (item: string, board = BOARD) =>
+		`/miro/api/card?board=${encodeURIComponent(board)}&item=${item}`;
+	/** `own`: the path of the card of work item w-ex. */
+	const setup = async () => {
 		const w = world({ hiddenProjects: ['p-hidden'] });
 		seedItem(w.plane, 'w-ex', { assignees: ['u1', 'u2'], stateId: 's-started', name: 'Починить' });
-		w.store.putCard({
-			tenant: 'acme',
-			boardId: BOARD,
-			cardId: '555',
-			workItemId: 'w-ex',
-			projectId: 'p1',
-			fieldsHash: null,
-		});
-		return w;
+		return { w, own: path(await placedBeside(w, 'w-ex')) };
 	};
-	const path = (item = '555', board = BOARD) =>
-		`/miro/api/card?board=${encodeURIComponent(board)}&item=${item}`;
 
 	test('своя карточка → ключ, название, статус, исполнители, ссылка', async () => {
-		const w = setup();
-		expect(await json(await w.call('GET', path()))).toEqual({
+		const { w, own } = await setup();
+		expect(await json(await w.call('GET', own))).toEqual({
 			status: 200,
 			body: {
 				key: 'LAB-7',
@@ -656,47 +646,29 @@ describe('GET /miro/api/card', () => {
 	});
 
 	test('the lookup links to the web address', async () => {
-		const w = setup();
+		const { w, own } = await setup();
 		w.config.planeUrl = 'https://api.example.com';
 		w.config.planeWebUrl = 'https://app.example.com';
-		const { body } = await json(await w.call('GET', path()));
+		const { body } = await json(await w.call('GET', own));
 		expect((body as { url: string }).url).toBe('https://app.example.com/example-ws/browse/LAB-7/');
 	});
 
 	test('статус неизвестен → «—»', async () => {
-		const w = setup();
+		const { w, own } = await setup();
 		w.plane.items.get('w-ex')!.stateId = 'нет';
-		expect(((await json(await w.call('GET', path()))).body as { state: string }).state).toBe('—');
+		expect(((await json(await w.call('GET', own))).body as { state: string }).state).toBe('—');
 	});
 
 	test('карточка другого тенанта, неизвестная, скрытого проекта, удалённой задачи → 404 unknown_card', async () => {
-		const w = setup();
-		w.store.putCard({
-			tenant: 'beta',
-			boardId: BOARD,
-			cardId: '556',
-			workItemId: 'w-ex',
-			projectId: 'p1',
-			fieldsHash: null,
-		});
+		const { w } = await setup();
+		const foreign = await placedBeside(w, 'w-ex', { id: 'beta' });
 		seedItem(w.plane, 'w-hid', { projectId: 'p-hidden' });
-		w.store.putCard({
-			tenant: 'acme',
-			boardId: BOARD,
-			cardId: '557',
-			workItemId: 'w-hid',
-			projectId: 'p-hidden',
-			fieldsHash: null,
-		});
-		w.store.putCard({
-			tenant: 'acme',
-			boardId: BOARD,
-			cardId: '558',
-			workItemId: 'w-gone',
-			projectId: 'p1',
-			fieldsHash: null,
-		});
-		for (const item of ['556', '999', '557', '558'])
+		// placed while the project was still visible
+		const hidden = await placedBeside(w, 'w-hid', { hiddenProjects: [] });
+		seedItem(w.plane, 'w-gone');
+		const gone = await placedBeside(w, 'w-gone');
+		w.plane.items.delete('w-gone');
+		for (const item of [foreign, '999', hidden, gone])
 			expect(await json(await w.call('GET', path(item))), item).toEqual({
 				status: 404,
 				body: { error: 'unknown_card' },
@@ -704,33 +676,28 @@ describe('GET /miro/api/card', () => {
 	});
 
 	test('карточка: сбой Plane при сборке ключа остаётся 502, а не 404', async () => {
-		const w = setup();
+		const { w, own } = await setup();
 		w.plane.failNext('listProjects', new PlaneApiError(503, 'GET', '/projects/'));
-		expect(await json(await w.call('GET', path()))).toEqual({
+		expect(await json(await w.call('GET', own))).toEqual({
 			status: 502,
 			body: { error: 'plane_failed' },
 		});
 	});
 
 	test('карточка удалённого проекта (ключ не собрать) → 404 unknown_card, а не 500', async () => {
-		const w = setup();
+		const { w } = await setup();
+		w.plane.projects.push({ id: 'p-lost', identifier: 'LOST', name: 'Пропавший', archived: false });
 		seedItem(w.plane, 'w-lost', { projectId: 'p-lost' });
-		w.store.putCard({
-			tenant: 'acme',
-			boardId: BOARD,
-			cardId: '559',
-			workItemId: 'w-lost',
-			projectId: 'p-lost',
-			fieldsHash: null,
-		});
-		expect(await json(await w.call('GET', path('559')))).toEqual({
+		const lost = await placedBeside(w, 'w-lost');
+		w.plane.projects = w.plane.projects.filter((p) => p.id !== 'p-lost');
+		expect(await json(await w.call('GET', path(lost)))).toEqual({
 			status: 404,
 			body: { error: 'unknown_card' },
 		});
 	});
 
 	test('без board или item, с мусором в них → 400 bad_request', async () => {
-		const w = setup();
+		const { w } = await setup();
 		for (const p of [
 			'/miro/api/card',
 			`/miro/api/card?board=${BOARD}`,
