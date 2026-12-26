@@ -367,6 +367,19 @@ describe('work items', () => {
 		expect(rows.map((row) => row.id)).toEqual([mine.id]);
 	});
 
+	test('archive and unarchive are changes of the work item', async () => {
+		const { server, http } = seeded();
+		const item = server.addItem({ project: 'p', state: 'st-done' });
+		const made = item.updated_at;
+		await http.request('POST', path`/projects/p/work-items/${item.id}/archive/`);
+		const archived = item.updated_at;
+		// Later than the moment of the archive itself: recorded in 'a work item is found by external id'.
+		expect(archived > (item.archived_at ?? '')).toBe(true);
+		expect(item.archived_at! > made).toBe(true);
+		await http.request('DELETE', path`/projects/p/work-items/${item.id}/unarchive/`);
+		expect(item.updated_at > archived).toBe(true);
+	});
+
 	test('archive needs a closed state; unarchive needs an archived item', async () => {
 		const { server, http } = seeded();
 		const item = server.addItem({ project: 'p' });

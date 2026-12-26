@@ -88,6 +88,7 @@ describe('staged', () => {
 		expect(row('far')?.project).toBe(w.other);
 		expect(row('old')).toMatchObject({ state: w.state.cancelled });
 		expect(row('old')?.archived_at).toMatch(/^2026-/);
+		expect(row('old')!.updated_at > row('old')!.archived_at!).toBe(true);
 		expect(server.modules.get(idOf(w, 'm'))).toMatchObject({
 			project: w.main,
 			name: 'Module',
