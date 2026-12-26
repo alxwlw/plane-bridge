@@ -1,4 +1,3 @@
-// Adapted from apps/plane-discord/test/setup.test.ts.
 import { describe, expect, test } from 'bun:test';
 
 import { planeOauthCallback, planeSetupRedirect } from '../src/setup.ts';
