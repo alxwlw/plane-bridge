@@ -91,6 +91,18 @@ describe('what appeared in Plane after the cache was filled', () => {
 		expect(content).not.toContain('кто-то');
 	});
 
+	test('a failed reload costs only the event of the unknown person', async () => {
+		const w = notifier([route(TEXT)]);
+		await runAll(await w.notify(created({}, CAROL)));
+		w.plane.listMembers = () => Promise.reject(new Error('members down'));
+		await expect(w.notify({ ...created({}, DAVE), eventKey: 'issue.created:y' })).rejects.toThrow(
+			'members down',
+		);
+		await runAll(await w.notify({ ...created({}, CAROL), eventKey: 'issue.created:z' }));
+		expect(sent(w.discord)).toHaveLength(2);
+		expect(sent(w.discord)[1]?.[1].content).toContain('Carol');
+	});
+
 	test('a new member is named in a thread comment', async () => {
 		const w = notifier([route(FORUM)]);
 		bindThread(w.links, FORUM, NOTIFY_THREAD);

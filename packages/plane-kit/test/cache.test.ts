@@ -88,13 +88,94 @@ describe('cached', () => {
 		expect(w.loads()).toBe(2);
 	});
 
-	test('a failed load reaches the caller, and the next get loads again', async () => {
+	test('a failed reload reaches the caller, keeps the old value and leaves the gap open', async () => {
+		let clock = 1_000_000;
+		let list = ['known'];
+		let failing = false;
+		let loads = 0;
+		const cache = cached(
+			async () => {
+				loads++;
+				if (failing) throw new Error('down');
+				return list;
+			},
+			{ ttlMs: TTL, minGapMs: 1000, now: () => clock },
+		);
+		const has = (id: string) => (value: string[]) => value.includes(id);
+		await cache.get();
+		failing = true;
+		await expect(cache.get(has('new'))).rejects.toThrow('down');
+		expect(await cache.get(has('known'))).toEqual(['known']);
+		expect(loads).toBe(2);
+		failing = false;
+		list = ['known', 'new'];
+		clock += 1;
+		expect(await cache.get(has('new'))).toEqual(['known', 'new']);
+		expect(loads).toBe(3);
+	});
+
+	test('two misses at once share one failed reload; the old value stays', async () => {
 		const w = world();
 		await w.cache.get();
 		w.fail(true);
-		await expect(w.cache.get(never)).rejects.toThrow('down');
+		const both = await Promise.allSettled([w.cache.get(never), w.cache.get(never)]);
+		expect(both.map((r) => r.status)).toEqual(['rejected', 'rejected']);
+		expect(await w.cache.get()).toBe(1);
 		w.fail(false);
+		expect(await w.cache.get(never)).toBe(2);
+	});
+
+	test('a failed first load: the next get loads again', async () => {
+		const w = world();
+		w.fail(true);
+		await expect(w.cache.get()).rejects.toThrow('down');
+		w.fail(false);
+		expect(await w.cache.get()).toBe(1);
+	});
+
+	test('a failed reload does not stretch the ttl of the old value', async () => {
+		const w = world();
+		await w.cache.get();
+		w.advance(TTL - 1);
+		w.fail(true);
+		await expect(w.cache.reload()).rejects.toThrow('down');
+		w.fail(false);
+		expect(await w.cache.get()).toBe(1);
+		w.advance(1);
 		expect(await w.cache.get()).toBe(2);
+	});
+
+	test('a reload asked while one is in flight shares it, past the gap too; its failure keeps the old value', async () => {
+		let clock = 1_000_000;
+		const pending: PromiseWithResolvers<string>[] = [];
+		const cache = cached(
+			() => {
+				const next = Promise.withResolvers<string>();
+				pending.push(next);
+				return next.promise;
+			},
+			{ ttlMs: TTL, minGapMs: 1000, now: () => clock },
+		);
+		const first = cache.get();
+		pending[0]?.resolve('old');
+		await first;
+		const one = cache.reload();
+		clock += 1000;
+		const two = cache.reload();
+		expect(pending).toHaveLength(2);
+		const settled = Promise.allSettled([one, two]);
+		pending[1]?.reject(new Error('down'));
+		expect((await settled).map((r) => r.status)).toEqual(['rejected', 'rejected']);
+		expect(await cache.get()).toBe('old');
+		expect(pending).toHaveLength(2);
+		// Settled: the next reload loads for itself, and after it succeeds another one does.
+		const three = cache.reload();
+		pending[2]?.resolve('new');
+		expect(await three).toBe('new');
+		clock += 1000;
+		const four = cache.reload();
+		pending[3]?.resolve('newer');
+		expect(await four).toBe('newer');
 	});
 
 	test('last: null until a load, then the last value, kept through a failed reload', async () => {

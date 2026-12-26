@@ -1,13 +1,17 @@
 // A TTL cache that asks again when what it holds does not answer the question.
 import { ttl } from './ttl.ts';
 
-/** A lookup that misses the cache reloads it, but not more often than this: unknown ids must not hammer Plane. */
+/** A lookup that misses the cache reloads it, but successful reloads are at least this far apart: unknown ids must not hammer Plane. */
 export const MISS_REFRESH_MS = 30_000;
 
 export type Cached<T> = {
-	/** The cached value; when `enough` refuses it, a fresh one, unless the last such reload was less than `minGapMs` ago. */
+	/** The cached value; when `enough` refuses it, the answer of `reload`. */
 	get(enough?: (value: T) => boolean): Promise<T>;
-	/** A fresh value whatever the cache holds, under the same `minGapMs`. */
+	/**
+	 * A fresh value whatever the cache holds, but the cached one within `minGapMs` of the last reload. A reload in
+	 * flight is shared. A failed one rejects, keeps the value held before it for the rest of its TTL and does not
+	 * count for the gap.
+	 */
 	reload(): Promise<T>;
 	/** The last value loaded, null while cold. Synchronous. */
 	last(): T | null;
@@ -32,12 +36,26 @@ export function cached<T>(load: () => Promise<T>, opts: CacheOptions): Cached<T>
 	};
 	let read = ttl(note, ttlMs, now);
 	let reloadedAt = Number.NEGATIVE_INFINITY;
+	let reloading = false;
 	const reload = () => {
-		if (now() - reloadedAt >= minGapMs) {
-			reloadedAt = now();
-			read = ttl(note, ttlMs, now);
-		}
-		return read();
+		// One at a time, so that `before` is never a reload that may still fail.
+		if (reloading || now() - reloadedAt < minGapMs) return read();
+		const before = read;
+		read = ttl(note, ttlMs, now);
+		reloadedAt = now();
+		reloading = true;
+		const value = read();
+		value.then(
+			() => {
+				reloading = false;
+			},
+			() => {
+				reloading = false;
+				read = before;
+				reloadedAt = Number.NEGATIVE_INFINITY;
+			},
+		);
+		return value;
 	};
 	return {
 		async get(enough) {
