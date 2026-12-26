@@ -139,12 +139,12 @@ describe('Store: входящие доставки', () => {
 		const a = first.inboxAdd('acme', 'github', 'd-a', '{"n":"a"}', AT) as number;
 		const b = first.inboxAdd(
 			'beta',
-			'vercel.preview',
+			'rollout',
 			null,
 			'{"n":"b"}',
 			'2026-10-28T10:01:00Z',
 		) as number;
-		const c = first.inboxAdd('acme', 'dokploy.deployed', null, '{"n":"c"}', AT) as number;
+		const c = first.inboxAdd('acme', 'incident', null, '{"n":"c"}', AT) as number;
 		expect([a, b, c]).toEqual([1, 2, 3]);
 		first.inboxDone(a);
 		first.inboxFailed(c, 'PlaneApiError: Plane GET /projects/ → 400');
@@ -153,14 +153,14 @@ describe('Store: входящие доставки', () => {
 		const second = new Store(path);
 		// Only b is still pending; a is done, c failed.
 		expect(second.inboxPending()).toEqual([
-			{ id: b, tenant: 'beta', kind: 'vercel.preview', payload: '{"n":"b"}' },
+			{ id: b, tenant: 'beta', kind: 'rollout', payload: '{"n":"b"}' },
 		]);
 		expect(payloadOf(path, a)).toEqual({ payload: null, status: 'done' });
 		expect(second.inboxFailedList()).toEqual([
 			{
 				id: c,
 				tenant: 'acme',
-				kind: 'dokploy.deployed',
+				kind: 'incident',
 				error: 'PlaneApiError: Plane GET /projects/ → 400',
 				at: AT,
 			},
@@ -203,8 +203,8 @@ describe('Store: входящие доставки', () => {
 		expect(store.inboxPending().find((job) => job.id === failed)?.payload).toBe('f2');
 		expect(store.inboxFailedList()).toEqual([]);
 		// Without a delivery id nothing is ever a duplicate.
-		const x = store.inboxAdd('acme', 'vercel.deploy', null, 'p', AT);
-		const y = store.inboxAdd('acme', 'vercel.deploy', null, 'p', AT);
+		const x = store.inboxAdd('acme', 'rollout', null, 'p', AT);
+		const y = store.inboxAdd('acme', 'rollout', null, 'p', AT);
 		expect(x).not.toBeNull();
 		expect(y).not.toBeNull();
 		expect(y).not.toBe(x);

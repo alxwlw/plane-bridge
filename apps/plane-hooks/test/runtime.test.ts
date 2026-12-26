@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { CYRILLIC } from '@alxwlw/plane-kit/testing';
 import type { LogEntry } from '@alxwlw/plane-kit/log';
 import { describe, expect, test } from 'bun:test';
@@ -26,14 +30,17 @@ const app = (name: string, appId: number, owner: string): Tenant['github'][numbe
 });
 
 /** One FakeGitHub per App, so a client tells which App it came from; `installed` lists repos per App. */
-function setup(tenants: Tenant[], installed: Record<string, string[]> = {}) {
+function setup(
+	tenants: Tenant[],
+	installed: Record<string, string[]> = {},
+	store: Store = new Store(':memory:'),
+) {
 	const logs: LogEntry[] = [];
 	const lookups: string[] = [];
 	const clientCalls: string[] = [];
 	const hubs = new Map<string, FakeGitHub>();
 	let clock = Date.parse('2026-10-28T12:00:00Z');
 	const plane = FakePlane.delivery();
-	const store = new Store(':memory:');
 	const githubApp = (config: GitHubAppConfig): GitHubApp => {
 		const hub = new FakeGitHub();
 		hubs.set(config.name, hub);
@@ -56,6 +63,8 @@ function setup(tenants: Tenant[], installed: Record<string, string[]> = {}) {
 		now: () => clock,
 		plane: () => plane,
 		githubApp,
+		// A retried job does not wait.
+		sleep: async () => {},
 	};
 	const runtimes = createRuntimes(serviceConfigOf(tenants), deps);
 	return {
@@ -348,6 +357,47 @@ describe('runtime: release changelog locale', () => {
 		const changelog = releasesIn(w.plane)[0]?.changelog ?? '';
 		expect(changelog).toContain('<h3>Commits</h3>');
 		expect(changelog).not.toMatch(CYRILLIC);
+	});
+});
+
+describe('runtime: inbox', () => {
+	test('a kind this build does not know is failed with its error, and the next job still runs', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'plane-hooks-inbox-'));
+		try {
+			const path = join(dir, 'hub.sqlite');
+			const at = '2026-10-28T10:00:00Z';
+			const old = new Store(path);
+			const unknown = old.inboxAdd('acme', 'vercel.preview', null, '{}', at) as number;
+			const report = {
+				event: 'incident.resolve',
+				signal: {
+					status: 'resolved',
+					source: 'github',
+					key: 'deploy:acme/api:staging',
+					at: '2026-10-28T10:00:00.000Z',
+					noteHtml: '<p>passes</p>',
+				},
+			};
+			old.inboxAdd('acme', 'incident', null, JSON.stringify(report), at);
+			old.close();
+
+			const w = setup([tenantOf()], {}, new Store(path));
+			await acme(w).queue.idle();
+
+			expect(w.store.inboxFailedList().map((job) => [job.id, job.error])).toEqual([
+				[unknown, 'inbox kind vercel.preview is unknown to this build'],
+			]);
+			expect(w.store.inboxPending()).toEqual([]);
+			expect(
+				w.logs.filter((l) => l.event === 'incident.resolve').map((l) => [l.key, l.action]),
+			).toEqual([['deploy:acme/api:staging', 'noop']]);
+			// The body is kept: the failed job can be put back.
+			expect(w.store.inboxRetry(unknown)).toBe(true);
+			expect(w.store.inboxPending().map((job) => [job.id, job.payload])).toEqual([[unknown, '{}']]);
+			w.store.close();
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 });
 

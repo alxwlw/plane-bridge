@@ -6,7 +6,6 @@ import { type DokployBuild, recordDokployDeploy } from './dokploy.ts';
 import { githubRollout } from './github/rollout.ts';
 import type { GitHubEvent } from './github/webhook.ts';
 import type { IncidentReport } from './incident.ts';
-import { previousJob } from './previous-jobs.ts';
 import { reportIncident, type Rollout, settle, type Work } from './rollout.ts';
 import type { TenantRuntime } from './runtime.ts';
 import type { InboxJob } from './store.ts';
@@ -28,13 +27,8 @@ export async function runJob(runtime: TenantRuntime, job: InboxJob, deps: JobDep
 			return rolloutJob(runtime, payload as Rollout, job.id, deps);
 		case 'incident':
 			return incidentJob(runtime, payload as IncidentReport, deps);
-		default: {
-			const previous = previousJob(job.kind, payload);
-			if (previous === null) throw new Error(`inbox kind ${job.kind} is unknown to this build`);
-			return previous.kind === 'rollout'
-				? rolloutJob(runtime, previous.rollout, job.id, deps)
-				: incidentJob(runtime, previous.report, deps);
-		}
+		default:
+			throw new Error(`inbox kind ${job.kind} is unknown to this build`);
 	}
 }
 
