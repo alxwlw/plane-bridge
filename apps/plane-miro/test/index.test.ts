@@ -9,22 +9,24 @@ import type { LogEntry } from '@alxwlw/plane-kit/log';
 import type { Service } from '@alxwlw/plane-kit/service';
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 
-import { fieldsHash } from '../src/card.ts';
+import { loadConfig, type Tenant } from '../src/config.ts';
 import { type AppDeps, createApp, type ServiceOptions, startService } from '../src/index.ts';
 import { MiroNotConnected } from '../src/miro/rest.ts';
 import type { Fetch, PlaneAuth } from '../src/plane/auth.ts';
 import { PlaneClient } from '../src/plane/client.ts';
-import { CACHE_TTL_MS } from '../src/runtime.ts';
+import { CACHE_TTL_MS, createRuntime } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
 import { configOf, env, read } from './config-fixture.ts';
 import { FakeMiro } from './fake-miro.ts';
 import { FakePlane } from './fake-plane.ts';
 import { fixture } from './fixtures.ts';
-import { jwt, NOW_SEC, sticky } from './world.ts';
+import { jwt, NOW_SEC, placed, sticky } from './world.ts';
 
 const WORKSPACE = '00000000-0000-4000-8000-000000000002';
 const PROJECT = '00000000-0000-4000-8000-000000000007';
 const STATE = '00000000-0000-4000-8000-000000000004';
+/** The state of the seeded item: not the delivery's one, so the card has to change. */
+const BEFORE = '00000000-0000-4000-8000-000000000005';
 const ITEM = '00000000-0000-4000-8000-000000000003';
 const BOARD = 'uXjVb1=';
 const WEBHOOK_SECRET = 'acme-webhook-secret';
@@ -61,18 +63,28 @@ function dbFile(): string {
 	return join(dir, 'miro.sqlite');
 }
 
-/** A card of work item ITEM on `BOARD`, written into the database before the service opens it. */
-function seeded(fieldsHash: string): Record<string, string> {
+/** A card of work item ITEM in `store`, placed by a runtime of its own: the service's caches stay cold. */
+async function seedCard(w: ReturnType<typeof world>, store: Store, tenant: Tenant) {
+	w.plane.items.set(ITEM, {
+		id: ITEM,
+		projectId: PROJECT,
+		sequenceId: 102,
+		name: 'plane-miro probe A2',
+		stateId: BEFORE,
+		assignees: [],
+		descriptionHtml: null,
+	});
+	const { plane, miro } = w;
+	const rt = createRuntime(tenant, { planeUrl: 'https://plane.example.com', store, plane, miro });
+	const logs: LogEntry[] = [];
+	await placed({ rt, store, miro, plane, logs, log: (e) => logs.push(e) }, ITEM);
+}
+
+/** `seedCard` into a database file the service opens afterwards. */
+async function seeded(w: ReturnType<typeof world>): Promise<Record<string, string>> {
 	const file = dbFile();
 	const store = new Store(file);
-	store.putCard({
-		tenant: 'acme',
-		boardId: BOARD,
-		cardId: '900',
-		workItemId: ITEM,
-		projectId: PROJECT,
-		fieldsHash,
-	});
+	await seedCard(w, store, loadConfig(ENV, read(TENANTS)).tenants[0] as Tenant);
 	store.close();
 	return { ...ENV, PLANE_MIRO_DB: file };
 }
@@ -81,7 +93,10 @@ function seeded(fieldsHash: string): Record<string, string> {
 function world() {
 	const plane = new FakePlane();
 	plane.projects = [{ id: PROJECT, identifier: 'LAB', name: 'Лаборатория', archived: false }];
-	plane.states.set(PROJECT, [{ id: STATE, name: 'In Progress', group: 'started' }]);
+	plane.states.set(PROJECT, [
+		{ id: STATE, name: 'In Progress', group: 'started' },
+		{ id: BEFORE, name: 'Backlog', group: 'backlog' },
+	]);
 	const miro = new FakeMiro();
 	miro.addBoard(BOARD, 'Доска');
 	const lines: string[] = [];
@@ -179,16 +194,7 @@ describe('startService', () => {
 
 	test('сервис: подписанная доставка смены статуса → карточка на доске обновлена', async () => {
 		const w = world();
-		const old = {
-			title: 'LAB-102 plane-miro probe A2',
-			fields: [{ value: 'Backlog' }, { value: '—' }],
-		};
-		w.miro.boards.get(BOARD)?.cards.set('900', {
-			card: { ...old, status: 'connected' },
-			place: { x: 0, y: 0, parentId: null },
-		});
-		const environment = seeded(fieldsHash({ ...old, status: 'connected' }));
-		const { service, url } = await start(w, environment);
+		const { service, url } = await start(w, await seeded(w));
 		const res = await fetch(url('/plane/webhook'), stateDelivery());
 		expect(res.status).toBe(200);
 		await service.idle();
@@ -225,11 +231,7 @@ describe('startService', () => {
 
 	test('сервис: удаление задачи → карточка disabled', async () => {
 		const w = world();
-		w.miro.boards.get(BOARD)?.cards.set('900', {
-			card: { title: 't', fields: [], status: 'connected' },
-			place: { x: 0, y: 0, parentId: null },
-		});
-		const { service, url } = await start(w, seeded('x'));
+		const { service, url } = await start(w, await seeded(w));
 		const body = structuredClone(fixture('plane-issue-deleted').body) as any;
 		body.workspace_id = WORKSPACE;
 		body.data.id = ITEM;
@@ -542,37 +544,29 @@ describe('createApp', () => {
 	});
 
 	test('idle не разрешается, пока задача очереди не выполнена', async () => {
-		const plane = new FakePlane();
+		const w = world();
 		const release = Promise.withResolvers<void>();
 		const entered = Promise.withResolvers<void>();
-		plane.listStates = async () => {
-			entered.resolve();
-			await release.promise;
-			return [];
-		};
-		plane.projects = [{ id: PROJECT, identifier: 'LAB', name: 'Лаборатория', archived: false }];
 		const store = new Store(':memory:');
-		store.putCard({
-			tenant: 'acme',
-			boardId: BOARD,
-			cardId: '900',
-			workItemId: ITEM,
-			projectId: PROJECT,
-			fieldsHash: 'x',
-		});
 		const config = configOf();
 		const tenant = config.tenants[0];
 		if (tenant !== undefined) {
 			tenant.workspaceId = WORKSPACE;
 			tenant.webhookSecret = WEBHOOK_SECRET;
 		}
+		await seedCard(w, store, tenant as Tenant);
+		w.plane.listStates = async () => {
+			entered.resolve();
+			await release.promise;
+			return [];
+		};
 		const app = createApp(config, {
 			store,
 			web: () => null,
 			log: () => {},
 			now: () => NOW_SEC * 1000,
-			plane: () => plane,
-			miro: () => new FakeMiro(),
+			plane: () => w.plane,
+			miro: () => w.miro,
 		});
 		await app.fetch(new Request('http://x/plane/webhook', stateDelivery()));
 		await entered.promise;
@@ -629,8 +623,9 @@ describe('startService: таймеры', () => {
 
 	test('задача очереди не выполнена → job.dropped на уровне error с меткой <kind>:<tenant>', async () => {
 		const w = world();
+		const environment = await seeded(w);
 		w.plane.listStates = () => Promise.reject(new Error('x'));
-		const { service, url } = await start(w, seeded('x'));
+		const { service, url } = await start(w, environment);
 		await fetch(url('/plane/webhook'), stateDelivery());
 		await service.idle();
 		expect(w.entries().find((e) => e.event === 'job.dropped')).toMatchObject({
@@ -723,6 +718,7 @@ describe('startService: оболочка', () => {
 
 	test('остановка ждёт событие в очереди: карточка обновлена, drained: true', async () => {
 		const w = world();
+		const environment = await seeded(w);
 		const release = Promise.withResolvers<void>();
 		const entered = Promise.withResolvers<void>();
 		const listStates = w.plane.listStates.bind(w.plane);
@@ -731,11 +727,7 @@ describe('startService: оболочка', () => {
 			await release.promise;
 			return listStates(projectId);
 		};
-		w.miro.boards.get(BOARD)?.cards.set('900', {
-			card: { title: 't', fields: [], status: 'connected' },
-			place: { x: 0, y: 0, parentId: null },
-		});
-		const { service, url } = await start(w, seeded('x'));
+		const { service, url } = await start(w, environment);
 		await fetch(url('/plane/webhook'), stateDelivery());
 		await entered.promise;
 		let stopped = false;

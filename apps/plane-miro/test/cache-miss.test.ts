@@ -1,9 +1,7 @@
 // Lookups against a filled cache, after Plane has got something new: the runtime asks again.
 import { describe, expect, test } from 'bun:test';
 
-import { cardFor, fieldsHash } from '../src/card.ts';
-import { syncWorkItem } from '../src/sync.ts';
-import { BOARD, seedItem, world } from './world.ts';
+import { BOARD, placed, seedItem, synced, world } from './world.ts';
 
 /** The world after the panel has listed the projects, with a project and its item added since. */
 async function withNewProject() {
@@ -34,26 +32,12 @@ const item = {
 /** Work item w1 with a card on the board, built while Plane had nothing new. */
 async function withCard() {
 	const w = world();
-	const seen = w.rt.visible(item);
-	if (seen === null) throw new Error('hidden');
-	const card = await cardFor(w.rt, seen);
-	w.miro.boards.get(BOARD)?.cards.set('900', { card, place: { x: 0, y: 0, parentId: null } });
-	w.store.putCard({
-		tenant: 'acme',
-		boardId: BOARD,
-		cardId: '900',
-		workItemId: 'w1',
-		projectId: 'p1',
-		fieldsHash: fieldsHash(card),
-	});
+	seedItem(w.plane, item.id, item);
+	await placed(w, item.id);
 	/** The values of the card's fields after a change of the item: state, then assignees. */
 	const sync = async (over: Partial<typeof item>) => {
-		await syncWorkItem(
-			w.rt,
-			w.store,
-			{ kind: 'workitem.changed', tenant: 'acme', eventKey: 'e1', item: { ...item, ...over } },
-			w.log,
-		);
+		Object.assign(w.plane.items.get(item.id)!, over);
+		await synced(w, item.id);
 		return w.miro.cardsOn(BOARD)[0]?.card.fields.map((f) => f.value);
 	};
 	return { w, sync };

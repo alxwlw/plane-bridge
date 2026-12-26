@@ -22,7 +22,7 @@ export type MiroBoard = { id: string; name: string; teamId: string | null };
 export interface MiroApi {
 	/**
 	 * 403 and 404 → null: the service account cannot see the board. Probe: a missing board is 404; a foreign *public*
-	 * board is 200, so a non-null answer does not prove write access (the caller maps a createAppCard 403 to `board_no_access`).
+	 * board is 200, so a non-null answer does not prove write access (conversion maps a 403 met while it puts a card to `board_no_access`).
 	 */
 	getBoard(boardId: string): Promise<MiroBoard | null>;
 	/** 404 → null. */
@@ -64,8 +64,9 @@ export class MiroApiError extends Error {
 		readonly status: number,
 		readonly method: string,
 		readonly path: string,
+		reason?: string,
 	) {
-		super(`Miro ${method} ${path} → ${status}`);
+		super(`Miro ${method} ${path} → ${status}${reason === undefined ? '' : `: ${reason}`}`);
 	}
 }
 
@@ -181,7 +182,8 @@ export class MiroClient implements MiroApi {
 			...(place.parentId === null ? {} : { parent: { id: place.parentId } }),
 		});
 		const id = strOf(recOf(this.#ok(res)).id);
-		if (id === null || id === '') throw new Error(`Miro POST ${route.label}: response has no id`);
+		if (id === null || id === '')
+			throw new MiroApiError(res.status, 'POST', route.label, 'response has no id');
 		return id;
 	}
 

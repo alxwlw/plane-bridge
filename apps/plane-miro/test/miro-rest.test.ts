@@ -147,7 +147,11 @@ describe('MiroClient', () => {
 		expect(sent[0]!.body).toEqual({ data: card, position: { x: 0, y: 0 } });
 		await expect(
 			client([json({}, 201)]).c.createAppCard(BOARD, card, { x: 0, y: 0, parentId: null }),
-		).rejects.toThrow('no id');
+		).rejects.toMatchObject({
+			name: 'MiroApiError',
+			status: 201,
+			message: 'Miro POST /v2/boards/{board}/app_cards → 201: response has no id',
+		});
 	});
 
 	test('updateAppCard: в data только переданные поля; 404 → gone', async () => {
@@ -326,7 +330,7 @@ describe('MiroClient', () => {
 		const place = { x: 0, y: 0, parentId: null };
 		await expect(
 			client([json({ id: '' }, 201)]).c.createAppCard(BOARD, card, place),
-		).rejects.toThrow('no id');
+		).rejects.toBeInstanceOf(MiroApiError);
 	});
 
 	test('граница 2xx: 299 — успех, 300 — ошибка', async () => {

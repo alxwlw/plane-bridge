@@ -3,6 +3,7 @@ import { readBounded } from '@alxwlw/plane-kit/body';
 import { workItemUrl } from '@alxwlw/plane-kit/links';
 import type { Log } from '@alxwlw/plane-kit/log';
 
+import { faceOf } from './cards.ts';
 import type { Config } from './config.ts';
 import { bindItem, convertItems, MAX_ITEMS } from './convert.ts';
 import { type Messages, messages } from './i18n.ts';
@@ -145,30 +146,27 @@ export function createApi(deps: ApiDeps): (req: Request, url: URL) => Promise<Re
 	}
 
 	async function card(rt: TenantRuntime, url: URL): Promise<Response> {
-		const row = deps.store.findCard(
+		const owner = deps.store.cards.owner(
+			rt.tenant.id,
 			text(url.searchParams.get('board'), BOARD_ID),
 			text(url.searchParams.get('item'), ITEM_ID),
 		);
 		const unknown = new Reject(404, 'unknown_card');
-		if (row === null || row.tenant !== rt.tenant.id) throw unknown;
-		const project = rt.project(row.projectId);
+		if (owner === null) throw unknown;
+		const project = rt.project(owner.projectId);
 		if (project === null) throw unknown;
-		const workItem = await rt.read(project, row.workItemId);
+		const workItem = await rt.read(project, owner.workItemId);
 		if (workItem === null) throw unknown;
-		const [key, state, assignees] = await Promise.all([
-			// a card of a deleted project: nothing to show
-			rt.keyOf(workItem, workItem.sequenceId).catch((error: unknown) => {
-				throw error instanceof UnknownProject ? unknown : error;
-			}),
-			rt.state(workItem, workItem.stateId),
-			rt.memberNames(workItem.assignees),
-		]);
+		// a card of a deleted project: nothing to show
+		const face = await faceOf(rt, workItem).catch((error: unknown) => {
+			throw error instanceof UnknownProject ? unknown : error;
+		});
 		return reply(200, {
-			key,
-			name: workItem.name,
-			state: state?.name ?? '—',
-			assignees,
-			url: workItemUrl(deps.config.planeWebUrl, rt.tenant.workspace, key),
+			key: face.key,
+			name: face.name,
+			state: face.state?.name ?? '—',
+			assignees: face.assignees,
+			url: workItemUrl(deps.config.planeWebUrl, rt.tenant.workspace, face.key),
 		});
 	}
 
