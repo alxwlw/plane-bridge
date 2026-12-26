@@ -1,4 +1,4 @@
-import { created, ok, page, PAGE_QUERY, Refused, type Route } from './route.ts';
+import { created, ok, page, PAGE_QUERY, person, Refused, type Route } from './route.ts';
 
 export const directoryRoutes: Route[] = [
 	{
@@ -8,31 +8,34 @@ export const directoryRoutes: Route[] = [
 		handle: ({ server, query }) => page(query, [...server.projects.values()]),
 	},
 	{
-		// Not recorded: a page like every other list (plan of DX-264, phase 14); the Community source answers a bare
-		// array (api/views/member.py:109).
+		// No page like every other list but a bare array of all of them: recorded in 'members are listed'.
 		method: 'GET',
 		path: '/members/',
 		query: PAGE_QUERY,
-		handle: ({ server, query }) => page(query, [...server.members.values()]),
+		handle: ({ server }) => ok([...server.members.values()].map(person)),
 	},
 	{
 		method: 'GET',
+		// By `sequence`: recorded in 'a new project has a state of every group'.
 		path: '/projects/:project/states/',
 		query: PAGE_QUERY,
 		handle: ({ server, query, params }) =>
 			page(
 				query,
-				[...server.states.values()].filter((s) => s.project === params.project),
+				[...server.states.values()]
+					.filter((s) => s.project === params.project)
+					.toSorted((a, b) => a.sequence - b.sequence),
 			),
 	},
 	{
 		method: 'GET',
+		// Newest first: recorded in 'labels are listed'.
 		path: '/projects/:project/labels/',
 		query: PAGE_QUERY,
 		handle: ({ server, query, params }) =>
 			page(
 				query,
-				[...server.labels.values()].filter((l) => l.project === params.project),
+				[...server.labels.values()].filter((l) => l.project === params.project).toReversed(),
 			),
 	},
 	{

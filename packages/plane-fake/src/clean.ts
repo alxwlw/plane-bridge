@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { isRow, type Row } from '@alxwlw/plane-app/http';
 
 import { NEW_STATES } from './contract.ts';
-import { stripped } from './routes/items.ts';
+import { NO_DESCRIPTION, stripped } from './routes/items.ts';
 import { type Given, IDENTIFIER, SOURCE, type World } from './scenario.ts';
 import { PlaneServer } from './server.ts';
 import type { Exchange, Tape } from './tape.ts';
@@ -27,8 +27,7 @@ const ALWAYS: readonly string[] = [
 	'medium',
 	'low',
 	'none',
-	// The description of a work item made without one.
-	'<p></p>',
+	NO_DESCRIPTION,
 ];
 
 const UUID = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';

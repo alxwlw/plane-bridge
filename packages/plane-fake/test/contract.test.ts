@@ -124,6 +124,7 @@ describe('staged', () => {
 			expect(server.states.get(id)).toMatchObject({ project: w.main, group });
 		expect(Object.keys(w.state)).toHaveLength(5);
 		expect([...server.members.keys()]).toEqual([w.me]);
+		expect(server.members.get(w.me)?.avatar_url).toMatch(/^https:/);
 		expect(server.botId).toBe(w.me);
 		expect(server.items.size).toBe(0);
 		expect(w.missing).toMatch(

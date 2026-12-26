@@ -142,9 +142,10 @@ describe('comments and links', () => {
 		expect((await post(b.id)).status).toBe(201);
 		const other = { url: 'https://example.com/2', title: 'two' };
 		await http.request('POST', links(a.id), { body: other });
+		// The newest first.
 		expect(await http.listAll(links(a.id))).toEqual([
-			{ id: 'fake-k-1', project: 'p', issue: a.id, ...link },
 			{ id: 'fake-k-3', project: 'p', issue: a.id, ...other },
+			{ id: 'fake-k-1', project: 'p', issue: a.id, ...link },
 		]);
 		expect(server.linksOf(b.id).map((row) => row.id)).toEqual(['fake-k-2']);
 	});

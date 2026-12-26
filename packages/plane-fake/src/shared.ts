@@ -83,14 +83,18 @@ const states: Scenario<States> = {
 	name: 'a new project has a state of every group',
 	async run(client, w) {
 		const rows = await client.listStates(w.main);
-		for (const [group, name] of [
-			['backlog', 'Backlog'],
-			['unstarted', 'Todo'],
-			['started', 'In Progress'],
-			['completed', 'Done'],
-			['cancelled', 'Cancelled'],
-		] as const)
-			expect(rows.find((row) => row.id === w.state[group])).toMatchObject({ name, group });
+		const five = (
+			[
+				['backlog', 'Backlog'],
+				['unstarted', 'Todo'],
+				['started', 'In Progress'],
+				['completed', 'Done'],
+				['cancelled', 'Cancelled'],
+			] as const
+		).map(([group, name]) => ({ id: w.state[group], name, group }));
+		// In this order. Another Plane may have a state more.
+		const listed = rows.filter((row) => five.some(({ id }) => id === row.id));
+		expect(listed.map(({ id, name, group }) => ({ id, name, group }))).toEqual(five);
 	},
 };
 
@@ -99,8 +103,10 @@ const labels: Scenario<Labels> = {
 	given: { labels: ['listed-one', 'listed-two'] },
 	async run(client, w) {
 		const rows = await client.listLabels(w.main);
-		for (const name of ['listed-one', 'listed-two'])
-			expect(rows.find((row) => row.id === idOf(w, name))?.name).toBe(name);
+		// The newest first. The project may hold labels of other scenarios.
+		const mine = ['listed-two', 'listed-one'].map((name) => ({ id: idOf(w, name), name }));
+		const listed = rows.filter((row) => mine.some(({ id }) => id === row.id));
+		expect(listed.map(({ id, name }) => ({ id, name }))).toEqual(mine);
 	},
 };
 

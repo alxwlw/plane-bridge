@@ -73,7 +73,7 @@ export class LivePlane {
 		const { server } = this;
 		server.botId = this.me;
 		server.addMember({ id: this.jane, display_name: JANE, avatar_url: `${ADDRESS}/jane.png` });
-		server.addMember({ id: this.me, display_name: 'Sam Doe' });
+		server.addMember({ id: this.me, display_name: 'Sam Doe', avatar_url: `${ADDRESS}/sam.png` });
 		this.addProject(this.road, 'ROAD', `Roadmap of ${JANE}`);
 		for (let n = 1; n <= 90; n++)
 			server.addItem({

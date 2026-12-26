@@ -34,8 +34,7 @@ const whole: Scenario<PlaneClient> = {
 		],
 	},
 	async run(plane, w) {
-		const { labels, ...item } = await plane.getWorkItem(w.main, idOf(w, 'task'));
-		expect(item).toEqual({
+		expect(await plane.getWorkItem(w.main, idOf(w, 'task'))).toEqual({
 			id: idOf(w, 'task'),
 			projectId: w.main,
 			sequenceId: numberOf(w, 'task'),
@@ -44,10 +43,9 @@ const whole: Scenario<PlaneClient> = {
 			assignees: [w.me],
 			priority: 'none',
 			descriptionHtml: '<p>Discord reads the whole of it</p>',
+			// The newest first.
+			labels: [idOf(w, 'discord-two'), idOf(w, 'discord-one')],
 		});
-		// Their order is not a part of the scenario.
-		const given = [idOf(w, 'discord-one'), idOf(w, 'discord-two')];
-		expect(labels?.toSorted()).toEqual(given.toSorted());
 	},
 };
 

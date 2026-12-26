@@ -7,6 +7,7 @@ import {
 	page,
 	PAGE_QUERY,
 	pause,
+	person,
 	Refused,
 	type Route,
 	text,
@@ -24,15 +25,25 @@ export function listed(server: PlaneServer, project: string): ItemRow[] {
 		.sort((a, b) => a.created_at.localeCompare(b.created_at));
 }
 
-/** One work item as Plane answers it: objects instead of ids; an archived one is not there. */
+/** `description_html` of a work item made without one: recorded in 'a work item is read by key'. */
+export const NO_DESCRIPTION = '<p></p>';
+
+/**
+ * One work item as Plane answers it: objects instead of ids, the newest label first (recorded in 'plane-discord reads a
+ * whole work item'). An archived one is not there (recorded in 'a work item is read by key').
+ */
 function detail(server: PlaneServer, item: ItemRow): Record<string, unknown> {
 	if (item.archived_at !== null) throw new Refused(404);
+	const made = [...server.labels.keys()];
 	return {
 		...item,
-		assignees: item.assignees.map(
-			(id) => server.members.get(id) ?? { id, display_name: id, avatar_url: null },
+		assignees: item.assignees.map((id) =>
+			person(server.members.get(id) ?? { id, display_name: id, avatar_url: null }),
 		),
-		labels: item.labels?.map((id) => ({ id, name: server.labels.get(id)?.name ?? id })) ?? null,
+		labels:
+			item.labels
+				?.toSorted((a, b) => made.indexOf(b) - made.indexOf(a))
+				.map((id) => ({ id, name: server.labels.get(id)?.name ?? id })) ?? null,
 	};
 }
 
@@ -45,9 +56,9 @@ export const itemRoutes: Route[] = [
 			const externalId = query.get('external_id');
 			const source = query.get('external_source');
 			// Not recorded: one half of the pair is not a lookup (Community source, api/views/issue.py:382).
-			// Not recorded: the list is newest first (Community source, api/views/issue.py:405).
+			// The list is newest first: recorded in 'work items are listed newest first'.
 			if (!externalId || !source) return page(query, listed(server, params.project).toReversed());
-			// This read sees an archived item.
+			// This read sees an archived item: recorded in 'a work item is found by external id'.
 			const found = [...server.items.values()].find(
 				(item) =>
 					item.project === params.project &&
@@ -77,7 +88,7 @@ export const itemRoutes: Route[] = [
 						);
 			await pause();
 			if (existing !== undefined) throw new Refused(409, { id: existing.id });
-			const html = text(body.description_html);
+			const html = text(body.description_html) ?? NO_DESCRIPTION;
 			const item = server.addItem({
 				project,
 				name: body.name as string,
@@ -122,7 +133,7 @@ export const itemRoutes: Route[] = [
 		query: ['search'],
 		handle: ({ server, query }) => {
 			const search = query.get('search') ?? '';
-			// Not recorded: no words find nothing (Community source, api/views/issue.py:2468).
+			// No words find nothing: recorded in 'an empty search finds nothing'.
 			if (search === '') return ok({ issues: [] });
 			const needle = search.toLowerCase();
 			// Any number of the query matches that number in every project (probe of plane-miro).
@@ -153,8 +164,7 @@ export const itemRoutes: Route[] = [
 		handle: ({ server, params }) => {
 			const [, identifier, number] = /^(.+)-(\d+)$/.exec(params.key) ?? [];
 			const project = [...server.projects.values()].find((p) => p.identifier === identifier);
-			// An unknown prefix is 404, as is a key that is not one: read on the live Commercial, 2026-12-26
-			// (`ZZNOPE-1`). The Community source would answer 403; the live answer wins.
+			// An unknown prefix is 404 (recorded in 'a work item is read by key'), as is a key that is not one (read).
 			if (project === undefined) throw new Refused(404);
 			// Not recorded: 403 for a project the bot is not in (Community source, utils/permissions/project.py:98-105).
 			if (server.forbidden.has(project.id)) throw new Refused(403);

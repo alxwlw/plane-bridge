@@ -37,6 +37,7 @@ const items: Scenario<PlaneClient> = {
 	async run(plane, w) {
 		const rows = await plane.listWorkItems(w.main);
 		const [parent, child] = [idOf(w, 'parent'), idOf(w, 'child')];
+		// Not known yet: in what order a list gives the labels of one work item. The two rows seen had them oldest first.
 		const row = (id: string) => {
 			const found = rows.find((one) => one.id === id);
 			return { ...found, labelIds: found?.labelIds.toSorted() };
@@ -88,8 +89,7 @@ const whole: Scenario<PlaneClient> = {
 	async run(plane, w) {
 		const id = idOf(w, 'task');
 		const listed = (await plane.listWorkItems(w.main)).find((row) => row.id === id);
-		const read = await plane.getWorkItem(w.main, id);
-		expect({ ...read, labelIds: read?.labelIds.toSorted() }).toEqual({
+		expect(await plane.getWorkItem(w.main, id)).toEqual({
 			id,
 			projectId: w.main,
 			sequenceId: numberOf(w, 'task'),
@@ -97,7 +97,8 @@ const whole: Scenario<PlaneClient> = {
 			description: 'Graph reads the whole of it',
 			stateId: w.state.unstarted,
 			parentId: idOf(w, 'above'),
-			labelIds: [idOf(w, 'graph-whole-one'), idOf(w, 'graph-whole-two')].toSorted(),
+			// The newest first.
+			labelIds: [idOf(w, 'graph-whole-two'), idOf(w, 'graph-whole-one')],
 			startDate: '2026-03-04',
 			createdAt: listed?.createdAt ?? 'not listed',
 			updatedAt: listed?.updatedAt ?? 'not listed',
@@ -119,24 +120,15 @@ const modules: Scenario<PlaneClient> = {
 		],
 	},
 	async run(plane, w) {
-		const rows = (await plane.listModules(w.main)).map((row) => ({
-			...row,
-			itemIds: row.itemIds.toSorted(),
-		}));
+		const rows = await plane.listModules(w.main);
 		const [one, two] = [idOf(w, 'one'), idOf(w, 'two')];
 		const projectId = w.main;
-		expect(rows).toContainEqual({
-			id: idOf(w, 'both'),
-			projectId,
-			name: 'Graph: two work items',
-			itemIds: [one, two].toSorted(),
-		});
-		expect(rows).toContainEqual({
-			id: idOf(w, 'single'),
-			projectId,
-			name: 'Graph: one work item',
-			itemIds: [one],
-		});
+		const [both, single] = [idOf(w, 'both'), idOf(w, 'single')];
+		// The newest module first, the oldest work item first. The project may hold modules of other scenarios.
+		expect(rows.filter(({ id }) => id === both || id === single)).toEqual([
+			{ id: single, projectId, name: 'Graph: one work item', itemIds: [one] },
+			{ id: both, projectId, name: 'Graph: two work items', itemIds: [one, two] },
+		]);
 	},
 };
 

@@ -2,7 +2,7 @@ import type { PlaneHttp } from '@alxwlw/plane-app/http';
 import { expect, test } from 'bun:test';
 
 import { CLOSED } from './routes/archive.ts';
-import { stripped } from './routes/items.ts';
+import { NO_DESCRIPTION, stripped } from './routes/items.ts';
 import {
 	type Given,
 	idOf,
@@ -82,7 +82,7 @@ export async function overRecording<C>(
 const MAIN = 'p-main';
 const OTHER = 'p-other';
 const ME = 'u-me';
-// Not recorded: the states of a new project (Community source, db/models/state.py:24-55).
+// The states of a new project: recorded in 'a new project has a state of every group'.
 export const NEW_STATES = [
 	{ name: 'Backlog', group: 'backlog', sequence: 15_000, default: true },
 	{ name: 'Todo', group: 'unstarted', sequence: 25_000 },
@@ -94,7 +94,8 @@ export const NEW_STATES = [
 /** PlaneServer seeded with `given`, and its World. */
 export function staged(given: Given | undefined): { server: PlaneServer; world: World } {
 	const server = new PlaneServer();
-	server.addMember({ id: ME });
+	// The one behind the key had a picture when the scenarios were recorded.
+	server.addMember({ id: ME, avatar_url: 'https://example.com/me.png' });
 	server.botId = ME;
 	const project = { [MAIN]: 'MAIN', [OTHER]: 'OTHER' };
 	for (const [id, identifier] of Object.entries(project)) {
@@ -128,8 +129,7 @@ export function staged(given: Given | undefined): { server: PlaneServer; world: 
 		name(label, server.addLabel({ project: MAIN, name: label }));
 	for (const item of given?.items ?? []) {
 		const { ref, state = 'backlog' } = item;
-		// Not recorded: a work item made without a description has this one (Community source, db/models/issue.py:138).
-		const html = item.description_html ?? '<p></p>';
+		const html = item.description_html ?? NO_DESCRIPTION;
 		if (item.archived && !CLOSED.has(state))
 			throw new Error(`Plane archives a closed work item only: ${ref}`);
 		const home = item.project === 'other' ? OTHER : MAIN;

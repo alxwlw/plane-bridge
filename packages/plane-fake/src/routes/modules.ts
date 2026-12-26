@@ -5,6 +5,7 @@ import { itemOf, ok, page, PAGE_QUERY, Refused, type Route } from './route.ts';
 export const moduleRoutes: Route[] = [
 	{
 		method: 'GET',
+		// Newest first: recorded in 'modules are listed with their work items'.
 		path: '/projects/:project/modules/',
 		query: PAGE_QUERY,
 		handle: ({ server, query, params }) =>
@@ -12,6 +13,7 @@ export const moduleRoutes: Route[] = [
 				query,
 				[...server.modules.values()]
 					.filter((m) => m.project === params.project)
+					.toReversed()
 					.map(({ id, project, name }) => ({ id, project, name })),
 			),
 	},
@@ -22,7 +24,7 @@ export const moduleRoutes: Route[] = [
 		handle: ({ server, query, params }) => {
 			const module = server.modules.get(params.module);
 			if (module === undefined || module.project !== params.project) throw new Refused(404);
-			// Not recorded: oldest first (Community source, api/views/module.py:667).
+			// Oldest first: recorded in 'the modules of a work item are found', where the module got the younger one first.
 			return page(
 				query,
 				listed(server, module.project).filter((item) => module.items.includes(item.id)),

@@ -87,7 +87,9 @@ export const commentRoutes: Route[] = [
 		method: 'GET',
 		path: LINKS,
 		query: PAGE_QUERY,
-		handle: (context) => page(context.query, context.server.linksOf(itemOf(context).id)),
+		// Not recorded: newest first (Community source, db/models/issue.py:381).
+		handle: (context) =>
+			page(context.query, context.server.linksOf(itemOf(context).id).toReversed()),
 	},
 	{
 		method: 'POST',
@@ -96,7 +98,7 @@ export const commentRoutes: Route[] = [
 		handle: (context) => {
 			const item = itemOf(context);
 			const url = context.body.url as string;
-			// A url the work item already has is 400.
+			// A url the work item already has is 400: recorded in 'a repeated link exists'.
 			if (context.server.linksOf(item.id).some((link) => link.url === url)) throw new Refused(400);
 			return created(
 				context.server.addLink({ issue: item.id, url, title: context.body.title as string }),

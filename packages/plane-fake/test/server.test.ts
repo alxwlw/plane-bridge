@@ -282,9 +282,11 @@ describe('PlaneServer', () => {
 			{ id: 'p', identifier: 'ENG', name: 'Engine', archived_at: null },
 			{ id: 'q', identifier: 'OPS', name: 'OPS', archived_at: '2026-10-01T00:00:00Z' },
 		]);
-		expect(await http.listAll(path`/members/`)).toEqual([
-			{ id: 'u1', display_name: 'Ada', avatar_url: '/a.png' },
-			{ id: 'u2', display_name: 'u2', avatar_url: null },
+		// Not a page: a bare array, whatever is asked of it.
+		const members = await http.request('GET', path`/members/`, { query: { per_page: '1' } });
+		expect(members.body).toEqual([
+			{ id: 'u1', display_name: 'Ada', avatar_url: '/a.png', avatar: '' },
+			{ id: 'u2', display_name: 'u2', avatar_url: null, avatar: '' },
 		]);
 		expect(await http.listAll(path`/projects/p/states/`)).toEqual([
 			{
@@ -313,6 +315,22 @@ describe('PlaneServer', () => {
 			base: 'origin',
 		});
 		expect(bot.body).toEqual({ id: 'inst-3', app_bot: 'bot-7' });
+	});
+
+	test('labels and modules are listed newest first, states by their sequence', async () => {
+		const server = seeded();
+		const http = server.http();
+		const ids = async (route: PlanePath) => (await http.listAll(route)).map((row) => row.id);
+		for (const id of ['b', 'a', 'c']) {
+			server.addLabel({ id: `lab-${id}`, project: 'p', name: id });
+			server.addModule({ id: `mod-${id}`, project: 'p', name: id });
+		}
+		expect(await ids(path`/projects/p/labels/`)).toEqual(['lab-c', 'lab-a', 'lab-b']);
+		expect(await ids(path`/projects/p/modules/`)).toEqual(['mod-c', 'mod-a', 'mod-b']);
+		const state = { project: 'p', name: 'S', group: 'started' };
+		server.addState({ ...state, id: 'st-last', sequence: 90_000 });
+		server.addState({ ...state, id: 'st-first', sequence: 5000 });
+		expect(await ids(path`/projects/p/states/`)).toEqual(['st-first', 'st-todo', 'st-last']);
 	});
 
 	test('a second label of one name in a project is 409 with the id of the first', async () => {

@@ -33,19 +33,22 @@ describe('work items', () => {
 		const { server, http } = seeded();
 		server.addMember({ id: 'u1', display_name: 'Ada', avatar_url: '/a.png' });
 		server.addLabel({ id: 'lab', project: 'p', name: 'bug' });
+		server.addLabel({ id: 'lab-new', project: 'p', name: 'later' });
 		const item = server.addItem({
 			project: 'p',
 			sequence_id: 7,
 			assignees: ['u1', 'stranger'],
-			labels: ['lab', 'gone'],
+			labels: ['lab', 'gone', 'lab-new'],
 		});
 		const module = server.addModule({ project: 'p', name: 'M', items: [item.id] });
 		const unreadable = server.addItem({ project: 'p', labels: null });
 		const assignees = [
-			{ id: 'u1', display_name: 'Ada', avatar_url: '/a.png' },
-			{ id: 'stranger', display_name: 'stranger', avatar_url: null },
+			{ id: 'u1', display_name: 'Ada', avatar_url: '/a.png', avatar: '' },
+			{ id: 'stranger', display_name: 'stranger', avatar_url: null, avatar: '' },
 		];
+		// The newest label first, whatever the order they were given in; the list keeps that order.
 		const labels = [
+			{ id: 'lab-new', name: 'later' },
 			{ id: 'lab', name: 'bug' },
 			{ id: 'gone', name: 'gone' },
 		];
@@ -54,7 +57,7 @@ describe('work items', () => {
 		expect(byId.body).toMatchObject({ id: item.id, sequence_id: 7, assignees, labels });
 		const byKey = await http.request('GET', path`/work-items/ENG-7/`);
 		expect(byKey.body).toEqual(byId.body);
-		const ids = { assignees: ['u1', 'stranger'], labels: ['lab', 'gone'] };
+		const ids = { assignees: ['u1', 'stranger'], labels: ['lab', 'gone', 'lab-new'] };
 		const list = await http.listAll(path`/projects/p/work-items/`);
 		expect(list.find((row) => row.id === item.id)).toMatchObject(ids);
 		const inModule = await http.listAll(path`/projects/p/modules/${module.id}/module-issues/`);
@@ -197,8 +200,8 @@ describe('work items', () => {
 			sequence_id: 1,
 			priority: 'none',
 			labels: [],
-			description_html: null,
-			description_stripped: null,
+			description_html: '<p></p>',
+			description_stripped: '',
 		});
 	});
 
