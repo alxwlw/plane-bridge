@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 
+import type { Fetch } from '@alxwlw/plane-app';
 import { planeFailure } from '@alxwlw/plane-app/http';
 import { planeWebhook } from '@alxwlw/plane-app/webhook';
 import { failure, jsonLog, type Log } from '@alxwlw/plane-kit/log';
@@ -19,7 +20,6 @@ import { createInteractionHandler } from './discord/interactions.ts';
 import { createPoster } from './discord/poster.ts';
 import { DiscordRest } from './discord/rest.ts';
 import { createNotifier } from './notify.ts';
-import type { Fetch } from './plane/auth.ts';
 import { parsePlaneDelivery, type PlaneEvent } from './plane/webhook.ts';
 import { createRuntime, type Runtime } from './runtime.ts';
 import { createHandler } from './server.ts';

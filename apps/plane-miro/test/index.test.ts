@@ -1,10 +1,11 @@
-import { planeHttp } from '@alxwlw/plane-app/http';
 import { createHmac } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
+import type { Fetch, PlaneAuth } from '@alxwlw/plane-app';
+import { planeHttp } from '@alxwlw/plane-app/http';
 import type { LogEntry } from '@alxwlw/plane-kit/log';
 import type { Service } from '@alxwlw/plane-kit/service';
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
@@ -12,7 +13,6 @@ import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { loadConfig, type Tenant } from '../src/config.ts';
 import { type AppDeps, createApp, type ServiceOptions, startService } from '../src/index.ts';
 import { MiroNotConnected } from '../src/miro/rest.ts';
-import type { Fetch, PlaneAuth } from '../src/plane/auth.ts';
 import { PlaneClient } from '../src/plane/client.ts';
 import { CACHE_TTL_MS, createRuntime } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';

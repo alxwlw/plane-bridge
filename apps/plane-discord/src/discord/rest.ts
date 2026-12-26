@@ -1,9 +1,8 @@
 import { createHash } from 'node:crypto';
 
+import type { Fetch } from '@alxwlw/plane-app';
 import { truncate } from '@alxwlw/plane-kit/html';
 import { isRecord } from '@alxwlw/plane-kit/record';
-
-import type { Fetch } from '../plane/auth.ts';
 
 export type Embed = {
 	title?: string;

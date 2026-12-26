@@ -1,5 +1,4 @@
-import { botTokenAuth, type Fetch } from '@alxwlw/plane-app';
-import { planeHttp } from '@alxwlw/plane-app/http';
+import { type Fetch, installationHttp } from '@alxwlw/plane-app';
 import type { Log } from '@alxwlw/plane-kit/log';
 import { SerialQueue } from '@alxwlw/plane-kit/queue';
 import { ttl } from '@alxwlw/plane-kit/ttl';
@@ -107,19 +106,12 @@ function createRuntime(
 	const plane =
 		deps.plane?.(tenant) ??
 		new PlaneClient(
-			planeHttp({
+			installationHttp({
 				planeUrl: config.planeUrl,
-				workspace: tenant.workspace,
+				tenant,
+				scopes: PLANE_HOOKS_SCOPES,
 				fetch: deps.fetch,
-				auth: botTokenAuth({
-					planeUrl: config.planeUrl,
-					clientId: tenant.auth.clientId,
-					clientSecret: tenant.auth.clientSecret,
-					appInstallationId: tenant.auth.appInstallationId,
-					scopes: PLANE_HOOKS_SCOPES,
-					fetch: deps.fetch,
-					now,
-				}),
+				now,
 			}),
 		);
 

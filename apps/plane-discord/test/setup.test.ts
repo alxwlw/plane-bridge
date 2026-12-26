@@ -1,7 +1,7 @@
 import type { LogEntry } from '@alxwlw/plane-kit/log';
 import { describe, expect, test } from 'bun:test';
 
-import { PLANE_SCOPES } from '../src/plane/auth.ts';
+import { PLANE_SCOPES } from '../src/config.ts';
 import { oauthCallback, setupRedirect } from '../src/plane/setup.ts';
 import { configOf } from './config-fixture.ts';
 

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import type { Fetch } from '@alxwlw/plane-app';
 import { planeWebhook } from '@alxwlw/plane-app/webhook';
 import { jsonLog, type Log } from '@alxwlw/plane-kit/log';
 import { SerialQueue } from '@alxwlw/plane-kit/queue';
@@ -20,7 +21,6 @@ import { handleCommentLinks, handleLinkCreated } from './links.ts';
 import { verifyIdToken } from './miro/jwt.ts';
 import { miroOauthHandler } from './miro/oauth.ts';
 import type { MiroApi } from './miro/rest.ts';
-import type { Fetch } from './plane/auth.ts';
 import type { PlaneApi } from './plane/client.ts';
 import { parsePlaneDelivery, type PlaneEvent } from './plane/webhook.ts';
 import { createRuntime, type TenantRuntime } from './runtime.ts';

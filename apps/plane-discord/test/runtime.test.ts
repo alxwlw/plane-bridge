@@ -2,7 +2,7 @@ import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { MISS_REFRESH_MS } from '@alxwlw/plane-kit/cache';
 import { describe, expect, test } from 'bun:test';
 
-import type { Tenant } from '../src/config.ts';
+import { PLANE_SCOPES, type Tenant } from '../src/config.ts';
 import { CACHE_TTL_MS, createRuntime, type TenantRuntime } from '../src/runtime.ts';
 import { configOf } from './config-fixture.ts';
 import { addProjects, archive, FakePlane } from './fake-plane.ts';
@@ -17,13 +17,17 @@ const passOf = async (runtime: TenantRuntime, projectId: string) =>
 function world(minGapMs?: number) {
 	let clock = 1_000_000;
 	const hits: string[] = [];
+	const scopes: Array<string | null> = [];
 	let projects: Array<ReturnType<typeof row> & { archived_at?: string }> = [row('a')];
 	let failProjects = false;
 	let states = [{ id: 's1', name: 'Todo', group: 'backlog' }];
 	const fetch = async (url: string, init: RequestInit): Promise<Response> => {
 		const { pathname } = new URL(url);
 		hits.push(`${init.method} ${pathname}`);
-		if (pathname === '/auth/o/token/') return json({ access_token: 't', expires_in: 36_000 });
+		if (pathname === '/auth/o/token/') {
+			scopes.push(new URLSearchParams(String(init.body)).get('scope'));
+			return json({ access_token: 't', expires_in: 36_000 });
+		}
 		if (pathname.endsWith('/app-installation/')) return json({ app_bot: 'bot-1' });
 		if (pathname.endsWith('/projects/')) {
 			if (failProjects) return json({}, 500);
@@ -48,6 +52,8 @@ function world(minGapMs?: number) {
 		/** A pass of an item of the project; with no hidden labels it asks Plane nothing. */
 		pass: (projectId: string) => passOf(runtime, projectId),
 		count,
+		/** The `scope` of each token request. */
+		scopes,
 		advance: (ms: number) => (clock += ms),
 		setProjects: (p: typeof projects) => (projects = p),
 		setStates: (s: typeof states) => (states = s),
@@ -154,6 +160,12 @@ describe('createRuntime: кэши', () => {
 		w.advance(36_000_000);
 		await w.runtime.keyOf(await w.pass('a'), 1);
 		expect(w.count('/auth/o/token/')).toBe(2);
+	});
+
+	test('запрос токена несёт скоупы приложения', async () => {
+		const w = world();
+		await w.runtime.keyOf(await w.pass('a'), 1);
+		expect(w.scopes).toEqual([PLANE_SCOPES.join(' ')]);
 	});
 });
 

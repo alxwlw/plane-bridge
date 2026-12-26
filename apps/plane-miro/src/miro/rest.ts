@@ -1,6 +1,5 @@
+import type { Fetch } from '@alxwlw/plane-app';
 import { isRecord } from '@alxwlw/plane-kit/record';
-
-import type { Fetch } from '../plane/auth.ts';
 
 export type MiroItem = {
 	id: string;

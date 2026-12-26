@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 
-import { installationBot } from '../src/index.ts';
-import { PlaneApiError, planeHttp } from '../src/http.ts';
+import { installationBot, installationHttp } from '../src/index.ts';
+import { path, PlaneApiError, planeHttp } from '../src/http.ts';
 
 type Reply = { status?: number; body: unknown };
 
@@ -91,5 +91,96 @@ describe('installationBot', () => {
 		const url = new URL(s.urls[0] ?? '');
 		expect(url.pathname).toBe('/auth/o/app-installation/');
 		expect([...url.searchParams]).toEqual([['id', id]]);
+	});
+});
+
+describe('installationHttp', () => {
+	type Sent = { method: string; url: string; auth: string; body: string };
+
+	/** Plane in two answers: a token `tok-N` that lives an hour, and a list that always has a next page. */
+	function world(more: { now?: () => number; limiter?: { acquire: () => Promise<void> } } = {}) {
+		const sent: Sent[] = [];
+		const events: string[] = [];
+		let tokens = 0;
+		let pages = 0;
+		const fetch = (url: string, init: RequestInit): Promise<Response> => {
+			const headers = init.headers as Record<string, string>;
+			sent.push({
+				method: String(init.method),
+				url,
+				auth: headers.Authorization ?? '',
+				body: String(init.body ?? ''),
+			});
+			if (url.endsWith('/auth/o/token/'))
+				return Promise.resolve(
+					Response.json({ access_token: `tok-${++tokens}`, expires_in: 3600 }),
+				);
+			events.push('GET');
+			return Promise.resolve(
+				Response.json({ results: [], next_page_results: true, next_cursor: `c${++pages}` }),
+			);
+		};
+		const make = (opts: { maxPages?: number } = {}) =>
+			installationHttp({
+				planeUrl: 'https://plane.example.com',
+				tenant: {
+					workspace: 'example-ws',
+					auth: { clientId: 'cid', clientSecret: 'sec', appInstallationId: 'inst-1' },
+				},
+				scopes: ['a:read', 'b:write'],
+				fetch,
+				now: more.now,
+				limiter: more.limiter,
+				maxPages: opts.maxPages,
+			});
+		return { sent, events, make, tokens: () => tokens };
+	}
+
+	test('asks for a token with the scopes, then calls the workspace with it', async () => {
+		const w = world();
+		await w.make().request('GET', path`/projects/`);
+		const [token, call] = w.sent;
+		expect(token?.method).toBe('POST');
+		expect(token?.url).toBe('https://plane.example.com/auth/o/token/');
+		expect(token?.auth).toBe(`Basic ${btoa('cid:sec')}`);
+		const form = new URLSearchParams(token?.body);
+		expect(form.get('app_installation_id')).toBe('inst-1');
+		expect(form.get('scope')).toBe('a:read b:write');
+		expect(call?.url).toBe('https://plane.example.com/api/v1/workspaces/example-ws/projects/');
+		expect(call?.auth).toBe('Bearer tok-1');
+	});
+
+	test('the token is renewed by the given clock', async () => {
+		let at = 0;
+		const w = world({ now: () => at });
+		const http = w.make();
+		await http.request('GET', path`/projects/`);
+		at = 2_999_000;
+		await http.request('GET', path`/projects/`);
+		expect(w.tokens()).toBe(1);
+		at = 3_000_000;
+		await http.request('GET', path`/projects/`);
+		expect(w.tokens()).toBe(2);
+	});
+
+	test('the given limiter is awaited and maxPages stops a long list', async () => {
+		const w = world({
+			limiter: {
+				acquire: async () => {
+					await Promise.resolve();
+					w.events.push('slot');
+				},
+			},
+		});
+		await expect(w.make({ maxPages: 2 }).listAll(path`/projects/`)).rejects.toThrow(
+			'more than 2 pages',
+		);
+		expect(w.events).toEqual(['slot', 'GET', 'slot', 'GET']);
+	});
+
+	// The defaults of planeHttp: 50 requests a minute in a window of this instance, 50 pages.
+	test('without a limiter and maxPages a list stops after 50 pages', async () => {
+		const w = world();
+		await expect(w.make().listAll(path`/projects/`)).rejects.toThrow('more than 50 pages');
 	});
 });

@@ -1,8 +1,8 @@
-import { PlaneApiError, planeHttp, type Upsert } from '@alxwlw/plane-app/http';
+import { type Fetch, installationHttp } from '@alxwlw/plane-app';
+import { PlaneApiError, type Upsert } from '@alxwlw/plane-app/http';
 import { cached, cachedBy } from '@alxwlw/plane-kit/cache';
 
-import type { Tenant } from './config.ts';
-import { botTokenAuth, type Fetch } from './plane/auth.ts';
+import { PLANE_SCOPES, type Tenant } from './config.ts';
 import {
 	type CommentDetail,
 	type MemberSummary,
@@ -108,18 +108,12 @@ export function createRuntime(
 	const plane =
 		options.plane ??
 		new PlaneClient(
-			planeHttp({
+			installationHttp({
 				planeUrl: options.planeUrl,
-				workspace: tenant.workspace,
+				tenant,
+				scopes: PLANE_SCOPES,
 				fetch: options.fetch,
-				auth: botTokenAuth({
-					planeUrl: options.planeUrl,
-					clientId: tenant.auth.clientId,
-					clientSecret: tenant.auth.clientSecret,
-					appInstallationId: tenant.auth.appInstallationId,
-					fetch: options.fetch,
-					now,
-				}),
+				now,
 			}),
 			tenant.auth.appInstallationId,
 		);

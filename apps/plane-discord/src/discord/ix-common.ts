@@ -1,4 +1,5 @@
 // Pieces shared by the interaction handler and the slash commands: payload parsing, reply shapes, error texts.
+import { PlaneAuthError } from '@alxwlw/plane-app';
 import { PlaneApiError, planeFailure } from '@alxwlw/plane-app/http';
 import { esc, link, truncate } from '@alxwlw/plane-kit/html';
 import { workItemUrl } from '@alxwlw/plane-kit/links';
@@ -6,7 +7,6 @@ import { failure, type Log } from '@alxwlw/plane-kit/log';
 import { isRecord } from '@alxwlw/plane-kit/record';
 
 import { type Messages, messages } from '../i18n.ts';
-import { PlaneAuthError } from '../plane/auth.ts';
 import type { TenantRuntime } from '../runtime.ts';
 import type { VisibleItem } from '../visibility.ts';
 import { CHANNEL, DiscordApiError } from './rest.ts';

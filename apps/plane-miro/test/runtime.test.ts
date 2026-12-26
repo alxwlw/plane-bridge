@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { faceOf } from '../src/cards.ts';
-import { loadConfig } from '../src/config.ts';
+import { loadConfig, PLANE_SCOPES } from '../src/config.ts';
 import {
 	CACHE_TTL_MS,
 	createRuntime,
@@ -287,6 +287,7 @@ describe('createRuntime', () => {
 		expect(new URLSearchParams(seen[0]?.body).get('app_installation_id')).toBe(
 			w.tenant.auth.appInstallationId,
 		);
+		expect(new URLSearchParams(seen[0]?.body).get('scope')).toBe(PLANE_SCOPES.join(' '));
 		expect(seen[1]?.url).toBe(
 			`https://plane.example.com/auth/o/app-installation/?id=${w.tenant.auth.appInstallationId}`,
 		);

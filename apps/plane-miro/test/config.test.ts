@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 
-import { KEEP_SOURCE_DEFAULT, loadConfig } from '../src/config.ts';
+import { KEEP_SOURCE_DEFAULT, loadConfig, PLANE_SCOPES } from '../src/config.ts';
 import { env, read } from './config-fixture.ts';
 
 const EXAMPLE = readFileSync(new URL('../tenants.example.json', import.meta.url), 'utf8');
@@ -149,5 +149,22 @@ describe('loadConfig', () => {
 		expect(message).toContain('PLANE_MIRO_PUBLIC_URL');
 		for (const value of ['miro-secret', 'leak-team', 'leak-embed', 'leak-keep', 'leak-url'])
 			expect(message).not.toContain(value);
+	});
+});
+
+describe('PLANE_SCOPES', () => {
+	test('PLANE_SCOPES — десять скоупов регистрации', () => {
+		expect(PLANE_SCOPES).toEqual([
+			'projects:read',
+			'projects.work_items:read',
+			'projects.work_items:write',
+			'projects.work_items.comments:read',
+			'projects.work_items.comments:write',
+			'projects.work_items.links:read',
+			'projects.work_items.links:write',
+			'projects.states:read',
+			'projects.members:read',
+			'workspaces.members:read',
+		]);
 	});
 });

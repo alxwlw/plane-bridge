@@ -1,8 +1,7 @@
 import { planeOauthCallback, planeSetupRedirect } from '@alxwlw/plane-app';
 import type { Log } from '@alxwlw/plane-kit/log';
 
-import type { Config } from '../config.ts';
-import { PLANE_SCOPES } from './auth.ts';
+import { type Config, PLANE_SCOPES } from '../config.ts';
 
 /** GET /plane/setup?tenant=<id> → 302 to the Plane consent screen; unknown tenant → 404. */
 export function setupRedirect(config: Config, url: URL): Response {

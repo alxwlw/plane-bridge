@@ -1,8 +1,8 @@
 // Adapted from apps/plane-discord/test/plane-client.test.ts.
+import type { PlaneAuth } from '@alxwlw/plane-app';
 import { PlaneApiError, planeHttp } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
-import type { PlaneAuth } from '../src/plane/auth.ts';
 import { PlaneClient } from '../src/plane/client.ts';
 import { FakePlane } from './fake-plane.ts';
 import { apiFixture } from './fixtures.ts';
