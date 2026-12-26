@@ -166,16 +166,14 @@ export class PlaneServer {
 		const base = api === undefined ? 'origin' : undefined;
 		const segments = url.pathname.slice(api?.length).split('/');
 		const routes = ROUTES.filter((r) => r.base === base);
-		const route = routes.find(
-			(r) => r.method === method && matched(r, segments) === segments.length,
-		);
+		const route = routes.find((r) => r.method === method && takes(r, segments));
 		if (route === undefined) throw unknown('route', `${method} ${template(routes, segments)}`);
 
 		for (const name of url.searchParams.keys())
 			if (!route.query?.includes(name)) throw unknown('query', name);
 		const parsed: unknown = typeof init.body === 'string' ? JSON.parse(init.body) : {};
-		const body = isRow(parsed) ? parsed : {};
-		for (const name of Object.keys(body))
+		if (!isRow(parsed)) throw unknown('body', kindOf(parsed));
+		for (const name of Object.keys(parsed))
 			if (!route.fields?.includes(name)) throw unknown('field', name);
 
 		const params = {} as Params;
@@ -191,7 +189,12 @@ export class PlaneServer {
 				if (this.forbidden.has(project)) throw new Refused(403);
 				if (!this.projects.has(project)) throw new Refused(404);
 			}
-			const reply = await route.handle({ server: this, params, query: url.searchParams, body });
+			const reply = await route.handle({
+				server: this,
+				params,
+				query: url.searchParams,
+				body: parsed,
+			});
 			// A new JSON text every time: a later change of a row does not show in this answer.
 			return reply.body === undefined
 				? new Response(null, { status: reply.status })
@@ -223,6 +226,12 @@ function keep<T extends { id: string }>(rows: Map<string, T>, row: T): T {
 	return row;
 }
 
+/** Whether the route's template is the whole path, not the start of it or more than it. */
+function takes(route: Route, segments: readonly string[]): boolean {
+	const { length } = segments;
+	return route.path.split('/').length === length && matched(route, segments) === length;
+}
+
 /** How many leading segments of a path the route's template takes. */
 function matched(route: Route, segments: readonly string[]): number {
 	const parts = route.path.split('/');
@@ -240,8 +249,14 @@ function template(routes: readonly Route[], segments: readonly string[]): string
 	return segments.map((segment, i) => (i < length ? closest?.[i] : segment)).join('/');
 }
 
+/** The JSON type of a body. */
+function kindOf(value: unknown): string {
+	if (value === null) return 'null';
+	return Array.isArray(value) ? 'array' : typeof value;
+}
+
 /** planeHttp keeps only the name of what `fetch` throws, so the name says it all. */
-function unknown(kind: 'route' | 'query' | 'field', what: string): Error {
+function unknown(kind: 'route' | 'query' | 'field' | 'body', what: string): Error {
 	const error = new Error(`fake Plane has no ${kind} ${what}`);
 	error.name = error.message;
 	return error;

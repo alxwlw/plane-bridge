@@ -58,6 +58,44 @@ describe('PlaneServer', () => {
 		});
 	});
 
+	test('a path cut short of its route, or without the last slash, is refused', async () => {
+		const server = seeded();
+		const item = server.addItem({ project: 'p' });
+		const http = server.http();
+		const refused = (route: string) => ({ status: 0, reason: `fake Plane has no route ${route}` });
+
+		expect(await failure(http.request('GET', path`/projects/p`))).toEqual(
+			refused('GET /projects/:project'),
+		);
+		expect(await failure(http.request('GET', path`/projects/p/states`))).toEqual(
+			refused('GET /projects/:project/states'),
+		);
+		expect(await failure(http.request('GET', path`/work-items`))).toEqual(
+			refused('GET /work-items'),
+		);
+		const body = { comment_html: 'x' };
+		const cut = http.request('POST', path`/projects/p/work-items/${item.id}`, { body });
+		expect(await failure(cut)).toEqual(refused(`POST /projects/:project/work-items/:item`));
+		expect(server.comments.size).toBe(0);
+	});
+
+	test('a body that is not an object is refused', async () => {
+		const server = seeded();
+		const http = server.http();
+		const labels = path`/projects/p/labels/`;
+		for (const [body, kind] of [
+			[[{ name: 'bug', colour: 'x' }], 'array'],
+			['bug', 'string'],
+			[null, 'null'],
+		]) {
+			expect(await failure(http.request('POST', labels, { body }))).toEqual({
+				status: 0,
+				reason: `fake Plane has no body ${String(kind)}`,
+			});
+		}
+		expect(server.labels.size).toBe(0);
+	});
+
 	test('the routes are those the four clients call', () => {
 		expect([...PlaneServer.routes].sort()).toEqual(
 			[
