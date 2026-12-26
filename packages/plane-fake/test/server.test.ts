@@ -250,7 +250,11 @@ describe('PlaneServer', () => {
 			body: { error },
 		});
 		const archive = path`/projects/p/work-items/${item.id}/archive/`;
-		expect(await refused('POST', archive)).toStrictEqual({ status: 400, body: { error } });
+		// The refusal of an archive is of another shape than the rest.
+		expect(await refused('POST', archive)).toStrictEqual({
+			status: 400,
+			body: { error_code: expect.any(Number), error_message: error },
+		});
 
 		const pair = { external_source: 's', external_id: 'x' };
 		const comments = path`/projects/p/work-items/${item.id}/comments/`;

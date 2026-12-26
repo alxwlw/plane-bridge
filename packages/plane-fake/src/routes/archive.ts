@@ -9,7 +9,9 @@ export const archiveRoutes: Route[] = [
 		path: '/projects/:project/work-items/:item/archive/',
 		handle: (context) => {
 			const item = itemOf(context);
-			if (!CLOSED.has(context.server.states.get(item.state)?.group)) throw new Refused(400);
+			// A number and a text instead of `error`: recorded in 'a closed work item is archived and brought back'.
+			if (!CLOSED.has(context.server.states.get(item.state)?.group))
+				throw new Refused(400, {}, { error_code: 0, error_message: 'refused' });
 			// Not recorded: archiving an archived item answers 200. No source: neither the probe nor the Community
 			// source, which has no archive route in api/urls/work_item.py, says what Plane does.
 			item.archived_at = context.server.itemTime();

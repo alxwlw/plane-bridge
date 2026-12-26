@@ -170,7 +170,7 @@ describe('recording', () => {
 				path: `/projects/p/work-items/${item.id}/archive/`,
 				query: {},
 				status: 400,
-				answer: { error: 'refused' },
+				answer: { error_code: 0, error_message: 'refused' },
 			},
 			{
 				method: 'DELETE',

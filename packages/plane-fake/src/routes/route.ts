@@ -36,15 +36,18 @@ export type Route = {
 export class Refused extends Error {
 	readonly body: Record<string, unknown>;
 
-	/** `more`: the fields beside the message. */
+	/**
+	 * `more`: the fields beside the message. `message`: the fields that say what is wrong, when they are not the usual
+	 * one. The message of a 403 is `detail` (recorded in 'an unknown project is refused'), that of a 400, a 404 and a 409
+	 * is `error` (recorded in 'a repeated link exists', 'a work item is read by key', 'a label is made once').
+	 */
 	constructor(
 		readonly status: number,
 		more: Record<string, unknown> = {},
+		message: Record<string, unknown> = { [status === 403 ? 'detail' : 'error']: 'refused' },
 	) {
 		super(`refused ${status}`);
-		// The message of a 403 is `detail` (recorded in 'an unknown project is refused'), that of a 400, a 404 and a 409
-		// is `error` (recorded in 'a repeated link exists', 'a work item is read by key', 'a label is made once').
-		this.body = { [status === 403 ? 'detail' : 'error']: 'refused', ...more };
+		this.body = { ...message, ...more };
 	}
 }
 
