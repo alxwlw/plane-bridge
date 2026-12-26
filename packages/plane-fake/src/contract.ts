@@ -23,29 +23,24 @@ import {
 	tapeFile,
 } from './tape.ts';
 
+/** How to make the tape a scenario has not: the header of scripts/record.ts says the rest. */
+const NOT_RECORDED =
+	'not recorded: run `bun packages/plane-fake/scripts/record.ts` with PLANE_FAKE_URL, PLANE_FAKE_WORKSPACE and PLANE_FAKE_API_KEY set, then oxfmt over the tapes';
+
 /**
- * For every scenario two tests: 'over the fake' (assertions, then `differences` is empty) and 'over the recording'. The
- * second one is a todo as long as no scenario of the set has a tape, and a failure without one after that.
+ * For every scenario two tests: 'over the fake' (assertions, then `differences` is empty) and 'over the recording',
+ * which fails when the scenario has no tape.
  */
 export function contract<C>(client: (http: PlaneHttp) => C, sets: ScenarioSet<C>[]): void {
-	for (const { dir, scenarios } of sets) {
-		const all = scenarios.map((scenario) => ({
-			scenario,
-			tape: readTape(tapeFile(dir, scenario.name)),
-		}));
-		const recorded = all.some(({ tape }) => tape !== null);
-		for (const { scenario, tape } of all) {
+	for (const { dir, scenarios } of sets)
+		for (const scenario of scenarios) {
+			const tape = readTape(tapeFile(dir, scenario.name));
 			test(`${scenario.name} over the fake`, () => overFake(client, scenario, tape));
-			const second = `${scenario.name} over the recording`;
-			if (tape !== null) test(second, () => overRecording(client, scenario, tape));
-			else if (!recorded) test.todo(`${second}: not recorded yet`);
-			// As a todo, a scenario added to a recorded set would stay unrecorded unseen.
-			else
-				test(second, () => {
-					throw new Error('not recorded, and other scenarios of its set are');
-				});
+			test(`${scenario.name} over the recording`, () => {
+				if (tape === null) throw new Error(NOT_RECORDED);
+				return overRecording(client, scenario, tape);
+			});
 		}
-	}
 }
 
 /** One run over a fake that holds what the scenario is given: its server afterwards, and what was asked. */
@@ -59,7 +54,7 @@ export async function rehearsed<C>(
 	return { server, exchanges };
 }
 
-/** `tape`: null while the scenario is not recorded, and then the answers of the fake are compared with nothing. */
+/** `tape`: null when the scenario is not recorded, and then the answers of the fake are compared with nothing. */
 export async function overFake<C>(
 	client: (http: PlaneHttp) => C,
 	scenario: Scenario<C>,

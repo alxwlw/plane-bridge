@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -250,19 +250,17 @@ describe('contract', () => {
 		expect(await failure(overRecording(labelsOf, reads, wrong))).toContain('other');
 	});
 
-	test('every scenario is two tests; the one without a tape is a todo', async () => {
+	test('every scenario is two tests; without a tape the second one fails and says how to record', async () => {
 		writeFileSync(tapeFile(dir, reads.name), JSON.stringify(tape()));
 		const src = JSON.stringify(join(import.meta.dir, '../src/contract.ts'));
 		writeFileSync(
 			join(dir, 'sets.test.ts'),
 			`import { contract } from ${src};
-const run = async (client, w) => {
-	if ((await client.listAll('/projects/' + w.main + '/labels/')).length !== 1) throw new Error('not one');
-};
+const run = async (client, w) => void (await client.listAll('/projects/' + w.main + '/labels/'));
 const given = { labels: ['red'] };
 contract((http) => http, [
-	{ dir: import.meta.dir, scenarios: [{ name: ${JSON.stringify(reads.name)}, given, run }] },
-	{ dir: import.meta.dir + '/none', scenarios: [{ name: 'a new one', given, run }] },
+	{ dir: import.meta.dir, scenarios: [{ name: ${JSON.stringify(reads.name)}, given, run }, { name: 'a new one', given, run }] },
+	{ dir: import.meta.dir + '/none', scenarios: [{ name: 'one of an unrecorded set', given, run }] },
 ]);
 `,
 		);
@@ -278,43 +276,26 @@ contract((http) => http, [
 			{ cwd: dir, stdout: 'ignore', stderr: 'pipe' },
 		);
 		const [code, output] = await Promise.all([child.exited, new Response(child.stderr).text()]);
-		expect({ code, output: code === 0 ? '' : output }).toEqual({ code: 0, output: '' });
+		expect(code).toBe(1);
 		const xml = await Bun.file(report).text();
 		const cases = xml.split('<testcase ').slice(1);
 		expect(
-			cases.map((one) => [/name="([^"]*)"/.exec(one)?.[1], one.includes('message="TODO"')]),
+			cases.map((one) => [
+				/name="([^"]*)"/.exec(one)?.[1],
+				one.includes('<failure'),
+				one.includes('<skipped'),
+			]),
 		).toEqual([
-			['the label is read over the fake', false],
-			['the label is read over the recording', false],
-			['a new one over the fake', false],
-			['a new one over the recording: not recorded yet', true],
+			['the label is read over the fake', false, false],
+			['the label is read over the recording', false, false],
+			['a new one over the fake', false, false],
+			['a new one over the recording', true, false],
+			['one of an unrecorded set over the fake', false, false],
+			['one of an unrecorded set over the recording', true, false],
 		]);
-	}, 60_000);
-
-	test('a scenario without a tape fails once another one of its set has one', async () => {
-		const home = join(dir, 'half');
-		mkdirSync(home);
-		writeFileSync(tapeFile(home, reads.name), JSON.stringify(tape()));
-		writeFileSync(
-			join(home, 'half.test.ts'),
-			`import { contract } from ${JSON.stringify(join(import.meta.dir, '../src/contract.ts'))};
-const run = async (client, w) => void (await client.listAll('/projects/' + w.main + '/labels/'));
-const given = { labels: ['red'] };
-contract((http) => http, [
-	{ dir: import.meta.dir, scenarios: [{ name: ${JSON.stringify(reads.name)}, given, run }, { name: 'a new one', given, run }] },
-]);
-`,
-		);
-		const child = Bun.spawn([process.execPath, 'test', './half.test.ts'], {
-			cwd: home,
-			stdout: 'ignore',
-			stderr: 'pipe',
-		});
-		const [code, output] = await Promise.all([child.exited, new Response(child.stderr).text()]);
-		expect(code).toBe(1);
-		expect(output).toContain('not recorded, and other scenarios of its set are');
-		expect(output).toContain('(fail) a new one over the recording');
-		expect([/(\d+) pass/.exec(output)?.[1], /(\d+) fail/.exec(output)?.[1]]).toEqual(['3', '1']);
+		const how =
+			'not recorded: run `bun packages/plane-fake/scripts/record.ts` with PLANE_FAKE_URL, PLANE_FAKE_WORKSPACE and PLANE_FAKE_API_KEY set, then oxfmt over the tapes';
+		expect(output.split(`error: ${how}`)).toHaveLength(3);
 	}, 60_000);
 });
 
