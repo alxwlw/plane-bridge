@@ -6,7 +6,8 @@ How a maintainer cuts a release of an app in `apps/`.
 
 Each app under `apps/` has its own SemVer version in `apps/<app>/package.json`. The shared packages `plane-app` and
 `plane-kit` are not released on their own: they ship inside the images, so a new version of either one raises at
-least the patch of every app that uses it. `packages/release` is the release tool and is never in an image.
+least the patch of every app that uses it. `packages/release` is the release tool and is never in an image;
+`packages/plane-fake` is for tests and is never in an image.
 
 There are no pre-releases: an app version is `X.Y.Z`. `:main` is the image to try before a release.
 
