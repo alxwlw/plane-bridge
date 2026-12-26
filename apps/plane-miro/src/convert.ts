@@ -346,14 +346,13 @@ async function resolveWorkItem(
 
 	const recorded = store.getSource(tenantId, boardId, itemId);
 	// A project hidden after the sticker was converted: its item is not read, and no card or link is made for it.
-	const home = recorded === null ? null : open(recorded.projectId);
-	if (recorded !== null && mode.kind === 'bind' && mode.workItemId !== recorded.workItemId)
+	const source = recorded === null ? null : { ...recorded, project: open(recorded.projectId) };
+	if (source !== null && mode.kind === 'bind' && mode.workItemId !== source.workItemId)
 		throw new ItemFailure('already_linked');
-	if (recorded !== null && home !== null) {
-		const live = await plane(() => rt.read(home, recorded.workItemId));
+	if (source !== null) {
+		const live = await plane(() => rt.read(source.project, source.workItemId));
 		if (live !== null) {
-			if (recorded.key !== '')
-				return { workItem: live, key: recorded.key, cardId: recorded.cardId };
+			if (source.key !== '') return { workItem: live, key: source.key, cardId: source.cardId };
 			return { workItem: live, key: await recordKey(live), cardId: null };
 		}
 	}
@@ -366,7 +365,7 @@ async function resolveWorkItem(
 	}
 	// A recorded source whose item reads as missing stays in its project: Plane's external-id conflict is per
 	// project, and an archived item must answer 409 there instead of getting a twin elsewhere.
-	const project = home ?? open(mode.projectId);
+	const project = source?.project ?? open(mode.projectId);
 	const tags = TAGGED.includes(item.type)
 		? await miro(() => rt.miro.getItemTags(boardId, itemId))
 		: [];
