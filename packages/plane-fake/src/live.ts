@@ -168,7 +168,8 @@ export async function liveStage(
 		const rows = await http.listAll(path`/projects/`).catch(() => null);
 		const found = rows?.filter((row) => row.identifier === identifier) ?? [];
 		if (found.length > 0) return found.map((row) => optStr(row, 'id') ?? identifier);
-		const answered = error instanceof PlaneApiError && error.status !== 0;
+		// From 500 on it may come from a gateway that stopped waiting while Plane went on.
+		const answered = error instanceof PlaneApiError && error.status !== 0 && error.status < 500;
 		return rows === null || !(answered || error instanceof Told) ? [identifier] : [];
 	};
 

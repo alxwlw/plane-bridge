@@ -172,7 +172,7 @@ describe('when something fails', () => {
 
 	// Every request of a short run in turn: refused, and answered by nobody after Plane has done it.
 	for (const [kind, answer] of [
-		['refused', () => refused(500)],
+		['refused', () => refused(403)],
 		['lost', () => 'lost' as const],
 	] as const)
 		test(`no project stays unnamed, whichever request is ${kind}`, async () => {
@@ -198,9 +198,8 @@ describe('when something fails', () => {
 
 	const making = ({ method, path: to }: Asked) => method === 'POST' && to === '/projects/';
 	const listing = ({ method, path: to }: Asked) => method === 'GET' && to === '/projects/';
-	const doubts: Array<
-		[string, string[], (asked: Asked, made: boolean) => Response | 'unsent' | undefined]
-	> = [
+	type Doubt = [string, string[], (asked: Asked, made: boolean) => Response | 'unsent' | undefined];
+	const doubts: Doubt[] = [
 		['nobody answers and it is not listed', ['ZZFAKE'], (a) => (making(a) ? 'unsent' : undefined)],
 		[
 			'the answer has no id and it is not listed',
@@ -210,7 +209,7 @@ describe('when something fails', () => {
 		[
 			'the answer is a refusal and the list is refused too',
 			['ZZFAKE'],
-			(a, made) => (making(a) || (made && listing(a)) ? refused(500) : undefined),
+			(a, made) => (making(a) || (made && listing(a)) ? refused(400) : undefined),
 		],
 		[
 			'it is listed without an id',
@@ -225,7 +224,22 @@ describe('when something fails', () => {
 		[
 			'the answer is a refusal and it is not listed',
 			[],
-			(a) => (making(a) ? refused(500) : undefined),
+			(a) => (making(a) ? refused(400) : undefined),
+		],
+		...[500, 502, 504].map((status): Doubt => [
+			`the answer is ${status} and it is not listed`,
+			['ZZFAKE'],
+			(a) => (making(a) ? refused(status) : undefined),
+		]),
+		[
+			'the answer is a gateway error and it is listed',
+			['theirs'],
+			(a, made) =>
+				making(a)
+					? refused(504)
+					: made && listing(a)
+						? Response.json([{ id: 'theirs', identifier: 'ZZFAKE' }])
+						: undefined,
 		],
 		[
 			'the answer is no creation and it is not listed',
