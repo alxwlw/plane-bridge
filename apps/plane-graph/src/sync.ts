@@ -300,8 +300,7 @@ export function createTenantSync(o: {
 	const { tenant, store, log, now } = o;
 	const after = o.after ?? timeoutAfter;
 	const queue = new SerialQueue({
-		log: ({ event, ...rest }) =>
-			log({ event, level: event === 'job.dropped' ? 'error' : 'warn', tenant, ...rest }),
+		log: (entry) => log({ ...entry, tenant }),
 		sleep: (ms) => new Promise((resolve) => after(resolve, ms)),
 	});
 	const deps: SyncDeps = {

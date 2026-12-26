@@ -52,10 +52,10 @@ describe('SerialQueue', () => {
 		expect(calls).toBe(4);
 		expect(sleeps).toEqual([1000, 5000, 30000]);
 		expect(logs).toEqual([
-			{ event: 'job.retry', label: 'flaky', attempt: 1, error: 'HTTP 503' },
-			{ event: 'job.retry', label: 'flaky', attempt: 2, error: 'HTTP 503' },
-			{ event: 'job.retry', label: 'flaky', attempt: 3, error: 'HTTP 503' },
-			{ event: 'job.dropped', label: 'flaky', attempt: 4, error: 'HTTP 503' },
+			{ event: 'job.retry', level: 'warn', label: 'flaky', attempt: 1, error: 'HTTP 503' },
+			{ event: 'job.retry', level: 'warn', label: 'flaky', attempt: 2, error: 'HTTP 503' },
+			{ event: 'job.retry', level: 'warn', label: 'flaky', attempt: 3, error: 'HTTP 503' },
+			{ event: 'job.dropped', level: 'error', label: 'flaky', attempt: 4, error: 'HTTP 503' },
 		]);
 	});
 
@@ -74,7 +74,9 @@ describe('SerialQueue', () => {
 		expect(bad).toBe(1);
 		expect(next).toBe(1);
 		expect(sleeps).toEqual([]);
-		expect(logs).toEqual([{ event: 'job.dropped', label: 'gone', attempt: 1, error: 'HTTP 404' }]);
+		expect(logs).toEqual([
+			{ event: 'job.dropped', level: 'error', label: 'gone', attempt: 1, error: 'HTTP 404' },
+		]);
 	});
 
 	test('успех со второй попытки — один job.retry, без job.dropped', async () => {
@@ -87,7 +89,9 @@ describe('SerialQueue', () => {
 		await queue.idle();
 		expect(calls).toBe(2);
 		expect(sleeps).toEqual([1000]);
-		expect(logs).toEqual([{ event: 'job.retry', label: 'once', attempt: 1, error: 'HTTP 429' }]);
+		expect(logs).toEqual([
+			{ event: 'job.retry', level: 'warn', label: 'once', attempt: 1, error: 'HTTP 429' },
+		]);
 	});
 
 	test('без sleep — настоящая задержка по умолчанию: 503, затем успех — один job.retry, без job.dropped', async () => {
@@ -102,7 +106,9 @@ describe('SerialQueue', () => {
 		await queue.idle();
 		expect(Date.now() - t0).toBeGreaterThanOrEqual(15);
 		expect(calls).toBe(2);
-		expect(logs).toEqual([{ event: 'job.retry', label: 'real', attempt: 1, error: 'HTTP 503' }]);
+		expect(logs).toEqual([
+			{ event: 'job.retry', level: 'warn', label: 'real', attempt: 1, error: 'HTTP 503' },
+		]);
 	});
 
 	test('log бросает на job.retry — следующая задача всё равно выполняется, idle резолвится', async () => {
@@ -199,7 +205,7 @@ describe('SerialQueue', () => {
 			expect(r.size).toBe(0);
 			expect(r.unhandled).toEqual([]);
 			expect(r.logs).toEqual([
-				{ event: 'job.dropped', label: 'a', attempt: 1, error: 'unknown error' },
+				{ event: 'job.dropped', level: 'error', label: 'a', attempt: 1, error: 'unknown error' },
 			]);
 		});
 
@@ -214,7 +220,9 @@ describe('SerialQueue', () => {
 			expect(r.bRan).toBe(true);
 			expect(r.size).toBe(0);
 			expect(r.unhandled).toEqual([]);
-			expect(r.logs).toEqual([{ event: 'job.dropped', label: 'a', attempt: 1, error: 'getter' }]);
+			expect(r.logs).toEqual([
+				{ event: 'job.dropped', level: 'error', label: 'a', attempt: 1, error: 'getter' },
+			]);
 		});
 	});
 
@@ -260,7 +268,9 @@ describe('SerialQueue', () => {
 		});
 		await queue.idle();
 		expect(ran).toBe(true);
-		expect(logs).toEqual([{ event: 'job.dropped', label: 'sync', attempt: 1, error: 'boom' }]);
+		expect(logs).toEqual([
+			{ event: 'job.dropped', level: 'error', label: 'sync', attempt: 1, error: 'boom' },
+		]);
 	});
 });
 
@@ -298,7 +308,7 @@ describe('транспортный сбой (status 0)', () => {
 		expect(calls).toBe(2);
 		expect(sleeps).toEqual([1000]);
 		expect(logs).toHaveLength(1);
-		expect(logs[0]).toMatchObject({ event: 'job.retry', label: 'blip', attempt: 1 });
+		expect(logs[0]).toMatchObject({ event: 'job.retry', level: 'warn', label: 'blip', attempt: 1 });
 	});
 });
 

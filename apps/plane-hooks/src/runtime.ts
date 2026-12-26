@@ -134,14 +134,7 @@ function createRuntime(
 	const labels = new Map<string, number>();
 	const queue = new SerialQueue({
 		log: (entry) => {
-			deps.log({
-				event: entry.event,
-				level: entry.event === 'job.dropped' ? 'error' : 'warn',
-				tenant: tenant.id,
-				label: entry.label,
-				attempt: entry.attempt,
-				error: entry.error,
-			});
+			deps.log({ ...entry, tenant: tenant.id });
 			if (entry.event !== 'job.dropped') return;
 			const id = labels.get(entry.label);
 			labels.delete(entry.label);

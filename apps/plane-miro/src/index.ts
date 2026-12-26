@@ -87,10 +87,7 @@ export function createApp(
 			}),
 		);
 
-	const queue = new SerialQueue({
-		log: ({ event, ...rest }) =>
-			log({ event, level: event === 'job.dropped' ? 'error' : 'warn', ...rest }),
-	});
+	const queue = new SerialQueue({ log });
 	const job = (event: PlaneEvent, runtime: TenantRuntime): (() => Promise<void>) => {
 		switch (event.kind) {
 			case 'workitem.changed':

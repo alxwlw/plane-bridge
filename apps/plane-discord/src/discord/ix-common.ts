@@ -2,7 +2,7 @@
 import { PlaneApiError, planeFailure } from '@alxwlw/plane-app/http';
 import { esc, link, truncate } from '@alxwlw/plane-kit/html';
 import { workItemUrl } from '@alxwlw/plane-kit/links';
-import type { Log } from '@alxwlw/plane-kit/log';
+import { failure, type Log } from '@alxwlw/plane-kit/log';
 import { isRecord } from '@alxwlw/plane-kit/record';
 
 import { type Messages, messages } from '../i18n.ts';
@@ -73,7 +73,7 @@ export function failedEntry(
 		event: 'ix.failed',
 		level: 'error',
 		...base,
-		error: error instanceof Error ? error.name : 'unknown',
+		error: failure(error).error,
 		...planeFailure(error),
 		...(error instanceof DiscordApiError ? { status: error.status } : {}),
 		ms,

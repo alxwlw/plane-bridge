@@ -91,10 +91,7 @@ export function createApp(config: Config, deps: AppDeps): App {
 		planeWebUrl: config.planeWebUrl,
 		log,
 	});
-	const queue = new SerialQueue({
-		log: ({ event, ...rest }) =>
-			log({ event, level: event === 'job.dropped' ? 'error' : 'warn', ...rest }),
-	});
+	const queue = new SerialQueue({ log });
 	// An event becomes one "expand" job: the Plane lookups (retried as a whole), then every send as its own job.
 	const enqueue = (event: PlaneEvent) =>
 		queue.push(`expand:${event.eventKey}`, async () => {

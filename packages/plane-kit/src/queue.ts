@@ -1,5 +1,7 @@
 export type QueueLog = (entry: {
 	event: 'job.retry' | 'job.dropped';
+	/** A drop loses the job: an error. A retry is a warning. */
+	level: 'warn' | 'error';
 	label: string;
 	/** number of the failed attempt; for job.dropped, the last one */
 	attempt: number;
@@ -58,6 +60,7 @@ export class SerialQueue {
 					// unexpected (describe/isRetryable on a hostile error): drop this job, keep draining
 					this.#safeLog({
 						event: 'job.dropped',
+						level: 'error',
 						label: job.label,
 						attempt: progress.attempt,
 						error: describe(err),
@@ -91,10 +94,10 @@ export class SerialQueue {
 				const error = describe(err);
 				const delay = this.#delaysMs[attempt - 1];
 				if (delay === undefined || !isRetryable(err)) {
-					this.#safeLog({ event: 'job.dropped', label: job.label, attempt, error });
+					this.#safeLog({ event: 'job.dropped', level: 'error', label: job.label, attempt, error });
 					return;
 				}
-				this.#safeLog({ event: 'job.retry', label: job.label, attempt, error });
+				this.#safeLog({ event: 'job.retry', level: 'warn', label: job.label, attempt, error });
 				await this.#sleep(delay);
 			}
 		}
