@@ -401,8 +401,8 @@ describe('runtime: inbox', () => {
 			expect(w.store.inboxPending()).toEqual([]);
 			// Dropped at the first attempt: a retry cannot teach the build the kind.
 			expect(
-				w.logs.filter((l) => l.event.startsWith('job.')).map((l) => [l.event, l.attempt]),
-			).toEqual([['job.dropped', 1]]);
+				w.logs.filter((l) => l.event.startsWith('job.')).map((l) => [l.event, l.label, l.attempt]),
+			).toEqual([['job.dropped', 'vercel.preview#1', 1]]);
 			expect(
 				w.logs.filter((l) => l.event === 'incident.resolve').map((l) => [l.key, l.action]),
 			).toEqual([['deploy:acme/api:staging', 'noop']]);
