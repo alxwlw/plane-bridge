@@ -8,18 +8,27 @@ dependsOn:
   - 'plane-app'
   - 'plane-kit'
 
-# The canon looks at src/ and tests/; here the test directory is test/.
+# The canon looks at src/ and tests/; here the test directory is test/, plus scripts/.
 fileGroups:
   tests:
     - 'test/**/*'
   sources:
     - 'src/**/*'
+    - 'scripts/**/*'
 
 tasks:
   test:
+    # The recorder loads the scenarios of the applications with their clients, and the tapes are read as they lie.
     inputs:
+      - '/apps/*/src/**/*'
+      - '/apps/*/test/plane-scenarios.ts'
+      - '/apps/*/test/recordings/**/*'
       - '/packages/plane-app/src/**/*'
       - '/packages/plane-kit/src/**/*'
+      - 'recordings/**/*'
+  # The canon lint targets src only; the appended arg adds scripts/.
+  lint:
+    args: 'scripts'
   typecheck:
     inputs:
       - '/packages/plane-app/src/**/*'

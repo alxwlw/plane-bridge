@@ -371,6 +371,9 @@ importers:
       '@alxwlw/plane-app':
         specifier: workspace:*
         version: link:../plane-app
+      '@alxwlw/plane-kit':
+        specifier: workspace:*
+        version: link:../plane-kit
     devDependencies:
       '@alxwlw/tsconfig':
         specifier: catalog:dev
