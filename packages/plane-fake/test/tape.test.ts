@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { path, PlaneApiError } from '@alxwlw/plane-app/http';
 import { afterAll, describe, expect, test } from 'bun:test';
@@ -12,6 +12,7 @@ import {
 	playback,
 	readTape,
 	recording,
+	sharedDir,
 	staged,
 	type Tape,
 	tapeFile,
@@ -111,6 +112,15 @@ describe('playback', () => {
 		await http.request('GET', labels);
 		expect(left()).toBe(2);
 	});
+
+	test('a recorded 401 is asked again, as the client asked Plane', async () => {
+		const asked = { path: '/projects/p/labels/' };
+		const { http, left } = playback(
+			tapeOf(step({ ...asked, status: 401 }), step({ ...asked, answer: [] })),
+		);
+		expect(await http.request('GET', labels)).toEqual({ status: 200, body: [] });
+		expect(left()).toBe(0);
+	});
 });
 
 describe('recording', () => {
@@ -192,12 +202,16 @@ describe('recording', () => {
 
 describe('tape files', () => {
 	test('a tape is found by the name of its scenario; none is null', () => {
-		const file = tapeFile(dir, 'A work item, read by key (twice)');
+		const file = tapeFile(dir, '(A work item), read by key: twice!');
 		expect(file).toBe(join(dir, 'a-work-item-read-by-key-twice.json'));
 		expect(readTape(file)).toBeNull();
 		const tape = tapeOf(step({ answer: { a: 1 } }));
 		writeFileSync(file, JSON.stringify(tape));
 		expect(readTape(file)).toEqual(tape);
+	});
+
+	test('the tapes of the shared scenarios lie in the package', () => {
+		expect(sharedDir).toBe(resolve(import.meta.dir, '../recordings'));
 	});
 });
 
@@ -253,6 +267,12 @@ describe('differences', () => {
 		expect(differences('n', [states({ tags: ['a', 'b'] }, { tags: [1] })], tape)).toEqual([
 			`${at} answer.results[0].tags has 2 elements, recorded 0 or 1`,
 			`${at} answer.results[1].tags[0] is number, recorded string`,
+		]);
+		const seldom = [states({ tags: null, owner: null }, { tags: ['a'], owner: { id: 'u' } })];
+		const often = [states({ tags: ['b'], owner: { id: 'v' } }, { tags: [], owner: { name: '' } })];
+		expect(differences('n', often, seldom)).toEqual([
+			`${at} answer.results[1].tags has 0 elements, recorded 1`,
+			`${at} answer.results[1].owner.name is not recorded`,
 		]);
 		expect(differences('n', [states({ parent: null })], tape)).toEqual([
 			`${at} answer.results has 1 elements, recorded 2`,

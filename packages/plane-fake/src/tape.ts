@@ -26,8 +26,8 @@ type Request = Pick<Exchange, 'method' | 'path' | 'query' | 'body'>;
 
 /** `<dir>/<name in kebab case>.json` */
 export function tapeFile(dir: string, scenario: string): string {
-	const words = scenario.toLowerCase().match(/[a-z0-9]+/g) ?? [];
-	return join(dir, `${words.join('-')}.json`);
+	const words = scenario.toLowerCase().replaceAll(/[^a-z0-9]+/g, ' ');
+	return join(dir, `${words.trim().replaceAll(' ', '-')}.json`);
 }
 
 /** null: the scenario is not recorded. */
@@ -149,21 +149,21 @@ function firstOfField(lines: string[]): string[] {
 
 /**
  * What in `value` no recorded value of the same place has. `recorded` holds one value, or, inside a list, that of every
- * row: a row is compared with the fields of all recorded rows.
+ * row: a row is compared with the fields of all recorded rows, and a list in it may be as long as that of any of them.
  */
 function misfits(at: string, value: unknown, recorded: readonly unknown[]): string[] {
 	const kind = kindOf(value);
-	const alike = recorded.filter((other) => kindOf(other) === kind);
-	if (alike.length === 0) return [`${at} is ${kind}, recorded ${oneOf(recorded.map(kindOf))}`];
+	const kinds = recorded.map(kindOf);
+	if (!kinds.includes(kind)) return [`${at} is ${kind}, recorded ${oneOf(kinds)}`];
 	if (Array.isArray(value)) {
-		const lists = alike.filter((other) => Array.isArray(other));
+		const lists = recorded.filter((other) => Array.isArray(other));
 		const lengths = lists.map((list) => list.length);
 		if (!lengths.includes(value.length))
 			return [`${at} has ${value.length} elements, recorded ${oneOf(lengths)}`];
 		return value.flatMap((element, i) => misfits(`${at}[${i}]`, element, lists.flat()));
 	}
 	if (!isRow(value)) return [];
-	const rows = alike.filter(isRow);
+	const rows = recorded.filter(isRow);
 	return Object.entries(value).flatMap(([name, field]) => {
 		const fields = rows.filter((row) => Object.hasOwn(row, name)).map((row) => row[name]);
 		return fields.length === 0
