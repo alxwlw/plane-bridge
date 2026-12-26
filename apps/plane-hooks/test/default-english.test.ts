@@ -5,7 +5,7 @@ import { describe, expect, test } from 'bun:test';
 import { syncTask } from '../src/delivery/sync.ts';
 import { BASE_PULL, deliveryWorld } from './delivery-world.ts';
 import { fixtureBytes } from './fixtures.ts';
-import type { FakePlane } from './fake-plane.ts';
+import { type FakePlane, commentsIn, itemsOf, linksIn, releasesIn } from './fake-plane.ts';
 import {
 	BASE,
 	githubRequest,
@@ -20,10 +20,10 @@ const tenant = () => tenantOf({ locale: DEFAULT_LOCALE });
 
 /** Everything the service sent out through a fake Plane: its work items, comments, links, releases and calls. */
 const sentTo = (plane: FakePlane): string[] => [
-	JSON.stringify(plane.workItems),
-	JSON.stringify(plane.comments),
-	JSON.stringify(plane.links),
-	JSON.stringify(plane.releases),
+	JSON.stringify(itemsOf(plane)),
+	JSON.stringify(commentsIn(plane)),
+	JSON.stringify(linksIn(plane)),
+	JSON.stringify(releasesIn(plane)),
 	JSON.stringify(plane.calls),
 ];
 
@@ -60,13 +60,15 @@ describe('a tenant without locale sends no Cyrillic', () => {
 				statusPayload('success', { id: production, sha: 'a1', environment: 'production' }),
 			),
 		);
-		expect(w.plane.releases).toHaveLength(1);
+		expect(releasesIn(w.plane)).toHaveLength(1);
 		const bodies = [...sentTo(w.plane), ...loggedBy(w)];
 		expectEnglishOnly(bodies, 'Deployed');
-		expect(w.plane.comments.map((c) => c.comment_html).join('\n')).toContain(
-			'Status → <b>Done</b>: deploy <code>a1</code> to <code>staging</code>',
-		);
-		expect(w.plane.releases[0]?.changelog).toContain('Commits');
+		expect(
+			commentsIn(w.plane)
+				.map((c) => c.comment_html)
+				.join('\n'),
+		).toContain('Status → <b>Done</b>: deploy <code>a1</code> to <code>staging</code>');
+		expect(releasesIn(w.plane)[0]?.changelog).toContain('Commits');
 	});
 
 	test('hooks: a rollback ends in the Rolled back comment', async () => {
@@ -98,7 +100,7 @@ describe('a tenant without locale sends no Cyrillic', () => {
 		const resolved = await fixtureBytes('grafana-resolved.json');
 		expect((await w.send(grafanaRequest('acme', firing))).status).toBe(200);
 		expect((await w.send(grafanaRequest('acme', resolved))).status).toBe(200);
-		const incidents = w.plane.workItems.filter((item) => item.project === 'p-inc');
+		const incidents = itemsOf(w.plane).filter((item) => item.project === 'p-inc');
 		expect(incidents.length).toBeGreaterThan(0);
 		const bodies = [...sentTo(w.plane), ...loggedBy(w)];
 		expectEnglishOnly(bodies, 'Labels:');
@@ -112,7 +114,7 @@ describe('a tenant without locale sends no Cyrillic', () => {
 		w.gh.pull({ repo: 'acme/api', number: 1, title: 'ENG-1 feature' });
 		const result = await syncTask(w.event(), 'ENG-1', w.pr(BASE_PULL));
 		expect(result).toMatchObject({ action: 'moved', to: 'In Review' });
-		const comments = w.plane.commentsOf(id).map((c) => c.comment_html);
+		const comments = w.plane.server.commentsOf(id).map((c) => c.comment_html);
 		expect(comments).toEqual([
 			'<p>Status → <b>In Review</b>: <a href="https://github.com/acme/api/pull/1">acme/api#1</a></p>',
 		]);

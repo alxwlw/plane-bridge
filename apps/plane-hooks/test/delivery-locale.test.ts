@@ -10,9 +10,9 @@ const BASE_DELIVERY = tenantOf().delivery as NonNullable<Tenant['delivery']>;
 
 /** The note `id` got for the deploy of `sha`: the first comment with that prefix of its external id. */
 const noteOf = (w: ReturnType<typeof deliveryWorld>, id: string, kind: string, sha: string) =>
-	w.plane
+	w.plane.server
 		.commentsOf(id)
-		.find((c) => c.external_id.startsWith(`${kind}:`) && c.external_id.endsWith(`:${sha}`))
+		.find((c) => c.external_id?.startsWith(`${kind}:`) && c.external_id.endsWith(`:${sha}`))
 		?.comment_html;
 
 /**
@@ -96,7 +96,7 @@ describe('preview note escapes the project name in both languages', () => {
 				url: 'https://web.example.app',
 				sha: null,
 			});
-			expect(w.plane.commentsOf(id)[0]?.comment_html).toContain('<code>a&lt;b</code>');
+			expect(w.plane.server.commentsOf(id)[0]?.comment_html).toContain('<code>a&lt;b</code>');
 		}
 	});
 });
@@ -110,14 +110,14 @@ describe('comments keep their identity in every locale', () => {
 		const id1 = w.gh.deploy(REPO, 'staging', 'a1', 'success');
 		const id = w.item('ENG-1', 'In Review');
 		await w.delivery.deploy(fact('a1', { deploymentId: id1 }));
-		return w.plane.commentsOf(id);
+		return w.plane.server.commentsOf(id);
 	}
 
 	test('deploy comments keep their external_id in every locale', async () => {
 		const en = await deployComments('en');
 		const ru = await deployComments('ru');
-		expect(en.map((c) => [c.external_id.replace(/[^:]*:[^:]*:/, ''), c.external_source])).toEqual(
-			ru.map((c) => [c.external_id.replace(/[^:]*:[^:]*:/, ''), c.external_source]),
+		expect(en.map((c) => [c.external_id?.replace(/[^:]*:[^:]*:/, ''), c.external_source])).toEqual(
+			ru.map((c) => [c.external_id?.replace(/[^:]*:[^:]*:/, ''), c.external_source]),
 		);
 		expect(en).toHaveLength(2);
 		// Deploy note and the state comment of the deploy cause.
@@ -137,7 +137,7 @@ describe('comments keep their identity in every locale', () => {
 			const id = w.item('ENG-1', 'In Progress', [['acme/api', 1]]);
 			w.gh.pull({ repo: 'acme/api', number: 1, title: 'ENG-1 feature' });
 			await syncTask(w.event(), 'ENG-1', w.pr());
-			return w.plane.commentsOf(id);
+			return w.plane.server.commentsOf(id);
 		};
 		const [en, ru] = [await run('en'), await run('ru')];
 		expect(en).toHaveLength(1);
@@ -161,7 +161,7 @@ describe('comments keep their identity in every locale', () => {
 			const id = w.item('ENG-1', 'In Progress');
 			w.gh.pull({ repo: 'acme/api', number: 7, title: 'ENG-1 retries', head: preview.branch });
 			await w.delivery.preview(preview);
-			return w.plane.commentsOf(id);
+			return w.plane.server.commentsOf(id);
 		};
 		const [en, ru] = [await run('en'), await run('ru')];
 		expect(en).toHaveLength(1);

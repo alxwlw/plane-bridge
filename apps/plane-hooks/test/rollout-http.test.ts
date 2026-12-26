@@ -17,6 +17,7 @@ import {
 	vercelRequest,
 	world,
 } from './server-harness.ts';
+import { itemsOf } from './fake-plane.ts';
 
 /** One production deploy of acme/api/a1 seen twice: by GitHub's `deployment_status` and by Vercel's webhook. */
 async function deployTwice(options: { vercelInput: boolean; creator: string }) {
@@ -78,7 +79,7 @@ async function deployTwice(options: { vercelInput: boolean; creator: string }) {
 			}),
 		);
 	}
-	const moved = w.plane.commentsOf(item).some((c) => c.external_id.startsWith('state:'));
+	const moved = w.plane.server.commentsOf(item).some((c) => c.external_id?.startsWith('state:'));
 	return { w, moved, marks: w.logs.filter((line) => line.annotation === 'deploy') };
 }
 
@@ -149,14 +150,14 @@ function awaitingRollout() {
 	return {
 		w,
 		item,
-		state: () => w.plane.workItems.find((candidate) => candidate.id === item)?.state,
+		state: () => itemsOf(w.plane).find((candidate) => candidate.id === item)?.state,
 	};
 }
 
 /** The rollout of a1 reached production: the work item moved, one note, one mark — the GitHub path's. */
 function expectDelivered({ w, item, state }: ReturnType<typeof awaitingRollout>) {
 	expect(state()).toBe('eng-done');
-	expect(w.plane.commentsOf(item).map((c) => c.external_id)).toContain(
+	expect(w.plane.server.commentsOf(item).map((c) => c.external_id)).toContain(
 		`deployed:${item}:acme/api:production:a1`,
 	);
 	expect(w.logs.filter((line) => line.annotation === 'deploy').map((line) => line.source)).toEqual([
@@ -189,7 +190,9 @@ describe('a rollout recorded on GitHub comes back', () => {
 			),
 		);
 		expect(
-			w.plane.workItems.filter((i) => i.project === 'p-inc').map((i) => i.external_id),
+			itemsOf(w.plane)
+				.filter((i) => i.project === 'p-inc')
+				.map((i) => i.external_id),
 		).toEqual(['deploy:acme/api:production']);
 		expect(state()).toBe('eng-on-staging');
 	});
@@ -263,7 +266,7 @@ describe('a queued rollout of a Vercel switch', () => {
 		const item = w.plane.addWorkItem('ENG-1', 'In Review');
 		w.runtime().submit('rollout', null, rolloutOf('acme/api'));
 		await w.idle();
-		expect(w.plane.workItems.find((candidate) => candidate.id === item)?.state).toBe('eng-done');
+		expect(itemsOf(w.plane).find((candidate) => candidate.id === item)?.state).toBe('eng-done');
 		expect(w.lines('deploy').map((l) => [l.source, l.action])).toEqual([['vercel', 'delivered']]);
 		expect(w.lines('deploy.marked')).toEqual(marked);
 		expect(w.lines('vercel.switch')).toEqual([]);
@@ -354,7 +357,7 @@ describe('a rollout job runs again', () => {
 		expect(w.lines('deployment.success')).toHaveLength(1);
 		expect(w.lines('deploy.marked')).toHaveLength(1);
 		expect(
-			w.plane.commentsOf(item).filter((c) => c.external_id.startsWith('deployed:')),
+			w.plane.server.commentsOf(item).filter((c) => c.external_id?.startsWith('deployed:')),
 		).toHaveLength(1);
 	});
 
@@ -397,7 +400,7 @@ describe('a failed rollout while Plane is down', () => {
 		w.plane.failNext('createWorkItem', new PlaneApiError(503, 'POST', '/work-items/'));
 		const res = await w.send(dokployRequest('acme', dokployBuild('error')));
 		expect([res.status, await res.text()]).toEqual([202, 'accepted']);
-		expect(w.plane.workItems.map((i) => i.external_id)).toContain('dokploy:api:build');
+		expect(itemsOf(w.plane).map((i) => i.external_id)).toContain('dokploy:api:build');
 	});
 
 	/** The one mark of the failed build. */
@@ -433,7 +436,7 @@ describe('a failed rollout while Plane is down', () => {
 		for (const { body, key, marked } of cases) {
 			const w = world();
 			await w.send(dokployRequest('acme', body));
-			expect(w.plane.workItems.map((i) => i.external_id)).toEqual([key]);
+			expect(itemsOf(w.plane).map((i) => i.external_id)).toEqual([key]);
 			expect(marks(w)).toEqual(marked);
 		}
 	});
@@ -459,7 +462,7 @@ describe('a failed rollout while Plane is down', () => {
 
 			const next = world({ store: new Store(path) });
 			await next.idle();
-			expect(next.plane.workItems.map((i) => i.external_id)).toEqual(['dokploy:api:build']);
+			expect(itemsOf(next.plane).map((i) => i.external_id)).toEqual(['dokploy:api:build']);
 			expect(marks(next)).toEqual([]);
 			expect([next.store.inboxPending(), next.store.inboxFailedList()]).toEqual([[], []]);
 			next.store.close();
@@ -480,9 +483,9 @@ describe('a failed rollout while Plane is down', () => {
 		await w.handler(dokployRequest('acme', dokployBuild('success')));
 		gate.resolve();
 		await w.idle();
-		const [incident, ...others] = w.plane.workItems;
+		const [incident, ...others] = itemsOf(w.plane);
 		expect(others).toEqual([]);
-		expect(w.plane.commentsOf(incident?.id ?? '').map((c) => c.external_id)).toEqual([
+		expect(w.plane.server.commentsOf(incident?.id ?? '').map((c) => c.external_id)).toEqual([
 			'dokploy:api:build:2026-10-29T10:05:00.000Z:firing',
 			'dokploy:api:build:2026-10-29T10:05:00.000Z:resolved',
 		]);

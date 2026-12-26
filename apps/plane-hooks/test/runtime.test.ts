@@ -14,7 +14,7 @@ import { createRuntimes, type RuntimeDeps } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
 import { serviceConfigOf, tenantOf, TEST_KEY_PEM } from './config-fixture.ts';
 import { FakeGitHub } from './fake-github.ts';
-import { FakePlane } from './fake-plane.ts';
+import { FakePlane, itemsOf, labelsOf, releasesIn } from './fake-plane.ts';
 
 const app = (name: string, appId: number, owner: string): Tenant['github'][number] => ({
 	name,
@@ -178,7 +178,7 @@ describe('runtime: кеши и предупреждения', () => {
 		const qa = w.plane.addWorkItem('QA-2', 'In Progress');
 		await acme(w).delivery.pullRequest(pullEvent({ title: 'ENG-1 QA-2 change' }));
 		expect(w.plane.calls.filter((call) => call === 'listStates')).toHaveLength(2);
-		const stateOf = (id: string) => w.plane.workItems.find((item) => item.id === id)?.state;
+		const stateOf = (id: string) => itemsOf(w.plane).find((item) => item.id === id)?.state;
 		expect([stateOf(eng), stateOf(qa)]).toEqual(['eng-in-review', 'qa-in-review']);
 	});
 
@@ -295,7 +295,7 @@ describe('runtime: кеши и предупреждения', () => {
 		await incidents?.report(firing('fp-2'));
 		const count = (method: string) => w.plane.calls.filter((call) => call === method).length;
 		expect([count('listProjects'), count('listLabels')]).toEqual([1, 1]);
-		expect(w.plane.workItems.filter((i) => i.project === 'p-inc')).toHaveLength(2);
+		expect(itemsOf(w.plane).filter((i) => i.project === 'p-inc')).toHaveLength(2);
 	});
 });
 
@@ -318,8 +318,8 @@ describe('runtime: метки инцидентов', () => {
 			priority: 'high',
 			label: 'alert',
 		});
-		const names = w.plane.workItems[0]?.labels.map(
-			(id) => w.plane.labels.get('p-inc')?.find((label) => label.id === id)?.name,
+		const names = itemsOf(w.plane)[0]?.labels?.map(
+			(id) => labelsOf(w.plane, 'p-inc').find((label) => label.id === id)?.name,
 		);
 		expect(names).toStrictEqual(['alert', 'team-a']);
 	});
@@ -344,7 +344,7 @@ describe('runtime: release changelog locale', () => {
 		});
 		expect(result.releaseError).toBeNull();
 		expect(result.release).toMatchObject({ action: 'created' });
-		const changelog = w.plane.releases[0]?.changelog ?? '';
+		const changelog = releasesIn(w.plane)[0]?.changelog ?? '';
 		expect(changelog).toContain('<h3>Commits</h3>');
 		expect(changelog).not.toMatch(CYRILLIC);
 	});

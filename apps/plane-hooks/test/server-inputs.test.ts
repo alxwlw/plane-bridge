@@ -2,7 +2,7 @@ import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
 import type { Tenant } from '../src/config.ts';
-import { FakePlane } from './fake-plane.ts';
+import { FakePlane, itemsOf } from './fake-plane.ts';
 import { fixture } from './fixtures.ts';
 import {
 	DOKPLOY_SECRET,
@@ -18,7 +18,7 @@ import {
 const SHA = '0123456789abcdef0123456789abcdef01234567';
 const BRANCH = 'feat/ops-12-plane-hooks';
 const incidents = (w: ReturnType<typeof world>) =>
-	w.plane.workItems.filter((item) => item.project === 'p-inc');
+	itemsOf(w.plane).filter((item) => item.project === 'p-inc');
 
 async function vercelBody(name: string, mutate: (body: any) => void = () => undefined) {
 	const body = await fixture(name);
@@ -51,7 +51,7 @@ describe('Vercel', () => {
 		const id = w.plane.addWorkItem('OPS-12', 'In Progress');
 		const res = await w.send(vercelRequest('acme', await preview()));
 		expect([res.status, await res.text()]).toEqual([202, 'accepted']);
-		expect(w.plane.commentsOf(id).map((c) => [c.external_id, c.external_source])).toEqual([
+		expect(w.plane.server.commentsOf(id).map((c) => [c.external_id, c.external_source])).toEqual([
 			[`preview:${id}:terminal`, 'plane-hooks'],
 		]);
 		expect(w.lines('delivery.noted')).toEqual([
@@ -152,7 +152,7 @@ describe('Vercel', () => {
 			expect([res.status, await res.text()]).toEqual([202, 'accepted']);
 		}
 		expect(marks(w).map((l) => l.tenant)).toEqual(['acme', 'beta']);
-		expect(planes.beta.workItems.filter((item) => item.project === 'p-inc')).toHaveLength(1);
+		expect(itemsOf(planes.beta).filter((item) => item.project === 'p-inc')).toHaveLength(1);
 	});
 
 	test('Vercel: прод успешен — только Погас, отметки нет; staging — отметка staging', async () => {
@@ -200,7 +200,7 @@ describe('Vercel', () => {
 		expect(w.lines('delivery.noted').map((l) => [l.key, l.kind, l.created])).toEqual([
 			['OPS-12', 'preview', true],
 		]);
-		expect(w.plane.commentsOf(item)).toHaveLength(1);
+		expect(w.plane.server.commentsOf(item)).toHaveLength(1);
 		expect(w.lines('deployment.succeeded').map((l) => [l.level, l.action, l.error])).toEqual([
 			['error', 'error', 'PlaneApiError: Plane GET /work-items/ → 500'],
 			[undefined, 'commented', undefined],
@@ -293,7 +293,7 @@ describe('Vercel', () => {
 			w.gh.deploy('acme/api', 'Production', 'v0', 'success', 'vercel[bot]');
 			w.gh.deploy('acme/api', 'Production', 'v1', 'success', 'vercel[bot]');
 			const id = w.plane.addWorkItem('ENG-3', 'In Review');
-			const state = () => w.plane.workItems.find((item) => item.id === id)?.state;
+			const state = () => itemsOf(w.plane).find((item) => item.id === id)?.state;
 			return { w, state };
 		}
 
@@ -470,7 +470,7 @@ describe('Dokploy', () => {
 			'dokploy',
 		]);
 		expect((await w.send(dokployRequest('acme', dokployBuild('success')))).status).toBe(202);
-		expect(w.plane.commentsOf(incident?.id ?? '').map((c) => c.external_id)).toEqual([
+		expect(w.plane.server.commentsOf(incident?.id ?? '').map((c) => c.external_id)).toEqual([
 			'dokploy:api:build:2026-10-29T10:05:00.000Z:firing',
 			'dokploy:api:build:2026-10-29T10:05:00.000Z:resolved',
 		]);
@@ -510,7 +510,7 @@ describe('Dokploy', () => {
 		});
 		const item = w.plane.addWorkItem('OPS-12', 'In Progress');
 		expect((await w.send(vercelRequest('acme', await preview()))).status).toBe(202);
-		expect(w.plane.commentsOf(item)).toHaveLength(1);
+		expect(w.plane.server.commentsOf(item)).toHaveLength(1);
 		w.gh.branch('acme/api', 'main', SHA);
 		expect((await w.send(dokployRequest('acme', dokployBuild('success')))).status).toBe(202);
 		expect(w.gh.calls.filter((call) => call.startsWith('createDeployment '))).toEqual([

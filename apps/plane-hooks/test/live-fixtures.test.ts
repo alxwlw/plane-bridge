@@ -8,6 +8,7 @@ import { messages } from '../src/i18n.ts';
 import { parseVercelEvent } from '../src/vercel.ts';
 import { fixture } from './fixtures.ts';
 import { dokployRequest, githubRequest, tenantOf, vercelRequest, world } from './server-harness.ts';
+import { itemsOf, linksIn } from './fake-plane.ts';
 
 const APP_ID = 1_000_001;
 
@@ -37,7 +38,7 @@ describe('pull_request edited (живая доставка)', () => {
 		const id = w.plane.addWorkItem('ENG-7', 'In Progress');
 		expect((await w.send(githubRequest('pull_request', body))).status).toBe(202);
 		await w.idle();
-		expect(w.plane.links.map((l) => l.workItemId)).toEqual([id]);
+		expect(linksIn(w.plane).map((l) => l.issue)).toEqual([id]);
 	});
 });
 
@@ -82,7 +83,7 @@ describe('Vercel: живые доставки (API-передеплой прев
 		const id = w.plane.addWorkItem('ENG-7', 'In Progress');
 		const res = await w.send(vercelRequest('acme', body));
 		expect([res.status, await res.text()]).toEqual([202, 'accepted']);
-		expect(w.plane.commentsOf(id).map((c) => c.external_id)).toEqual([`preview:${id}:app1`]);
+		expect(w.plane.server.commentsOf(id).map((c) => c.external_id)).toEqual([`preview:${id}:app1`]);
 
 		const created = await fixture('vercel-created.json');
 		const ignored = await w.send(vercelRequest('acme', created.body));
@@ -116,8 +117,8 @@ describe('deployment_status от vercel[bot] (Preview)', () => {
 		const id = w.plane.addWorkItem('ENG-7', 'On staging');
 		expect((await w.send(githubRequest('deployment_status', body))).status).toBe(202);
 		await w.idle();
-		expect(w.plane.workItems.find((item) => item.id === id)?.state).toBe('eng-on-staging');
-		expect(w.plane.commentsOf(id)).toEqual([]);
+		expect(itemsOf(w.plane).find((item) => item.id === id)?.state).toBe('eng-on-staging');
+		expect(w.plane.server.commentsOf(id)).toEqual([]);
 		expect(w.lines('deploy').map((l) => l.action)).toEqual(['ignored']);
 	});
 });
@@ -186,7 +187,7 @@ describe('Vercel: instant rollback (по документации Vercel: тол
 			},
 		]);
 		expect(w.lines('vercel.switch')).toEqual([]);
-		expect(w.plane.commentsOf(id)).toEqual([]);
+		expect(w.plane.server.commentsOf(id)).toEqual([]);
 		expect(w.gh.calls).toEqual([]);
 	});
 

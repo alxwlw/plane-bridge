@@ -8,7 +8,7 @@ import { setupState } from '../src/github/setup.ts';
 import { createApp, startService } from '../src/index.ts';
 import { Store } from '../src/store.ts';
 import { serviceConfigOf, TEST_KEY_PEM, tenantOf } from './config-fixture.ts';
-import { FakePlane } from './fake-plane.ts';
+import { FakePlane, itemsOf } from './fake-plane.ts';
 
 const EXAMPLE = readFileSync(join(import.meta.dir, '..', 'tenants.example.json'), 'utf8');
 const dirs: string[] = [];
@@ -205,7 +205,9 @@ describe('startService', () => {
 			await entered.promise;
 			await service.stop();
 			expect(
-				plane.workItems.filter((item) => item.project === 'p-inc').map((item) => item.external_id),
+				itemsOf(plane)
+					.filter((item) => item.project === 'p-inc')
+					.map((item) => item.external_id),
 			).toEqual(['one', 'two', 'three']);
 			expect((await reply).status).toBe(200);
 		} finally {

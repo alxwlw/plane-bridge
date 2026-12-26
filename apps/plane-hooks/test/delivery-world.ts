@@ -8,7 +8,7 @@ import type { PlaneApi } from '../src/plane.ts';
 import { Store } from '../src/store.ts';
 import { tenantOf } from './config-fixture.ts';
 import { FakeGitHub } from './fake-github.ts';
-import { type FakeLink, FakePlane } from './fake-plane.ts';
+import { FakePlane } from './fake-plane.ts';
 
 export const REPO = 'acme/api';
 
@@ -81,22 +81,20 @@ export function deliveryWorld(
 	/** A work item in `state`, linked to each `[repo, number]`; returns its id. */
 	const item = (key: string, state: string, pulls: Array<[string, number]> = []) => {
 		const id = plane.addWorkItem(key, state);
-		const project = plane.workItems.find((w) => w.id === id)?.project as string;
 		for (const [repo, number] of pulls) {
-			plane.links.push({
-				id: `l-${repo}-${number}`,
-				project,
-				workItemId: id,
+			plane.server.addLink({
+				id: `l-${id}-${repo}-${number}`,
+				issue: id,
 				url: `https://github.com/${repo}/pull/${number}`,
 				title: `GitHub: ${repo}#${number}`,
 			});
 		}
 		return id;
 	};
-	const stateOf = (id: string) => plane.workItems.find((w) => w.id === id)?.state;
-	const linksOf = (id: string): FakeLink[] => plane.links.filter((l) => l.workItemId === id);
+	const stateOf = (id: string) => plane.server.items.get(id)?.state;
+	const linksOf = (id: string) => plane.server.linksOf(id);
 	/** The ids of a work item's comments' external ids, in creation order. */
-	const commentIds = (id: string) => plane.commentsOf(id).map((c) => c.external_id);
+	const commentIds = (id: string) => plane.server.commentsOf(id).map((c) => c.external_id);
 	const pr = (pull: Pull | null = null, deliveryId = 'd1'): Extract<SyncCause, { kind: 'pr' }> => ({
 		kind: 'pr',
 		pull: pull ?? ({ repo: 'acme/api', number: 1, url: '' } as Pull),

@@ -1,75 +1,20 @@
-import { PlaneApiError, type Upsert } from '@alxwlw/plane-app/http';
+import { type ItemRow, PlaneServer, type ReleaseRow, type Spied, spy } from '@alxwlw/plane-fake';
 
-import {
-	type CommentSummary,
-	type LabelSummary,
-	type LinkSummary,
-	type NewComment,
-	type NewRelease,
-	type NewWorkItem,
-	type PlaneApi,
-	type ProjectSummary,
-	type StateSummary,
-	type WorkItemRef,
-} from '../src/plane.ts';
+import { PlaneClient } from '../src/plane.ts';
 
-/**
- * In-memory Plane. scripts/probe-plane.ts checks part of its semantics on the
- * real instance: a duplicate external_id answers 409 with the existing id (a
- * work item in its project; a comment anywhere in the same project, per
- * external_source), and a lookup by external_id or by key answers 404 → null
- * when nothing matches.
- *
- * Archive (probe rows 14, same on a Business and a Free workspace): archiving
- * answers 400 unless the item's state group is completed/cancelled; an archived
- * item answers 404 to its detail GET, yet the duplicate check (409, its id), the
- * external_id lookup and the comment list/create (201) still see it, and it is
- * listed under /archived-work-items/. Unarchive answers 204 and the detail is
- * back, still in its completed/cancelled state; unarchive of an item that is not
- * archived answers 404.
- *
- * Not checked by the probe, taken from Plane's source (`apps/api/plane/api/views/issue.py`):
- * a project the bot is not a member of answers 403.
- *
- * Duplicate checks are read-then-insert with a yield in between — like Plane's
- * own view code — so concurrent calls race here exactly as they would in prod.
- * listComments answers newest first: callers must not rely on list order.
- *
- * Releases: whether Plane answers 409 to a duplicate release external_id is not probed, so createRelease always
- * creates — a caller that skips findReleaseByExternalId gets a second release here, as it might in prod.
- */
-export type FakeWorkItem = NewWorkItem & {
-	id: string;
-	project: string;
-	sequence: number;
-	state: string;
-};
-export type FakeComment = NewComment & {
-	id: string;
-	project: string;
-	workItemId: string;
-	created_at: string;
-};
-export type FakeLink = {
-	id: string;
-	project: string;
-	workItemId: string;
-	url: string;
-	title: string;
-};
+/** [name, group, sequence]. The default state of a new work item is the one called Backlog. */
+export type StateSpec = [string, string, number];
 
-export type FakeRelease = NewRelease & { id: string; changelog: string; workItemIds: string[] };
-
-export const STATES: StateSummary[] = [
-	{ id: 'st-backlog', name: 'Backlog', group: 'backlog', sequence: 15000, default: true },
-	{ id: 'st-started', name: 'In Progress', group: 'started', sequence: 35000, default: false },
-	{ id: 'st-done', name: 'Done', group: 'completed', sequence: 45000, default: false },
-	{ id: 'st-cancelled', name: 'Cancelled', group: 'cancelled', sequence: 55000, default: false },
+/** The states of a project the delivery sets do not describe. */
+const PLAIN_STATES: StateSpec[] = [
+	['Backlog', 'backlog', 15000],
+	['In Progress', 'started', 35000],
+	['Done', 'completed', 45000],
+	['Cancelled', 'cancelled', 55000],
 ];
+const PLAIN_IDS = ['st-backlog', 'st-started', 'st-done', 'st-cancelled'];
 
-/** [name, group, sequence] */
-export type StateRow = [string, string, number];
-const MR_STATES: StateRow[] = [
+const MR_STATES: StateSpec[] = [
 	['Backlog', 'backlog', 15000],
 	['Todo', 'unstarted', 25000],
 	['In Progress', 'started', 35000],
@@ -81,360 +26,81 @@ const MR_STATES: StateRow[] = [
 const without = (names: string[]) => MR_STATES.filter(([name]) => !names.includes(name));
 
 /** State sets of the delivery projects, keyed by identifier. */
-const DELIVERY_STATES: Record<string, StateRow[]> = {
+const DELIVERY_STATES: Record<string, StateSpec[]> = {
 	ENG: MR_STATES,
 	OPS: without(['In Review', 'On staging']),
 	QA: [...MR_STATES, ['Needs info', 'started', 38000], ['Ready for retest', 'started', 41000]],
 	INC: MR_STATES,
 };
 
-function statesOf(identifier: string, rows: StateRow[]): StateSummary[] {
-	const prefix = identifier.toLowerCase();
-	return rows.map(([name, group, sequence]) => ({
-		id: `${prefix}-${name.toLowerCase().replaceAll(' ', '-')}`,
-		name,
-		group,
-		sequence,
-		default: name === 'Backlog',
-	}));
+/** The states of a project, in place of the ones it had. */
+function setStates(
+	server: PlaneServer,
+	project: string,
+	rows: StateSpec[],
+	idOf: (name: string, index: number) => string,
+): void {
+	for (const state of server.states.values())
+		if (state.project === project) server.states.delete(state.id);
+	rows.forEach(([name, group, sequence], index) => {
+		const id = idOf(name, index);
+		server.addState({ id, project, name, group, sequence, default: name === 'Backlog' });
+	});
 }
 
-const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+/** The app's own client over a Plane in memory. Seed and read `server`; `calls` and `failNext` go by the client's method names. */
+export class FakePlane extends PlaneClient {
+	readonly server: PlaneServer;
+	readonly calls: string[];
+	readonly failNext: Spied<PlaneClient>['failNext'];
 
-export class FakePlane implements PlaneApi {
-	readonly workItems: FakeWorkItem[] = [];
-	readonly comments: FakeComment[] = [];
-	readonly releases: FakeRelease[] = [];
-	readonly labels = new Map<string, LabelSummary[]>();
-	readonly calls: string[] = [];
-	readonly forbiddenProjects = new Set<string>();
-	/** Archived work item ids: only `getWorkItem` stops seeing them (404). */
-	readonly archived = new Set<string>();
-	/** Link rows; `createLink` answers 'exists' for a URL a work item already has. */
-	readonly links: FakeLink[] = [];
-	readonly #projects: Map<string, string>;
-	readonly #states = new Map<string, StateSummary[]>();
-	readonly #failures = new Map<keyof PlaneApi, Error>();
-	#sequence = 0;
-	#clock = Date.parse('2026-10-06T00:00:00Z');
-
-	/** `projects`: identifier → project id. */
-	constructor(projects: Record<string, string> = { OPS: 'p-ops' }) {
-		this.#projects = new Map(Object.entries(projects));
+	/** `projects`: identifier → project id. The ids of the states are `st-done`, after the first project `st-done-inc`. */
+	constructor(projects: Record<string, string> = { OPS: 'p-ops' }, server = new PlaneServer()) {
+		super(server.http());
+		this.server = server;
+		Object.entries(projects).forEach(([identifier, id], nth) => {
+			server.addProject({ id, identifier });
+			const suffix = nth === 0 ? '' : `-${identifier.toLowerCase()}`;
+			setStates(server, id, PLAIN_STATES, (_name, i) => `${PLAIN_IDS[i]}${suffix}`);
+		});
+		const spied = spy<PlaneClient>(this);
+		this.calls = spied.calls;
+		this.failNext = spied.failNext;
 	}
 
 	/**
 	 * ENG, OPS, QA and INC with the delivery state sets (ids look like `eng-in-review`). `states` replaces the set
 	 * of the projects it names.
 	 */
-	static delivery(states: Record<string, StateRow[]> = {}): FakePlane {
+	static delivery(states: Record<string, StateSpec[]> = {}): FakePlane {
 		const plane = new FakePlane({ ENG: 'p-eng', OPS: 'p-ops', QA: 'p-qa', INC: 'p-inc' });
-		for (const [identifier, rows] of Object.entries({ ...DELIVERY_STATES, ...states })) {
-			plane.#states.set(plane.#projects.get(identifier) as string, statesOf(identifier, rows));
-		}
+		for (const [identifier, rows] of Object.entries({ ...DELIVERY_STATES, ...states }))
+			setStates(plane.server, `p-${identifier.toLowerCase()}`, rows, (name) =>
+				`${identifier}-${name.replaceAll(' ', '-')}`.toLowerCase(),
+			);
 		return plane;
 	}
 
 	/** A work item by key (`ENG-12`) in the state called `state`; returns its id. */
-	addWorkItem(key: string, state: string): string {
-		const match = /^([A-Z0-9]+)-(\d+)$/.exec(key);
-		const project = match ? this.#projects.get(match[1] as string) : undefined;
-		if (!match || project === undefined) throw new Error(`no project for key ${key}`);
-		const found = this.#statesOf(project).find((s) => s.name === state);
-		if (!found) throw new Error(`no state "${state}" in ${match[1]}`);
-		const sequence = Number(match[2]);
-		if (this.workItems.some((w) => w.project === project && w.sequence === sequence))
+	readonly addWorkItem = (key: string, state: string): string => {
+		const [, identifier, number] = /^([A-Z0-9]+)-(\d+)$/.exec(key) ?? [];
+		const project = [...this.server.projects.values()].find((p) => p.identifier === identifier)?.id;
+		if (project === undefined) throw new Error(`no project for key ${key}`);
+		const found = [...this.server.states.values()].find(
+			(s) => s.project === project && s.name === state,
+		);
+		if (!found) throw new Error(`no state "${state}" in ${identifier}`);
+		const sequence_id = Number(number);
+		if (itemsOf(this).some((w) => w.project === project && w.sequence_id === sequence_id))
 			throw new Error(`${key} exists`);
-		const item = this.seedWorkItem(project, { state: found.id, sequence });
-		return item.id;
-	}
-
-	/** The next call of `method` rejects with `error`. */
-	failNext(method: keyof PlaneApi, error: Error = new PlaneApiError(500, 'FAKE', method)): void {
-		this.#failures.set(method, error);
-	}
-
-	seedWorkItem(project: string, fields: Partial<FakeWorkItem> = {}): FakeWorkItem {
-		const sequence = ++this.#sequence;
-		// The key number skips numbers a project already uses (an explicit `addWorkItem('ENG-3', …)`).
-		let keyNumber = fields.sequence ?? sequence;
-		while (
-			fields.sequence === undefined &&
-			this.workItems.some((w) => w.project === project && w.sequence === keyNumber)
-		)
-			keyNumber++;
-		const item: FakeWorkItem = {
-			id: `w${sequence}`,
-			project,
-			sequence: keyNumber,
-			state: this.#defaultState(project),
-			name: `seeded ${sequence}`,
-			description_html: '',
-			priority: 'none',
-			labels: [],
-			external_id: `seed-${sequence}`,
-			external_source: 'seed',
-			...fields,
-		};
-		this.workItems.push(item);
-		return item;
-	}
-
-	seedComment(workItemId: string, externalId: string | null, createdAt: string): FakeComment {
-		const item = this.workItems.find((w) => w.id === workItemId);
-		if (!item) throw new Error(`no work item ${workItemId}`);
-		const comment: FakeComment = {
-			id: `c${++this.#sequence}`,
-			project: item.project,
-			workItemId,
-			comment_html: '<p>seeded</p>',
-			external_id: externalId ?? '',
-			external_source: externalId === null ? '' : 'seed',
-			created_at: createdAt,
-		};
-		this.comments.push(comment);
-		return comment;
-	}
-
-	commentsOf(workItemId: string): FakeComment[] {
-		return this.comments.filter((c) => c.workItemId === workItemId);
-	}
-
-	async createWorkItem(projectId: string, item: NewWorkItem): Promise<Upsert> {
-		this.#enter('createWorkItem', projectId);
-		const existing = this.workItems.find(
-			(w) =>
-				w.project === projectId &&
-				w.external_id === item.external_id &&
-				w.external_source === item.external_source,
-		);
-		await tick();
-		if (existing) return { id: existing.id, created: false };
-		const created = this.seedWorkItem(projectId, { ...item, state: this.#defaultState(projectId) });
-		return { id: created.id, created: true };
-	}
-
-	async findWorkItemByExternalId(
-		projectId: string,
-		source: string,
-		externalId: string,
-	): Promise<{ id: string } | null> {
-		this.#enter('findWorkItemByExternalId', projectId);
-		const found = this.workItems.find(
-			(w) =>
-				w.project === projectId && w.external_id === externalId && w.external_source === source,
-		);
-		return found ? { id: found.id } : null;
-	}
-
-	async getWorkItem(projectId: string, workItemId: string): Promise<WorkItemRef> {
-		this.#enter('getWorkItem', projectId);
-		const item = this.#item(projectId, workItemId);
-		if (this.archived.has(item.id))
-			throw new PlaneApiError(404, 'GET', `/work-items/${workItemId}/`);
-		return { id: item.id, project: item.project, state: item.state, sequenceId: item.sequence };
-	}
-
-	async archiveWorkItem(projectId: string, workItemId: string): Promise<void> {
-		this.#enter('archiveWorkItem', projectId);
-		const item = this.#item(projectId, workItemId);
-		const group = this.#statesOf(projectId).find((s) => s.id === item.state)?.group;
-		if (group !== 'completed' && group !== 'cancelled')
-			throw new PlaneApiError(400, 'POST', `/work-items/${workItemId}/archive/`);
-		this.archived.add(item.id);
-	}
-
-	async unarchiveWorkItem(projectId: string, workItemId: string): Promise<void> {
-		this.#enter('unarchiveWorkItem', projectId);
-		const item = this.#item(projectId, workItemId);
-		if (!this.archived.delete(item.id))
-			throw new PlaneApiError(404, 'DELETE', `/work-items/${workItemId}/unarchive/`);
-	}
-
-	async isWorkItemArchived(projectId: string, workItemId: string): Promise<boolean> {
-		this.#enter('isWorkItemArchived', projectId);
-		// Like the client: an id Plane does not know is not archived.
-		const item = this.workItems.find((w) => w.id === workItemId && w.project === projectId);
-		return item !== undefined && this.archived.has(item.id);
-	}
-
-	async setWorkItemState(projectId: string, workItemId: string, stateId: string): Promise<void> {
-		this.#enter('setWorkItemState', projectId);
-		this.#item(projectId, workItemId).state = stateId;
-	}
-
-	async createComment(projectId: string, workItemId: string, comment: NewComment): Promise<Upsert> {
-		this.#enter('createComment', projectId);
-		this.#item(projectId, workItemId);
-		const existing = this.comments.find(
-			(c) =>
-				c.project === projectId &&
-				c.external_id === comment.external_id &&
-				c.external_source === comment.external_source,
-		);
-		await tick();
-		if (existing) return { id: existing.id, created: false };
-		this.#clock += 1000;
-		const created: FakeComment = {
-			...comment,
-			id: `c${++this.#sequence}`,
-			project: projectId,
-			workItemId,
-			created_at: new Date(this.#clock).toISOString(),
-		};
-		this.comments.push(created);
-		return { id: created.id, created: true };
-	}
-
-	async listComments(projectId: string, workItemId: string): Promise<CommentSummary[]> {
-		this.#enter('listComments', projectId);
-		this.#item(projectId, workItemId);
-		return this.commentsOf(workItemId)
-			.map((c) => ({
-				id: c.id,
-				external_id: c.external_id === '' ? null : c.external_id,
-				external_source: c.external_source === '' ? null : c.external_source,
-				comment_html: c.comment_html,
-				created_at: c.created_at,
-			}))
-			.reverse();
-	}
-
-	async updateComment(
-		projectId: string,
-		workItemId: string,
-		commentId: string,
-		html: string,
-	): Promise<void> {
-		this.#enter('updateComment', projectId);
-		this.#item(projectId, workItemId);
-		const comment = this.comments.find((c) => c.id === commentId && c.workItemId === workItemId);
-		if (!comment) throw new PlaneApiError(404, 'PATCH', `/comments/${commentId}/`);
-		comment.comment_html = html;
-	}
-
-	async listLinks(projectId: string, workItemId: string): Promise<LinkSummary[]> {
-		this.#enter('listLinks', projectId);
-		this.#item(projectId, workItemId);
-		return this.links
-			.filter((l) => l.workItemId === workItemId)
-			.map((l) => ({ id: l.id, url: l.url }));
-	}
-
-	async createLink(
-		projectId: string,
-		workItemId: string,
-		link: { url: string; title: string },
-	): Promise<'created' | 'exists'> {
-		this.#enter('createLink', projectId);
-		this.#item(projectId, workItemId);
-		if (this.links.some((l) => l.workItemId === workItemId && l.url === link.url)) return 'exists';
-		this.links.push({ id: `k${++this.#sequence}`, project: projectId, workItemId, ...link });
-		return 'created';
-	}
-
-	async listProjects(): Promise<ProjectSummary[]> {
-		this.#enter('listProjects');
-		return [...this.#projects].map(([identifier, id]) => ({ id, identifier }));
-	}
-
-	async getWorkItemByKey(key: string): Promise<WorkItemRef | null> {
-		this.#enter('getWorkItemByKey');
-		const match = /^([A-Z0-9]+)-(\d+)$/.exec(key);
-		const project = match ? this.#projects.get(match[1] as string) : undefined;
-		if (!match || project === undefined) return null;
-		if (this.forbiddenProjects.has(project))
-			throw new PlaneApiError(403, 'GET', `/work-items/${key}/`);
-		const item = this.workItems.find(
-			(w) => w.project === project && w.sequence === Number(match[2]),
-		);
-		return item
-			? { id: item.id, project: item.project, state: item.state, sequenceId: item.sequence }
-			: null;
-	}
-
-	async listStates(projectId: string): Promise<StateSummary[]> {
-		this.#enter('listStates', projectId);
-		return this.#statesOf(projectId).map((s) => ({ ...s }));
-	}
-
-	async listLabels(projectId: string): Promise<LabelSummary[]> {
-		this.#enter('listLabels', projectId);
-		return [...(this.labels.get(projectId) ?? [])];
-	}
-
-	async createLabel(projectId: string, name: string): Promise<LabelSummary> {
-		this.#enter('createLabel', projectId);
-		const label = { id: `l${++this.#sequence}`, name };
-		this.labels.set(projectId, [...(this.labels.get(projectId) ?? []), label]);
-		return label;
-	}
-
-	async findReleaseByExternalId(
-		source: string,
-		externalId: string,
-	): Promise<{ id: string } | null> {
-		this.#enter('findReleaseByExternalId');
-		const found = this.releases.find(
-			(r) => r.external_source === source && r.external_id === externalId,
-		);
-		return found ? { id: found.id } : null;
-	}
-
-	async createRelease(release: NewRelease): Promise<Upsert> {
-		this.#enter('createRelease');
-		await tick();
-		const created: FakeRelease = {
-			...release,
-			id: `r${++this.#sequence}`,
-			changelog: '',
-			workItemIds: [],
-		};
-		this.releases.push(created);
-		return { id: created.id, created: true };
-	}
-
-	async updateReleaseChangelog(releaseId: string, html: string): Promise<void> {
-		this.#enter('updateReleaseChangelog');
-		this.#release(releaseId).changelog = html;
-	}
-
-	async addReleaseWorkItems(releaseId: string, workItemIds: readonly string[]): Promise<void> {
-		this.#enter('addReleaseWorkItems');
-		const release = this.#release(releaseId);
-		for (const id of workItemIds)
-			if (!release.workItemIds.includes(id)) release.workItemIds.push(id);
-	}
-
-	#statesOf(projectId: string): StateSummary[] {
-		return this.#states.get(projectId) ?? STATES;
-	}
-
-	#defaultState(projectId: string): string {
-		return (this.#statesOf(projectId).find((s) => s.default) as StateSummary).id;
-	}
-
-	#enter(method: keyof PlaneApi, projectId?: string): void {
-		this.calls.push(method);
-		const failure = this.#failures.get(method);
-		if (failure) {
-			this.#failures.delete(method);
-			throw failure;
-		}
-		if (projectId !== undefined && this.forbiddenProjects.has(projectId)) {
-			throw new PlaneApiError(403, 'FAKE', method);
-		}
-	}
-
-	#release(releaseId: string): FakeRelease {
-		const release = this.releases.find((r) => r.id === releaseId);
-		if (!release) throw new PlaneApiError(404, 'FAKE', `/releases/${releaseId}/`);
-		return release;
-	}
-
-	#item(projectId: string, workItemId: string): FakeWorkItem {
-		const item = this.workItems.find((w) => w.id === workItemId && w.project === projectId);
-		if (!item) throw new PlaneApiError(404, 'FAKE', `/work-items/${workItemId}/`);
-		return item;
-	}
+		return this.server.addItem({ project, state: found.id, sequence_id }).id;
+	};
 }
+
+/** The work items, oldest first. These are the rows themselves: a change of one is a change in Plane. */
+export const itemsOf = ({ server }: FakePlane): ItemRow[] => [...server.items.values()];
+export const commentsIn = ({ server }: FakePlane) => [...server.comments.values()];
+export const linksIn = ({ server }: FakePlane) => [...server.links.values()];
+export const releasesIn = ({ server }: FakePlane): ReleaseRow[] => [...server.releases.values()];
+export const labelsOf = ({ server }: FakePlane, project: string) =>
+	[...server.labels.values()].filter((label) => label.project === project);

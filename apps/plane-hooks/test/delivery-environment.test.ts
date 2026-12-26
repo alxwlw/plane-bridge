@@ -92,10 +92,9 @@ describe('what an environment runs decides where a merged PR stands', () => {
 		w.gh
 			.pull({ repo: 'acme/api', number: 2, title: 'ENG-1 api, again' })
 			.mergePull('acme/api', 2, 'c3');
-		w.plane.links.push({
+		w.plane.server.addLink({
 			id: 'l-2',
-			project: 'p-eng',
-			workItemId: w.id,
+			issue: w.id,
 			url: 'https://github.com/acme/api/pull/2',
 			title: 'GitHub: acme/api#2',
 		});
@@ -115,10 +114,9 @@ describe('what an environment runs decides where a merged PR stands', () => {
 		w.gh
 			.pull({ repo: 'acme/api', number: 2, title: 'ENG-1 api, again' })
 			.mergePull('acme/api', 2, 'c2');
-		w.plane.links.push({
+		w.plane.server.addLink({
 			id: 'l-2',
-			project: 'p-eng',
-			workItemId: w.id,
+			issue: w.id,
 			url: 'https://github.com/acme/api/pull/2',
 			title: 'GitHub: acme/api#2',
 		});
@@ -131,7 +129,8 @@ describe('what an environment runs decides where a merged PR stands', () => {
 		]);
 		expect(calls('latestStatus')).toEqual([`latestStatus acme/api ${deploymentId}`]);
 		// Each merge commit is still compared with what runs.
-		expect(calls('compare')).toEqual(['compare acme/api c1...c2', 'compare acme/api c2...c2']);
+		// Plane lists the newest link first.
+		expect(calls('compare')).toEqual(['compare acme/api c2...c2', 'compare acme/api c1...c2']);
 	});
 
 	test("one repository's deploy says nothing about another", async () => {
@@ -224,10 +223,9 @@ describe('a promote GitHub has no record of', () => {
 			const repo = `acme/${name}`;
 			w.gh.pull({ repo, number: i + 1, title: `ENG-1 ${name}` });
 			w.gh.mergePull(repo, i + 1, i === 0 ? 'a1' : 'b1');
-			w.plane.links.push({
+			w.plane.server.addLink({
 				id: `l-${name}`,
-				project: 'p-eng',
-				workItemId: id,
+				issue: id,
 				url: `https://github.com/${repo}/pull/${i + 1}`,
 				title: `GitHub: ${repo}#${i + 1}`,
 			});

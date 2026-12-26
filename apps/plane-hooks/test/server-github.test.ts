@@ -9,7 +9,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import type { Tenant } from '../src/config.ts';
 import { messages } from '../src/i18n.ts';
 import { Store } from '../src/store.ts';
-import { FakePlane } from './fake-plane.ts';
+import { FakePlane, itemsOf, linksIn, releasesIn } from './fake-plane.ts';
 import { INSTALLATION_ID } from './github-deliveries.ts';
 import {
 	APP_ID,
@@ -20,6 +20,7 @@ import {
 	T0,
 	tenantOf,
 	world,
+	type World,
 } from './server-harness.ts';
 
 const dirs: string[] = [];
@@ -36,10 +37,9 @@ const READY = () => pullPayload('ready_for_review');
 
 /** ENG-7 (the key of the PR's branch `eng-7-retry`) in In Progress; returns its id. */
 const seed = (w: ReturnType<typeof world>) => w.plane.addWorkItem('ENG-7', 'In Progress');
-const stateOf = (w: ReturnType<typeof world>, id: string) =>
-	w.plane.workItems.find((item) => item.id === id)?.state;
-const transitions = (w: ReturnType<typeof world>, id: string) =>
-	w.plane.commentsOf(id).filter((c) => c.external_id.startsWith('state:'));
+const stateOf = (w: World, id: string) => w.plane.server.items.get(id)?.state;
+const idsOf = (w: World, id: string) => w.plane.server.commentsOf(id).map((c) => c.external_id);
+const transitions = (w: World, id: string) => idsOf(w, id).filter((x) => x?.startsWith('state:'));
 
 describe('GitHub: доставка PR', () => {
 	test('GitHub: неверная подпись — 401; верная — 202, PR в ready ставит In Review', async () => {
@@ -59,7 +59,7 @@ describe('GitHub: доставка PR', () => {
 		expect(w.runtime().lastDelivery.get('github')).toBe(T0);
 		await w.idle();
 		expect(stateOf(w, id)).toBe('eng-in-review');
-		expect(w.plane.links.map((l) => [l.workItemId, l.url])).toEqual([
+		expect(linksIn(w.plane).map((l) => [l.issue, l.url])).toEqual([
 			[id, 'https://github.com/acme/api/pull/12'],
 		]);
 		expect(w.lines('delivery.synced')).toEqual([
@@ -146,7 +146,7 @@ describe('GitHub: доставка PR', () => {
 		await w.idle();
 		expect(stateOf(w, id)).toBe('eng-in-review');
 		expect(transitions(w, id)).toHaveLength(1);
-		expect(w.plane.links).toHaveLength(1);
+		expect(linksIn(w.plane)).toHaveLength(1);
 		expect(w.lines('delivery.synced').map((l) => [l.action, l.reason])).toEqual([
 			['moved', undefined],
 			['noop', 'not forward'],
@@ -206,7 +206,7 @@ describe('GitHub: деплой', () => {
 		const { w, id, status } = deployWorld();
 		expect((await w.send(githubRequest('deployment_status', status()))).status).toBe(202);
 		expect(stateOf(w, id)).toBe('eng-on-staging');
-		expect(w.plane.commentsOf(id).map((c) => c.external_id)).toEqual([
+		expect(idsOf(w, id)).toEqual([
 			`deployed:${id}:acme/api:staging:a1`,
 			`state:${id}:eng-on-staging:deploy:acme/api:staging:a1`,
 		]);
@@ -241,9 +241,7 @@ describe('GitHub: деплой', () => {
 		]);
 		expect((await w.send(githubRequest('deployment_status', status()))).status).toBe(202);
 		expect(stateOf(w, id)).toBe('eng-on-staging');
-		expect(w.plane.commentsOf(id).map((c) => c.external_id)).toContain(
-			`deployed:${id}:acme/api:staging:a1`,
-		);
+		expect(idsOf(w, id)).toContain(`deployed:${id}:acme/api:staging:a1`);
 		expect(w.store.deployCursor('acme', 'acme/api', 'staging')?.sha).toBe('a1');
 		expect([w.lines('job.dropped'), w.store.inboxFailedList()]).toEqual([[], []]);
 		// A second deploy: still delivered, and the missing project is not warned about again.
@@ -273,9 +271,7 @@ describe('GitHub: деплой', () => {
 		expect((await w.send(githubRequest('deployment_status', status()))).status).toBe(202);
 		// The deploy job ran once: one «Выкачено», one deploy mark, one deploy line.
 		expect(stateOf(w, id)).toBe('eng-on-staging');
-		expect(
-			w.plane.commentsOf(id).filter((c) => c.external_id.startsWith('deployed:')),
-		).toHaveLength(1);
+		expect(idsOf(w, id).filter((x) => x?.startsWith('deployed:'))).toHaveLength(1);
 		expect([w.lines('deploy').length, w.lines('deploy.marked').length]).toEqual([1, 1]);
 		// The resolve is its own job, retried alone until it went through.
 		expect(reports).toBe(3);
@@ -372,7 +368,7 @@ describe('GitHub: деплой', () => {
 			['a0', 'ignored'],
 		]);
 		expect(w.lines('deploy.marked').map((l) => l.sha)).toEqual(['a1']);
-		expect(w.plane.commentsOf(id).some((c) => c.external_id.startsWith('rolledback:'))).toBe(false);
+		expect(idsOf(w, id).some((x) => x?.startsWith('rolledback:'))).toBe(false);
 	});
 
 	test('GitHub: провал деплоя CI — инцидент', async () => {
@@ -383,7 +379,7 @@ describe('GitHub: деплой', () => {
 			environment: 'production',
 		});
 		expect((await w.send(githubRequest('deployment_status', failure))).status).toBe(202);
-		const incidents = w.plane.workItems.filter((item) => item.project === 'p-inc');
+		const incidents = itemsOf(w.plane).filter((item) => item.project === 'p-inc');
 		expect(incidents.map((i) => [i.external_id, i.external_source, i.priority, i.name])).toEqual([
 			[
 				'deploy:acme/api:production',
@@ -449,7 +445,7 @@ describe('GitHub: деплой', () => {
 				repo: 'acme/api',
 				sha: 'p1',
 				action: 'created',
-				releaseId: ok.plane.releases[0]?.id ?? '',
+				releaseId: releasesIn(ok.plane)[0]?.id ?? '',
 			},
 		]);
 	});
@@ -470,7 +466,7 @@ describe('GitHub: деплой', () => {
 			['ENG-1', 'rolledback', true],
 		]);
 		expect(w.lines('deploy').map((l) => l.action)).toEqual(['delivered', 'rolled_back']);
-		expect(w.plane.commentsOf(id).at(-1)?.external_id).toBe(`rolledback:${id}:acme/api:staging:a0`);
+		expect(idsOf(w, id).at(-1)).toBe(`rolledback:${id}:acme/api:staging:a0`);
 	});
 
 	test('провал деплоя: сбой Plane при инциденте — задача повторяется, инцидент один', async () => {
@@ -480,7 +476,7 @@ describe('GitHub: деплой', () => {
 		await w.send(githubRequest('deployment_status', failure));
 		expect(w.lines('deployment.error').map((l) => l.action)).toEqual(['error', 'created']);
 		expect(w.lines('job.retry').map((l) => l.error)).toEqual(['Plane POST /work-items/ → 503']);
-		expect(w.plane.workItems.filter((item) => item.project === 'p-inc')).toHaveLength(1);
+		expect(itemsOf(w.plane).filter((item) => item.project === 'p-inc')).toHaveLength(1);
 		expect(w.store.inboxFailedList()).toEqual([]);
 	});
 });

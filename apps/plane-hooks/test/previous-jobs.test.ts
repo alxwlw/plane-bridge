@@ -8,7 +8,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { previousJob } from '../src/previous-jobs.ts';
 import { Store } from '../src/store.ts';
 import { FakeGitHub } from './fake-github.ts';
-import { FakePlane } from './fake-plane.ts';
+import { FakePlane, itemsOf } from './fake-plane.ts';
 import { tenantOf, world } from './server-harness.ts';
 
 const dirs: string[] = [];
@@ -50,7 +50,9 @@ describe('a job of the previous version runs after the start', () => {
 			},
 			{ plane },
 		);
-		expect(plane.commentsOf(item).map((c) => c.external_id)).toEqual([`preview:${item}:terminal`]);
+		expect(plane.server.commentsOf(item).map((c) => c.external_id)).toEqual([
+			`preview:${item}:terminal`,
+		]);
 		expect(w.lines('deploy.marked')).toEqual([]);
 		expect(left(w)).toEqual([[], []]);
 	});
@@ -91,7 +93,7 @@ describe('a job of the previous version runs after the start', () => {
 			},
 			{ tenants: [tenant], gh, plane },
 		);
-		expect(plane.workItems.find((i) => i.id === item)?.state).toBe('eng-done');
+		expect(itemsOf(plane).find((i) => i.id === item)?.state).toBe('eng-done');
 		expect(w.lines('deploy.marked')).toEqual([
 			{
 				event: 'deploy.marked',
