@@ -424,6 +424,8 @@ describe('what the board may not see', () => {
 			() => cardFor(rt, snapshot),
 			// @ts-expect-error a visible project is not a visible item
 			() => rt.keyOf(project, 1),
+			// @ts-expect-error a visible project and a raw id are not a visible item
+			() => rt.keyOf({ ...project, id: 'w1' }, 1),
 			// @ts-expect-error the raw read is not there
 			() => rt.plane.getWorkItem('p1', 'w1'),
 		];
