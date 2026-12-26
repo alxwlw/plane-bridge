@@ -1,0 +1,283 @@
+import { path, PlaneApiError } from '@alxwlw/plane-app/http';
+import { describe, expect, test } from 'bun:test';
+
+import { PlaneServer } from '../src/index.ts';
+
+function seeded() {
+	const server = new PlaneServer();
+	server.addProject({ id: 'p', identifier: 'ENG' });
+	server.addProject({ id: 'q', identifier: 'OPS' });
+	server.addState({ id: 'st-todo', project: 'p', name: 'Todo', group: 'unstarted' });
+	server.addState({
+		id: 'st-backlog',
+		project: 'p',
+		name: 'Backlog',
+		group: 'backlog',
+		default: true,
+	});
+	server.addState({ id: 'st-done', project: 'p', name: 'Done', group: 'completed' });
+	server.addState({ id: 'st-no', project: 'p', name: 'Cancelled', group: 'cancelled' });
+	server.addState({ id: 'st-q', project: 'q', name: 'Triage', group: 'backlog' });
+	server.addState({ id: 'st-q2', project: 'q', name: 'Later', group: 'backlog' });
+	return { server, http: server.http() };
+}
+
+const status = (call: Promise<unknown>) =>
+	call.then(
+		() => 0,
+		(e: unknown) => (e instanceof PlaneApiError ? e.status : -1),
+	);
+
+describe('work items', () => {
+	test('one work item carries objects, a list carries ids', async () => {
+		const { server, http } = seeded();
+		server.addMember({ id: 'u1', display_name: 'Ada', avatar_url: '/a.png' });
+		server.addLabel({ id: 'lab', project: 'p', name: 'bug' });
+		const item = server.addItem({
+			project: 'p',
+			sequence_id: 7,
+			assignees: ['u1', 'stranger'],
+			labels: ['lab'],
+		});
+		const module = server.addModule({ project: 'p', name: 'M', items: [item.id] });
+		const unreadable = server.addItem({ project: 'p', labels: null });
+		const assignees = [
+			{ id: 'u1', display_name: 'Ada', avatar_url: '/a.png' },
+			{ id: 'stranger', display_name: 'stranger', avatar_url: null },
+		];
+		const labels = [{ id: 'lab', name: 'bug' }];
+
+		const byId = await http.request('GET', path`/projects/p/work-items/${item.id}/`);
+		expect(byId.body).toMatchObject({ id: item.id, sequence_id: 7, assignees, labels });
+		const byKey = await http.request('GET', path`/work-items/ENG-7/`);
+		expect(byKey.body).toEqual(byId.body);
+		const ids = { assignees: ['u1', 'stranger'], labels: ['lab'] };
+		expect((await http.listAll(path`/projects/p/work-items/`))[0]).toMatchObject(ids);
+		const inModule = await http.listAll(path`/projects/p/modules/${module.id}/module-issues/`);
+		expect(inModule).toHaveLength(1);
+		expect(inModule[0]).toMatchObject({ id: item.id, ...ids });
+		const none = await http.request('GET', path`/projects/p/work-items/${unreadable.id}/`);
+		expect(none.body).toMatchObject({ labels: null });
+	});
+
+	test('an archived work item is hidden from reads and still holds its external_id', async () => {
+		const { server, http } = seeded();
+		const item = server.addItem({
+			project: 'p',
+			name: 'shelved',
+			sequence_id: 3,
+			external_source: 'src',
+			external_id: 'x',
+			archived_at: '2026-10-05T00:00:00Z',
+		});
+		const module = server.addModule({ project: 'p', name: 'M', items: [item.id] });
+		const items = path`/projects/p/work-items/`;
+
+		expect(await status(http.request('GET', path`/projects/p/work-items/${item.id}/`))).toBe(404);
+		expect(await status(http.request('GET', path`/work-items/ENG-3/`))).toBe(404);
+		expect(await http.listAll(items)).toEqual([]);
+		expect(await http.listAll(path`/projects/p/modules/${module.id}/module-issues/`)).toEqual([]);
+		const search = await http.request('GET', path`/work-items/search/`, {
+			query: { search: 'shelved' },
+		});
+		expect(search.body).toEqual({ issues: [] });
+		expect(await http.listAll(path`/projects/p/archived-work-items/`)).toMatchObject([
+			{ id: item.id, archived_at: '2026-10-05T00:00:00Z' },
+		]);
+		expect(
+			await http.upsert(items, { name: 'again', external_source: 'src', external_id: 'x' }),
+		).toEqual({ id: item.id, created: false });
+		const found = await http.request('GET', items, {
+			query: { external_id: 'x', external_source: 'src' },
+		});
+		expect(found.body).toMatchObject({ id: item.id });
+	});
+
+	test('a lookup by external_id takes project, source and id together', async () => {
+		const { server, http } = seeded();
+		server.addItem({ project: 'q', external_source: 'src', external_id: 'x' });
+		server.addItem({ project: 'p', external_source: 'other', external_id: 'x' });
+		server.addItem({ project: 'p', external_source: 'src', external_id: 'y' });
+		const mine = server.addItem({ project: 'p', external_source: 'src', external_id: 'x' });
+		const get = (externalId: string) =>
+			http.request('GET', path`/projects/p/work-items/`, {
+				query: { external_id: externalId, external_source: 'src' },
+				allowed: [404],
+			});
+		expect((await get('x')).body).toMatchObject({ id: mine.id, assignees: [] });
+		expect((await get('z')).status).toBe(404);
+	});
+
+	test('two creations at once with one external_id make two work items', async () => {
+		const { server, http } = seeded();
+		const items = path`/projects/p/work-items/`;
+		const body = { name: 'n', external_source: 'src', external_id: 'x' };
+		const [a, b] = await Promise.all([http.upsert(items, body), http.upsert(items, body)]);
+		expect([a, b]).toEqual([
+			{ id: 'fake-w-1', created: true },
+			{ id: 'fake-w-2', created: true },
+		]);
+		expect(await http.upsert(items, body)).toEqual({ id: 'fake-w-1', created: false });
+		expect(server.createdItems.map((i) => i.id)).toEqual(['fake-w-1', 'fake-w-2']);
+	});
+
+	test('without both halves of the pair a repeat is not looked for', async () => {
+		const { server, http } = seeded();
+		const items = path`/projects/p/work-items/`;
+		for (const body of [
+			{ name: 'a', external_id: 'x' },
+			{ name: 'b', external_source: 'src' },
+			{ name: 'c', external_source: 'src', external_id: null },
+			{ name: 'd', external_source: null, external_id: 'x' },
+		]) {
+			expect((await http.upsert(items, body)).created).toBe(true);
+			expect((await http.upsert(items, body)).created).toBe(true);
+		}
+		expect(server.createdItems).toHaveLength(8);
+	});
+
+	test('the same pair in another project or from another source is a new work item', async () => {
+		const { http } = seeded();
+		const body = { name: 'n', external_source: 'src', external_id: 'x' };
+		await http.upsert(path`/projects/p/work-items/`, body);
+		expect((await http.upsert(path`/projects/q/work-items/`, body)).created).toBe(true);
+		const other = { ...body, external_source: 'other' };
+		expect((await http.upsert(path`/projects/p/work-items/`, other)).created).toBe(true);
+		const otherId = { ...body, external_id: 'y' };
+		expect((await http.upsert(path`/projects/p/work-items/`, otherId)).created).toBe(true);
+	});
+
+	test('a new work item takes the default state and the next number of its project', async () => {
+		const { server, http } = seeded();
+		server.addItem({ project: 'p', sequence_id: 40 });
+		server.addItem({ project: 'p', sequence_id: 12 });
+		const created = await http.request('POST', path`/projects/p/work-items/`, {
+			body: {
+				name: 'n',
+				description_html: '<p>Hello <b>you</b></p>',
+				priority: 'high',
+				labels: ['lab'],
+			},
+		});
+		expect(created.status).toBe(201);
+		expect(created.body).toMatchObject({
+			state: 'st-backlog',
+			sequence_id: 41,
+			project: 'p',
+			priority: 'high',
+			labels: ['lab'],
+			assignees: [],
+			description_html: '<p>Hello <b>you</b></p>',
+			description_stripped: 'Hello you',
+			external_id: null,
+			external_source: null,
+			parent: null,
+			start_date: null,
+			archived_at: null,
+		});
+		// No default state: the first one of the project.
+		await http.upsert(path`/projects/q/work-items/`, { name: 'n' });
+		expect(server.createdItems.at(-1)).toMatchObject({
+			state: 'st-q',
+			sequence_id: 1,
+			priority: 'none',
+			labels: [],
+			description_html: null,
+			description_stripped: null,
+		});
+	});
+
+	test('a patch changes the state or the description of one work item', async () => {
+		const { server, http } = seeded();
+		const item = server.addItem({ project: 'p', description_html: 'old' });
+		const untouched = server.addItem({ project: 'p' });
+		const created = item.updated_at;
+		const route = path`/projects/p/work-items/${item.id}/`;
+		await http.request('PATCH', route, { body: { state: 'st-done' } });
+		expect(item).toMatchObject({ state: 'st-done', description_html: 'old' });
+		expect(item.updated_at > created).toBe(true);
+		await http.request('PATCH', route, { body: { description_html: '<p>new</p>' } });
+		expect(item).toMatchObject({
+			state: 'st-done',
+			description_html: '<p>new</p>',
+			description_stripped: 'new',
+		});
+		expect(untouched.state).toBe('st-backlog');
+	});
+
+	test('search matches the name or the number in any project', async () => {
+		const { server, http } = seeded();
+		const named = server.addItem({ project: 'p', sequence_id: 5, name: 'Fix the Pump' });
+		const numbered = server.addItem({ project: 'q', sequence_id: 211, name: 'other' });
+		server.addItem({ project: 'p', sequence_id: 21, name: 'valve' });
+		const search = async (q: string) =>
+			(
+				(await http.request('GET', path`/work-items/search/`, { query: { search: q } })).body as {
+					issues: Array<{ id: string }>;
+				}
+			).issues;
+		expect(await search('pUMP')).toEqual([
+			{
+				id: named.id,
+				name: 'Fix the Pump',
+				sequence_id: 5,
+				project__identifier: 'ENG',
+				project_id: 'p',
+			},
+		] as never);
+		expect((await search('ENG-211')).map((i) => i.id)).toEqual([numbered.id]);
+		expect((await search('5 or 211')).map((i) => i.id)).toEqual([named.id, numbered.id]);
+		expect(await search('2')).toEqual([]);
+	});
+
+	test('relations are seen from the item asked', async () => {
+		const { server, http } = seeded();
+		const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((name) => server.addItem({ project: 'p', name }));
+		server.relations.push(
+			{ from: a!.id, to: b!.id, type: 'blocks' },
+			{ from: c!.id, to: a!.id, type: 'blocks' },
+			{ from: a!.id, to: d!.id, type: 'relates' },
+			{ from: b!.id, to: c!.id, type: 'relates' },
+		);
+		const of = async (id: string) =>
+			(await http.request('GET', path`/projects/p/work-items/${id}/relations/`)).body;
+		const empty = {
+			duplicate: [],
+			start_after: [],
+			start_before: [],
+			finish_after: [],
+			finish_before: [],
+		};
+		expect(await of(a!.id)).toEqual({
+			...empty,
+			blocking: [b!.id],
+			blocked_by: [c!.id],
+			relates_to: [d!.id],
+		});
+		expect(await of(d!.id)).toEqual({
+			...empty,
+			blocking: [],
+			blocked_by: [],
+			relates_to: [a!.id],
+		});
+	});
+
+	test('archive needs a closed state; unarchive needs an archived item', async () => {
+		const { server, http } = seeded();
+		const item = server.addItem({ project: 'p' });
+		const archive = path`/projects/p/work-items/${item.id}/archive/`;
+		const unarchive = path`/projects/p/work-items/${item.id}/unarchive/`;
+		expect(await status(http.request('POST', archive))).toBe(400);
+		expect(item.archived_at).toBeNull();
+		item.state = 'st-done';
+		const done = await http.request('POST', archive);
+		expect(done.status).toBe(200);
+		expect(item.archived_at).toBeString();
+		expect(done.body).toEqual({ archived_at: item.archived_at });
+		expect((await http.request('DELETE', unarchive)).status).toBe(204);
+		expect(item.archived_at).toBeNull();
+		expect(await status(http.request('DELETE', unarchive))).toBe(404);
+		item.state = 'st-no';
+		expect((await http.request('POST', archive)).status).toBe(200);
+	});
+});

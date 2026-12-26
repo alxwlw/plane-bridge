@@ -1,0 +1,251 @@
+import type { Fetch } from '@alxwlw/plane-app';
+import { isRow, type PlaneHttp, planeHttp } from '@alxwlw/plane-app/http';
+
+import { agentRoutes } from './routes/agent.ts';
+import { archiveRoutes } from './routes/archive.ts';
+import { commentRoutes } from './routes/comments.ts';
+import { directoryRoutes } from './routes/directory.ts';
+import { itemRoutes } from './routes/items.ts';
+import { moduleRoutes } from './routes/modules.ts';
+import { releaseRoutes } from './routes/releases.ts';
+import { Refused, type Route } from './routes/route.ts';
+import type {
+	ActivityRow,
+	CommentRow,
+	ItemRow,
+	LabelRow,
+	LinkRow,
+	MemberRow,
+	ModuleRow,
+	ProjectRow,
+	RelationRow,
+	ReleaseRow,
+	StateRow,
+} from './rows.ts';
+
+// The order matters once: `/work-items/search/` comes before `/work-items/:key/`.
+const ROUTES: readonly Route[] = [
+	...directoryRoutes,
+	...itemRoutes,
+	...commentRoutes,
+	...archiveRoutes,
+	...moduleRoutes,
+	...releaseRoutes,
+	...agentRoutes,
+];
+
+const EPOCH = Date.parse('2026-10-06T00:00:00Z');
+
+/** Plane in memory, behind HTTP. Rows are what Plane stores; every route renders them the way Plane answers. */
+export class PlaneServer {
+	/** The user behind the requests: the actor of created comments, `app_bot` of every installation. */
+	botId = 'bot-1';
+	readonly projects = new Map<string, ProjectRow>();
+	readonly states = new Map<string, StateRow>();
+	readonly labels = new Map<string, LabelRow>();
+	readonly members = new Map<string, MemberRow>();
+	readonly items = new Map<string, ItemRow>();
+	readonly comments = new Map<string, CommentRow>();
+	readonly links = new Map<string, LinkRow>();
+	readonly modules = new Map<string, ModuleRow>();
+	readonly releases = new Map<string, ReleaseRow>();
+	relations: RelationRow[] = [];
+	readonly activities: ActivityRow[] = [];
+	/** Projects that answer 403: the bot is not a member. */
+	readonly forbidden = new Set<string>();
+	/** Rows made by POST, in order. */
+	readonly createdItems: ItemRow[] = [];
+	readonly createdComments: CommentRow[] = [];
+	readonly #ids = new Map<string, number>();
+	#itemSeconds = 0;
+	#commentSeconds = 0;
+
+	/** Every route as `GET /projects/:project/states/`, for the coverage test. */
+	static readonly routes: readonly string[] = ROUTES.map((r) => `${r.method} ${r.path}`);
+
+	/** `fake-w-1`, `fake-c-1`, …: each kind counts on its own. */
+	nextId(kind: 'w' | 'c' | 'k' | 'l' | 'm' | 'r'): string {
+		const next = (this.#ids.get(kind) ?? 0) + 1;
+		this.#ids.set(kind, next);
+		return `fake-${kind}-${next}`;
+	}
+
+	/** A second later at every call. */
+	itemTime(): string {
+		return new Date(EPOCH + ++this.#itemSeconds * 1000).toISOString();
+	}
+
+	addProject(row: Partial<ProjectRow> & { id: string; identifier: string }): ProjectRow {
+		return keep(this.projects, { name: row.identifier, archived_at: null, ...row });
+	}
+
+	addState(
+		row: Partial<StateRow> & { id: string; project: string; name: string; group: string },
+	): StateRow {
+		const before = [...this.states.values()].filter((s) => s.project === row.project).length;
+		return keep(this.states, { sequence: (before + 1) * 10_000, default: false, ...row });
+	}
+
+	addLabel(row: Partial<LabelRow> & { project: string; name: string }): LabelRow {
+		return keep(this.labels, { ...row, id: row.id ?? this.nextId('l') });
+	}
+
+	addMember(row: Partial<MemberRow> & { id: string }): MemberRow {
+		return keep(this.members, { display_name: row.id, avatar_url: null, ...row });
+	}
+
+	addItem(row: Partial<ItemRow> & { project: string }): ItemRow {
+		const id = row.id ?? this.nextId('w');
+		const numbers = [...this.items.values()]
+			.filter((item) => item.project === row.project)
+			.map((item) => item.sequence_id);
+		const states = [...this.states.values()].filter((s) => s.project === row.project);
+		const at = this.itemTime();
+		return keep(this.items, {
+			sequence_id: Math.max(0, ...numbers) + 1,
+			name: `item ${id}`,
+			state: (states.find((s) => s.default) ?? states[0])?.id ?? '',
+			priority: 'none',
+			assignees: [],
+			labels: [],
+			description_html: null,
+			description_stripped: null,
+			external_source: null,
+			external_id: null,
+			parent: null,
+			start_date: null,
+			archived_at: null,
+			created_at: at,
+			updated_at: at,
+			...row,
+			id,
+		});
+	}
+
+	/** `project` defaults to the one of the work item. */
+	addComment(row: Partial<CommentRow> & { issue: string }): CommentRow {
+		const project = row.project ?? this.items.get(row.issue)?.project;
+		if (project === undefined) throw new Error(`fake Plane has no work item ${row.issue}`);
+		return keep(this.comments, {
+			actor: 'user-1',
+			comment_html: '<p>seeded</p>',
+			external_source: null,
+			external_id: null,
+			created_at: new Date(EPOCH + ++this.#commentSeconds * 1000).toISOString(),
+			...row,
+			id: row.id ?? this.nextId('c'),
+			project,
+		});
+	}
+
+	addLink(row: Partial<LinkRow> & { issue: string; url: string }): LinkRow {
+		const project = row.project ?? this.items.get(row.issue)?.project;
+		if (project === undefined) throw new Error(`fake Plane has no work item ${row.issue}`);
+		return keep(this.links, { title: '', ...row, id: row.id ?? this.nextId('k'), project });
+	}
+
+	addModule(row: Partial<ModuleRow> & { project: string; name: string }): ModuleRow {
+		return keep(this.modules, { items: [], ...row, id: row.id ?? this.nextId('m') });
+	}
+
+	/** The comments of a work item, oldest first. */
+	commentsOf(itemId: string): CommentRow[] {
+		return [...this.comments.values()]
+			.filter((c) => c.issue === itemId)
+			.sort((a, b) => a.created_at.localeCompare(b.created_at));
+	}
+
+	linksOf(itemId: string): LinkRow[] {
+		return [...this.links.values()].filter((l) => l.issue === itemId);
+	}
+
+	readonly fetch: Fetch = async (input, init) => {
+		const url = new URL(input);
+		const method = init.method ?? 'GET';
+		const api = /^\/api\/v1\/workspaces\/[^/]+(?=\/)/.exec(url.pathname)?.[0];
+		const base = api === undefined ? 'origin' : undefined;
+		const segments = url.pathname.slice(api?.length ?? 0).split('/');
+		const routes = ROUTES.filter((r) => r.base === base);
+		const route = routes.find(
+			(r) => r.method === method && matched(r, segments) === segments.length,
+		);
+		if (route === undefined) throw unknown('route', `${method} ${template(routes, segments)}`);
+
+		for (const name of url.searchParams.keys())
+			if (!route.query?.includes(name)) throw unknown('query', name);
+		const parsed: unknown = typeof init.body === 'string' ? JSON.parse(init.body) : {};
+		const body = isRow(parsed) ? parsed : {};
+		for (const name of Object.keys(body))
+			if (!route.fields?.includes(name)) throw unknown('field', name);
+
+		const params: Record<string, string> = {};
+		route.path.split('/').forEach((part, i) => {
+			if (part.startsWith(':')) params[part.slice(1)] = decodeURIComponent(segments[i] ?? '');
+		});
+		try {
+			const { project } = params;
+			if (project !== undefined) {
+				// Not recorded: 403 for a project the bot is not in, from Plane's source.
+				if (this.forbidden.has(project)) throw new Refused(403);
+				if (!this.projects.has(project)) throw new Refused(404);
+			}
+			const reply = await route.handle({ server: this, params, query: url.searchParams, body });
+			// A new JSON text every time: a later change of a row does not show in this answer.
+			return reply.body === undefined
+				? new Response(null, { status: reply.status })
+				: Response.json(reply.body, { status: reply.status });
+		} catch (error) {
+			if (!(error instanceof Refused)) throw error;
+			return Response.json(error.body, { status: error.status });
+		}
+	};
+
+	/** `planeHttp` over `fetch`: no rate limit, a fixed token. */
+	http(): PlaneHttp {
+		return planeHttp({
+			planeUrl: 'http://plane.fake',
+			workspace: 'fake',
+			auth: {
+				headers: () => Promise.resolve({ Authorization: 'Bearer fake' }),
+				// The token never expires.
+				invalidate: () => undefined,
+			},
+			limiter: { acquire: () => Promise.resolve() },
+			fetch: this.fetch,
+		});
+	}
+}
+
+function keep<T extends { id: string }>(rows: Map<string, T>, row: T): T {
+	rows.set(row.id, row);
+	return row;
+}
+
+/** How many leading segments of a path the route's template takes. */
+function matched(route: Route, segments: readonly string[]): number {
+	const parts = route.path.split('/');
+	const miss = parts.findIndex((part, i) =>
+		part.startsWith(':') ? !segments[i] : part !== segments[i],
+	);
+	return miss === -1 ? parts.length : miss;
+}
+
+/** The path with the ids of the closest known route named: `/projects/:project/nothing/`. */
+function template(routes: readonly Route[], segments: readonly string[]): string {
+	let closest: string[] = [];
+	let length = 0;
+	for (const route of routes) {
+		const found = matched(route, segments);
+		if (found > length) [closest, length] = [route.path.split('/'), found];
+	}
+	return segments
+		.map((segment, i) => (i < length && closest[i]?.startsWith(':') ? closest[i] : segment))
+		.join('/');
+}
+
+/** planeHttp keeps only the name of what `fetch` throws, so the name says it all. */
+function unknown(kind: 'route' | 'query' | 'field', what: string): Error {
+	const error = new Error(`fake Plane has no ${kind} ${what}`);
+	error.name = error.message;
+	return error;
+}
