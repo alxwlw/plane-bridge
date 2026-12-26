@@ -168,6 +168,29 @@ export const sets = [{ dir: import.meta.dir + '/recordings', scenarios: [${Objec
 		expect(plane.identifiers()).toEqual(['ROAD']);
 	}, 30_000);
 
+	test('an error outside the scenarios is not a success, though all are recorded', async () => {
+		const plane = new LivePlane();
+		const { url, stop } = served(plane);
+		scenarios({ stray: 'if (w.identifier !== "MAIN") void Promise.reject(new Error("stray"));' });
+		const { code, lines } = await start(starter, envOf(url)).done();
+		await stop();
+		expect(lines.slice(2)).toContain('1 of 1 scenarios are recorded');
+		expect(lines.slice(2)).toContain('an error outside the scenarios');
+		expect(code).toBe(1);
+		expect(plane.identifiers()).toEqual(['ROAD']);
+	}, 30_000);
+
+	test('scenarios that do not load are a failure without its text', async () => {
+		const plane = new LivePlane();
+		const { url, stop } = served(plane);
+		writeFileSync(join(home, 'plane-scenarios.ts'), `throw new Error('${KEY}');\n`);
+		const { code, lines } = await start(starter, envOf(url)).done();
+		await stop();
+		expect(lines).toEqual(['not as expected at plane-scenarios.ts:1']);
+		expect(code).toBe(1);
+		expect(plane.asked).toEqual([]);
+	}, 30_000);
+
 	for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const)
 		test(`${signal} in the middle of a scenario ends in the removal of both projects`, async () => {
 			const plane = new LivePlane();

@@ -406,6 +406,24 @@ describe('before the first project', () => {
 			],
 		],
 		[
+			'the external id c-1 is in two scenarios: one, two',
+			[
+				thing('one', { given: { items: [{ ref: 'a', name: 'A', external_id: 'c-1' }] } }),
+				thing('two', {
+					given: { items: [{ ref: 'b', name: 'B' }] },
+					run: async (http, w) => {
+						await http.request(
+							'POST',
+							path`/projects/${w.main}/work-items/${idOf(w, 'b')}/comments/`,
+							{
+								body: { external_id: 'c-1', external_source: 's' },
+							},
+						);
+					},
+				}),
+			],
+		],
+		[
 			'the module M is in two scenarios: one, two',
 			[
 				thing('one', { given: { modules: [{ ref: 'm', name: 'M', items: [] }] } }),

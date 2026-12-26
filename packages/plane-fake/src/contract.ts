@@ -29,10 +29,12 @@ import {
  */
 export function contract<C>(client: (http: PlaneHttp) => C, sets: ScenarioSet<C>[]): void {
 	for (const { dir, scenarios } of sets) {
-		const tapes = scenarios.map(({ name }) => readTape(tapeFile(dir, name)));
-		const recorded = tapes.some((tape) => tape !== null);
-		for (const [i, scenario] of scenarios.entries()) {
-			const tape = tapes[i] ?? null;
+		const all = scenarios.map((scenario) => ({
+			scenario,
+			tape: readTape(tapeFile(dir, scenario.name)),
+		}));
+		const recorded = all.some(({ tape }) => tape !== null);
+		for (const { scenario, tape } of all) {
 			test(`${scenario.name} over the fake`, () => overFake(client, scenario, tape));
 			const second = `${scenario.name} over the recording`;
 			if (tape !== null) test(second, () => overRecording(client, scenario, tape));
