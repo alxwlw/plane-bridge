@@ -1,5 +1,14 @@
 import { installationBot } from '@alxwlw/plane-app';
-import { isRow, num, optStr, path, type PlaneHttp, str, type Upsert } from '@alxwlw/plane-app/http';
+import {
+	isRow,
+	num,
+	optStr,
+	path,
+	type PlaneHttp,
+	refIds,
+	str,
+	type Upsert,
+} from '@alxwlw/plane-app/http';
 
 export type ProjectSummary = { id: string; identifier: string; name: string; archived: boolean };
 export type StateSummary = { id: string; name: string; group: string };
@@ -216,16 +225,13 @@ function labelIds(value: unknown): string[] | null {
 }
 
 function workItem(value: unknown): WorkItem {
-	const assignees = isRow(value) ? value.assignees : undefined;
 	return {
 		id: str(value, 'id'),
 		projectId: str(value, 'project'),
 		sequenceId: num(value, 'sequence_id'),
 		name: str(value, 'name'),
 		stateId: str(value, 'state'),
-		assignees: Array.isArray(assignees)
-			? assignees.filter((a): a is string => typeof a === 'string')
-			: [],
+		assignees: refIds(value, 'assignees'),
 		priority: str(value, 'priority'),
 		descriptionHtml: optStr(value, 'description_html'),
 		labels: labelIds(isRow(value) ? value.labels : undefined),

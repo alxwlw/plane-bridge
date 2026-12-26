@@ -10,6 +10,7 @@ import {
 	type PlaneHttp,
 	planeFailure,
 	planeHttp,
+	refIds,
 	str,
 } from '../src/http.ts';
 
@@ -618,6 +619,31 @@ test('str and optStr', () => {
 	expect(optStr({ a: '' }, 'a')).toBeNull();
 	expect(optStr({ a: 1 }, 'a')).toBeNull();
 	expect(optStr(undefined, 'a')).toBeNull();
+});
+
+test('refIds reads ids and objects with an id, in order; anything else is dropped', () => {
+	const mixed = [
+		'a',
+		{ id: 'b', display_name: 'B' },
+		'',
+		null,
+		5,
+		{ id: '' },
+		{ id: 7 },
+		{},
+		['c'],
+		'd',
+	];
+	expect(refIds({ assignees: mixed }, 'assignees')).toEqual(['a', 'b', 'd']);
+	for (const row of [
+		{ assignees: null },
+		{ assignees: 'a' },
+		{ assignees: { id: 'a' } },
+		{},
+		null,
+		'x',
+	])
+		expect(refIds(row, 'assignees')).toEqual([]);
 });
 
 test('num accepts a finite number or a numeric string', () => {

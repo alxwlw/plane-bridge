@@ -195,6 +195,19 @@ export function optStr(row: unknown, key: string): string | null {
 	return typeof found === 'string' && found !== '' ? found : null;
 }
 
+/**
+ * The ids a list field refers to, in order. Plane sends the same field (`assignees`, `labels`) as bare ids in a list and
+ * as objects with an `id` in the answer for one work item (live answers, Commercial v4.1.0). An element without an id is
+ * dropped; a missing field or one that is not a list is an empty list.
+ */
+export function refIds(row: unknown, key: string): string[] {
+	const found = isRow(row) ? row[key] : undefined;
+	if (!Array.isArray(found)) return [];
+	return found
+		.map((ref: unknown) => (typeof ref === 'string' && ref !== '' ? ref : optStr(ref, 'id')))
+		.filter((id): id is string => id !== null);
+}
+
 /** A finite number, or a numeric string: a Plane instance (Commercial v3.3.0) sends a state's `sequence` as "15000". */
 export function num(row: unknown, key: string): number {
 	let found = isRow(row) ? row[key] : undefined;

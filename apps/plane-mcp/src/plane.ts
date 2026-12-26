@@ -1,4 +1,13 @@
-import { isRow, num, optStr, path, type PlaneHttp, type Row, str } from '@alxwlw/plane-app/http';
+import {
+	isRow,
+	num,
+	optStr,
+	path,
+	type PlaneHttp,
+	refIds,
+	type Row,
+	str,
+} from '@alxwlw/plane-app/http';
 import { ttl } from '@alxwlw/plane-kit/ttl';
 
 export type Priority = 'urgent' | 'high' | 'medium' | 'low' | 'none';
@@ -113,15 +122,9 @@ export function planeMcpClient(
 			});
 			if (res.status === 404) return null;
 			if (!isRow(res.body)) throw new Error('Plane response: work item is not an object');
-			// Plane v4.1.0 lists member objects here, older answers bare ids.
-			const assignees = Array.isArray(res.body.assignees)
-				? res.body.assignees
-						.map((a: unknown) => (typeof a === 'string' && a !== '' ? a : optStr(a, 'id')))
-						.filter((id): id is string => id !== null)
-				: [];
 			return {
 				...itemRow(res.body),
-				assignees,
+				assignees: refIds(res.body, 'assignees'),
 				descriptionHtml: optStr(res.body, 'description_html'),
 			};
 		},
