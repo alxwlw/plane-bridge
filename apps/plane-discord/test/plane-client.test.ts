@@ -66,8 +66,13 @@ const workItemRow = {
 // - `archived_at`: the runtime test of an archived project;
 // - the display name of a member, asserted only as not blank: the messages that name a person;
 // - the picture of a member: the webhook avatar of the notify tests (`avatar_url`), this file (`avatar`);
+// - the name and the priority of a work item, one value each on the tape: the replies that name a work item (name), the
+//   `/plane` card tests of interactions-plane.test.ts (priority);
+// - the HTML of a work item and of a comment, one value each: this file (`description_html`, which the app does not
+//   read from this call) and the bot mention tests of the notify tests (`comment_html`);
+// - the external source and id of a comment read by id, one value each: the test of an empty `external_id` here;
 // - createRunActivity and botUserId, which no scenario asks for;
-// - the choice among several comments or module rows: a scenario has one where it matters.
+// - which row of a list is the wanted comment or work item of a module: this file alone.
 // The rest of this file holds these, and rows no recording has.
 describe('PlaneClient: чего нет в записях', () => {
 	test('createRunActivity: POST runs/{id}/activities/ с type response и body', async () => {
@@ -113,16 +118,17 @@ describe('PlaneClient: чего нет в записях', () => {
 		]);
 	});
 
-	test('нужные комментарий и задача модуля — не первые в своих списках', async () => {
+	test('нужные комментарий и задача модуля — в середине своих списков', async () => {
 		const { client } = stub([
 			{
 				status: 200,
 				body: [
 					{ id: 'c1', external_source: 'discord', external_id: 'other' },
 					{ id: 'c2', external_source: 'discord', external_id: 'm1' },
+					{ id: 'c3', external_source: 'discord', external_id: 'another' },
 				],
 			},
-			{ status: 200, body: [{ id: 'other' }, { id: 'w1' }] },
+			{ status: 200, body: [{ id: 'other' }, { id: 'w1' }, { id: 'another' }] },
 		]);
 		expect(await client.findCommentByExternalId('p1', 'w1', 'discord', ['m1'])).toEqual({
 			id: 'c2',
@@ -158,6 +164,11 @@ describe('PlaneClient: разбор строк', () => {
 		expect((await client.getWorkItem('p1', 'w1')).assignees).toEqual(['u1']);
 		expect(String(await failure(client.getWorkItem('p1', 'w1')))).toContain('Plane response: no');
 		expect(String(await failure(client.getWorkItem('p1', 'w1')))).toContain('Plane response: no');
+	});
+
+	test('описание задачи берётся из description_html', async () => {
+		const { client } = stub([{ status: 200, body: workItemRow }]);
+		expect((await client.getWorkItem('p1', 'w1')).descriptionHtml).toBe('<p>d</p>');
 	});
 
 	test('метки строками тоже читаются', async () => {
