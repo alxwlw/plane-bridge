@@ -88,7 +88,7 @@ describe('the guards of a run', () => {
 	});
 });
 
-describe('what the first recordings left open', () => {
+describe('an answer other than the recorded one', () => {
 	const unknownComment = `/comments/${MISSING}/`;
 	const otherwise: [string, (plane: LivePlane) => void, string][] = [
 		[
@@ -122,14 +122,6 @@ describe('what the first recordings left open', () => {
 			},
 			'a link is listed',
 		],
-		[
-			'the labels of a list row newest first',
-			(plane) => {
-				const add = plane.server.addItem.bind(plane.server);
-				plane.server.addItem = (row) => add({ ...row, labels: row.labels?.toReversed() ?? [] });
-			},
-			'work items are listed newest first',
-		],
 	];
 
 	test.each(otherwise)(
@@ -144,6 +136,17 @@ describe('what the first recordings left open', () => {
 		},
 		30_000,
 	);
+});
+
+describe('an answer in an order Plane does not have', () => {
+	test('labels of a list row in another order fail no scenario', async () => {
+		const plane = new LivePlane();
+		const add = plane.server.addItem.bind(plane.server);
+		plane.server.addItem = (row) => add({ ...row, labels: row.labels?.toReversed() ?? [] });
+		const { code, lines } = await run(plane, { apps });
+		expect(lines.filter((line) => line.startsWith('failed'))).toEqual([]);
+		expect(code).toBe(0);
+	}, 30_000);
 });
 
 describe('a stop while Plane says to wait', () => {

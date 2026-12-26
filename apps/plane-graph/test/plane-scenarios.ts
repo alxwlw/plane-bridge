@@ -37,7 +37,11 @@ const items: Scenario<PlaneClient> = {
 	async run(plane, w) {
 		const rows = await plane.listWorkItems(w.main);
 		const [parent, child] = [idOf(w, 'parent'), idOf(w, 'child')];
-		const row = (id: string) => rows.find((one) => one.id === id);
+		// A list gives the labels of one work item in no order of its own (`listed` of the fake says why).
+		const row = (id: string) => {
+			const found = rows.find((one) => one.id === id);
+			return { ...found, labelIds: found?.labelIds.toSorted() };
+		};
 		expect(row(parent)).toMatchObject({
 			projectId: w.main,
 			sequenceId: numberOf(w, 'parent'),
@@ -55,8 +59,7 @@ const items: Scenario<PlaneClient> = {
 			description: 'Graph lists the child',
 			stateId: w.state.started,
 			parentId: parent,
-			// The oldest first, where one work item has the newest first.
-			labelIds: [idOf(w, 'graph-one'), idOf(w, 'graph-two')],
+			labelIds: [idOf(w, 'graph-one'), idOf(w, 'graph-two')].toSorted(),
 			startDate: '2026-02-03',
 		});
 		// The project may hold work items of other scenarios.

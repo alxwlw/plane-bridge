@@ -18,6 +18,8 @@ const SEARCH_LIMIT = 10;
 
 /**
  * The work items of a project that lists show, oldest first: ids in `assignees` and `labels`, no archived one.
+ * Not recorded: the order of the ids in `labels` of a row, which the fake keeps as given. Plane has none to copy: the
+ * Community source makes them a set before it writes them (api/serializers/issue.py:143-152).
  */
 export function listed(server: PlaneServer, project: string): ItemRow[] {
 	return [...server.items.values()]
