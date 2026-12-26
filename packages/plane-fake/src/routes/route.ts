@@ -88,6 +88,9 @@ export const text = (value: unknown): string | null => (typeof value === 'string
  * (recorded in 'an unknown work item has no list of comments') and an edit of it (recorded in 'the description of a work
  * item is replaced'). Read: the same for an archived one of another project.
  * Not recorded: the same on the other routes under a work item, taken from those three.
+ * Not recorded: an archived work item of the project is let through, so its comments, links and relations answer as
+ * those of an open one (Community source, api/views/issue.py:1182,1464,1558,2588: they look it up in `Issue.objects`,
+ * which keeps an archived one).
  */
 export function itemOf({ server, params }: Context): ItemRow {
 	const item = server.items.get(params.item);

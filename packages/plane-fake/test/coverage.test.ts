@@ -10,8 +10,9 @@ const root = resolve(import.meta.dir, '../../..');
 const TAPES = ['packages/plane-fake/recordings/*.json', 'apps/*/test/recordings/*.json'];
 
 /**
- * No tape holds these, and none can: no edition the recording runs on answers the releases, and an agent run and the
- * installation take a bot token, which the recorder does not have. A route added here is a route nobody checks.
+ * No tape holds these: the releases are left out of the recording by the owner's decision (the spec of the shared fake,
+ * its section on what is not included), and an agent run and the installation take a bot token, which the recorder does
+ * not have. A route added here is a route nobody checks.
  */
 const UNRECORDED = [
 	'GET /auth/o/app-installation/',

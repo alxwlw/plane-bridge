@@ -36,6 +36,9 @@ export const archiveRoutes: Route[] = [
 		method: 'GET',
 		path: '/projects/:project/archived-work-items/',
 		query: PAGE_QUERY,
+		// Not recorded: the list is oldest first. No source: api/urls/work_item.py of the Community source has no such
+		// route; the list of its web app is newest first unless asked otherwise (app/views/issue/archive.py:111), and
+		// whether Plane orders this one the same way is not known.
 		handle: ({ server, query, params }) =>
 			page(
 				query,
