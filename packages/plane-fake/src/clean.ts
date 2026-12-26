@@ -48,6 +48,12 @@ const NUMBERS: ReadonlySet<string> = new Set(['sequence_id', 'sequence']);
 /** Fields of a page that count its rows. */
 const COUNTERS: ReadonlySet<string> = new Set(['count', 'total_count', 'total_results']);
 
+/** The names of a tape, of what it says of Plane, and of one exchange of it. */
+const TAPE_FIELDS: readonly string[] = ['recorded', 'world', 'exchanges'];
+const RECORDED_FIELDS: readonly string[] = ['edition', 'version', 'at'];
+const EXCHANGE_FIELDS: readonly string[] = ['method', 'path', 'query', 'body', 'status', 'answer'];
+const METHODS: readonly string[] = ['GET', 'POST', 'PATCH', 'DELETE'];
+const DAY = /^\d{4}-\d\d-\d\d$/;
 const EDITION = /^[A-Z]+(?:_[A-Z]+)*$/;
 const VERSION = /^v?\d+(?:\.\d+)*$/;
 
@@ -139,7 +145,7 @@ export function clean(tape: Tape, own: ReadonlySet<string>, allow: Allowed): Tap
 	};
 }
 
-/** Texts and numbers of a tape that `clean` would not have left; empty for a clean one. */
+/** Texts, numbers and field names of a tape that `clean` would not have left; empty for a clean one. */
 export function foreign(tape: Tape, allow: Allowed): string[] {
 	const found: string[] = [];
 	const text = (value: string, field: string) => {
@@ -158,11 +164,21 @@ export function foreign(tape: Tape, allow: Allowed): string[] {
 			}
 		}
 	};
-	const { edition, version } = tape.recorded;
+	const names = (value: object, known: readonly string[]) =>
+		found.push(...Object.keys(value).filter((name) => !known.includes(name)));
+	const { edition, version, at } = tape.recorded;
+	names(tape, TAPE_FIELDS);
+	names(tape.recorded, RECORDED_FIELDS);
 	if (!EDITION.test(edition)) text(edition, '');
 	if (!VERSION.test(version)) text(version, '');
+	if (!DAY.test(at)) found.push(at);
 	look(tape.world);
-	for (const { path, query, body, answer } of tape.exchanges) {
+	for (const exchange of tape.exchanges) {
+		const { method, path, query, body, status, answer } = exchange;
+		names(exchange, EXCHANGE_FIELDS);
+		if (!METHODS.includes(method)) found.push(method);
+		// An HTTP status, and so no number somebody could be called on.
+		if (!/^[1-5]\d\d$/.test(String(status))) found.push(`status ${status}`);
 		for (const part of path.split('/')) if (!PATH_WORDS.has(part)) text(part, '');
 		look([query, body, answer]);
 	}

@@ -430,4 +430,24 @@ describe('foreign', () => {
 			foreign({ ...clear, world: { ...clear.world, key: { task: 'ACME-1' } } }, allow),
 		).toEqual(['ACME-1']);
 	});
+
+	test('a field, a day and a method that clean does not write are named', () => {
+		const clear = clean(tapeOf(step({ answer: page([]) })), own, allow);
+		const [exchange] = clear.exchanges as [Exchange];
+		const found = (over: object) => foreign({ ...clear, ...over } as Tape, allow);
+		const inExchange = (over: object) => found({ exchanges: [{ ...exchange, ...over }] });
+		const recorded = (over: object) => found({ recorded: { ...clear.recorded, ...over } });
+		expect(foreign(clear, allow)).toEqual([]);
+		expect(found({ note: 'Jane Roe' })).toEqual(['note']);
+		expect(recorded({ by: 'Jane Roe' })).toEqual(['by']);
+		expect(inExchange({ 'Jane Roe': null })).toEqual(['Jane Roe']);
+		for (const at of ['Jane Roe', '2026-12-26 Jane', 'on 2026-12-26'])
+			expect(recorded({ at })).toEqual([at]);
+		for (const method of ['Jane Roe', 'GET Jane', 'PUT'])
+			expect(inExchange({ method })).toEqual([method]);
+		for (const method of ['GET', 'POST', 'PATCH', 'DELETE'])
+			expect(inExchange({ method })).toEqual([]);
+		for (const status of ['Jane Roe', 4915_1234_567, 200.5])
+			expect(inExchange({ status })).toEqual([`status ${status}`]);
+	});
 });
