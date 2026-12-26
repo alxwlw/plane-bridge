@@ -1,14 +1,14 @@
 # plane-fake
 
-Plane in memory, behind HTTP, for the tests of the apps. A test drives the app's own `PlaneClient` over it, so the
-requests the client sends and its parsing of the answers are part of the test. The operations of the fake are compared
-with recorded answers of a live Plane.
+Plane in memory, behind HTTP, for the tests of plane-graph, plane-miro, plane-discord and plane-hooks. A test drives
+the app's own `PlaneClient` over it, so the requests the client sends and its parsing of the answers are part of the
+test. The operations of the fake are compared with recorded answers of a live Plane.
 
-The package is private, is listed in the `devDependencies` of the apps only, and is never part of an image.
+The package is private, is listed in the `devDependencies` of those apps only, and is never part of an image.
 
 ## Use
 
-Each app keeps a short `test/fake-plane.ts`: its own client over a `PlaneServer`.
+Each of those apps keeps a short `test/fake-plane.ts`, its own client over a `PlaneServer`. That of plane-graph:
 
 ```ts
 import { PlaneServer, type Spied, spy } from '@alxwlw/plane-fake';
