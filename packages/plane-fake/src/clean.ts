@@ -1,7 +1,7 @@
 // What of the answers of a live Plane may lie in a public repository: a list of what stays, not a search for secrets.
 import { isDeepStrictEqual } from 'node:util';
 
-import { type Row } from '@alxwlw/plane-app/http';
+import type { Row } from '@alxwlw/plane-app/http';
 import { isRecord } from '@alxwlw/plane-kit/record';
 
 import { NEW_STATES } from './contract.ts';

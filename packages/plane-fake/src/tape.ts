@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import type { Fetch } from '@alxwlw/plane-app';
-import { type PlaneHttp } from '@alxwlw/plane-app/http';
+import type { PlaneHttp } from '@alxwlw/plane-app/http';
 import { isRecord } from '@alxwlw/plane-kit/record';
 
 import type { World } from './scenario.ts';

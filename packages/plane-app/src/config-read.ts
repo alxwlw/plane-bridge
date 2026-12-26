@@ -3,7 +3,7 @@
 // `EnvReader.scope` describes can get out.
 import { isRecord } from '@alxwlw/plane-kit/record';
 
-import { type Row } from './http.ts';
+import type { Row } from './http.ts';
 
 export type Env = Record<string, string | undefined>;
 /** A pattern and how the message names it: "must be <hint>". */

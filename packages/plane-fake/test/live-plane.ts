@@ -2,7 +2,7 @@
 // here is what only a live Plane has: ids that are UUIDs, the routes that set the stage, a project, a work item and a
 // person that are none of the run's business, and fields nobody asked for with their names in them. All of it is made up.
 import type { Fetch } from '@alxwlw/plane-app';
-import { type Row } from '@alxwlw/plane-app/http';
+import type { Row } from '@alxwlw/plane-app/http';
 import { isRecord } from '@alxwlw/plane-kit/record';
 
 import { type ItemRow, PlaneServer } from '../src/index.ts';

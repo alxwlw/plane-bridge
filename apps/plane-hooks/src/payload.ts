@@ -1,6 +1,6 @@
-/** A webhook body that parsed as JSON but is not the shape its sender documents → HTTP 400. */
 import { isRecord } from '@alxwlw/plane-kit/record';
 
+/** A webhook body that parsed as JSON but is not the shape its sender documents → HTTP 400. */
 export class BadPayload extends Error {
 	override name = 'BadPayload';
 }
