@@ -184,14 +184,14 @@ settings:
 catalogs:
   dev:
     '@alxwlw/oxlint-config':
-      specifier: 1.25.0
-      version: 1.25.0
+      specifier: 1.26.0
+      version: 1.26.0
     '@alxwlw/stack':
-      specifier: 1.25.0
-      version: 1.25.0
+      specifier: 1.26.0
+      version: 1.26.0
     '@alxwlw/tsconfig':
-      specifier: 1.25.0
-      version: 1.25.0
+      specifier: 1.26.0
+      version: 1.26.0
     '@types/bun':
       specifier: 1.5.0
       version: 1.5.0
@@ -214,13 +214,13 @@ importers:
     devDependencies:
       '@alxwlw/oxlint-config':
         specifier: catalog:dev
-        version: 1.25.0(oxlint-tsgolint@7.1.2000)(oxlint@1.98.0(oxlint-tsgolint@7.1.2000))
+        version: 1.26.0(oxlint-tsgolint@7.1.2000)(oxlint@1.98.0(oxlint-tsgolint@7.1.2000))
       '@alxwlw/stack':
         specifier: catalog:dev
-        version: 1.25.0
+        version: 1.26.0
       '@alxwlw/tsconfig':
         specifier: catalog:dev
-        version: 1.25.0
+        version: 1.26.0
       '@changesets/cli':
         specifier: 3.2.0
         version: 3.2.0
@@ -248,7 +248,7 @@ importers:
     devDependencies:
       '@alxwlw/tsconfig':
         specifier: catalog:dev
-        version: 1.25.0
+        version: 1.26.0
       '@types/bun':
         specifier: catalog:dev
         version: 1.5.0
@@ -267,7 +267,7 @@ importers:
     devDependencies:
       '@alxwlw/tsconfig':
         specifier: catalog:dev
-        version: 1.25.0
+        version: 1.26.0
       '@types/bun':
         specifier: catalog:dev
         version: 1.5.0
@@ -286,7 +286,7 @@ importers:
     devDependencies:
       '@alxwlw/tsconfig':
         specifier: catalog:dev
-        version: 1.25.0
+        version: 1.26.0
       '@types/bun':
         specifier: catalog:dev
         version: 1.5.0
@@ -311,7 +311,7 @@ importers:
     devDependencies:
       '@alxwlw/tsconfig':
         specifier: catalog:dev
-        version: 1.25.0
+        version: 1.26.0
       '@types/bun':
         specifier: catalog:dev
         version: 1.5.0
@@ -330,7 +330,7 @@ importers:
     devDependencies:
       '@alxwlw/tsconfig':
         specifier: catalog:dev
-        version: 1.25.0
+        version: 1.26.0
       '@types/bun':
         specifier: catalog:dev
         version: 1.5.0
@@ -346,7 +346,7 @@ importers:
     devDependencies:
       '@alxwlw/tsconfig':
         specifier: catalog:dev
-        version: 1.25.0
+        version: 1.26.0
       '@types/bun':
         specifier: catalog:dev
         version: 1.5.0
@@ -358,7 +358,7 @@ importers:
     devDependencies:
       '@alxwlw/tsconfig':
         specifier: catalog:dev
-        version: 1.25.0
+        version: 1.26.0
       '@types/bun':
         specifier: catalog:dev
         version: 1.5.0
@@ -370,7 +370,7 @@ importers:
     devDependencies:
       '@alxwlw/tsconfig':
         specifier: catalog:dev
-        version: 1.25.0
+        version: 1.26.0
       '@types/bun':
         specifier: catalog:dev
         version: 1.5.0
@@ -380,8 +380,8 @@ importers:
 
 packages:
 
-  '@alxwlw/oxlint-config@1.25.0':
-    resolution: {integrity: sha512-99Ab259nLyrHmHXy/LSuMrPb6y496bc5WM+d/sP2XpKNs1uaBpqYK4M7gCE8NUsocowp3Iz/U4JyWQXnd96uzg==}
+  '@alxwlw/oxlint-config@1.26.0':
+    resolution: {integrity: sha512-1cZ7bWEDOYHyi0azuBUCo5Thff6bxEKSWS7eNMtiyRkHmniI3FtuoYDfpoHP8j0OOi37a7us40JxubrayyKWtw==}
     peerDependencies:
       oxlint: '>=1.79.0'
       oxlint-tsgolint: '>=0.25.0'
@@ -389,20 +389,20 @@ packages:
       oxlint-tsgolint:
         optional: true
 
-  '@alxwlw/repo-rules@1.25.0':
-    resolution: {integrity: sha512-38B+RBBYwsekkH4WdVKijm5KuKDC10R1KKmb6QWnWOeGasrVqIK5q3ISCZMEFNus+5TvrQ36gUMi4ph1pt22SQ==}
+  '@alxwlw/repo-rules@1.26.0':
+    resolution: {integrity: sha512-WOWRkss49pKKmYK0YOKP0qGc1qr6/61iGfJ1rpmJoNxumDC6x6GD83G00uBlrRilCcxiY2yN/H/jBF2ecrWjmw==}
     engines: {node: '>=20'}
     hasBin: true
 
-  '@alxwlw/stack-engine@1.25.0':
-    resolution: {integrity: sha512-QuFc22V1DUnWogmL0gTEr4WTJWDm1Pj/GWUZhh0lYXnbMF4t/TH4+Pl+EYTtdsEimilL0YcilqUgMc2dN5jJYg==}
+  '@alxwlw/stack-engine@1.26.0':
+    resolution: {integrity: sha512-pgs0IRdqQGA9u70Q+N8u6Slyck2MQpWNWA1kL19kKCVH9xA1aMigb5bPmEol0PhZm7/sevDZ44irXAtPuwGLIg==}
 
-  '@alxwlw/stack@1.25.0':
-    resolution: {integrity: sha512-t1mq7BpxABnk5o+sfbFUIGQqOcTsTsY5Ikad+DmEIbOMoS95EeYKtVl7gaDjd0pmuRTGg1A0UvcWcFKRRmVJXQ==}
+  '@alxwlw/stack@1.26.0':
+    resolution: {integrity: sha512-ItvRbNsaI/YmzpQNsBHxHY7qTXTPMBNjNV9rNnbWr6aP3jNeskgeOAcoRzH/MbnW5QyToHhEW+O5DUgwsjOauQ==}
     hasBin: true
 
-  '@alxwlw/tsconfig@1.25.0':
-    resolution: {integrity: sha512-D/Ppj20A1OOVH9rQKpAqXkCf8NbH+FqBc6hN7L0B1yYKpN+PtWWy/XM2yMWoSbjs6vfHEZvZLbYgvExsywsQMg==}
+  '@alxwlw/tsconfig@1.26.0':
+    resolution: {integrity: sha512-EJcp3DvP4hLwOly4LS2hznpVESGFOb2pJwDHvp8j1tboXs6/0zwZTMs3HuzkR/creioDVkg8lFEvSofOuCELvg==}
 
   '@changesets/apply-release-plan@8.2.0':
     resolution: {integrity: sha512-ZtItaDXkswepcTn4U8smOs66iRvsIzqhTLAe3YmMA7rgmqr2DYsIFk83PZP8mbjGRtDQS8FQLskYwle17VLA7A==}
@@ -1391,7 +1391,7 @@ packages:
 
 snapshots:
 
-  '@alxwlw/oxlint-config@1.25.0(oxlint-tsgolint@7.1.2000)(oxlint@1.98.0(oxlint-tsgolint@7.1.2000))':
+  '@alxwlw/oxlint-config@1.26.0(oxlint-tsgolint@7.1.2000)(oxlint@1.98.0(oxlint-tsgolint@7.1.2000))':
     dependencies:
       '@microsoft/tsdoc': 0.17.1
       '@microsoft/tsdoc-config': 0.18.3
@@ -1400,11 +1400,11 @@ snapshots:
     optionalDependencies:
       oxlint-tsgolint: 7.1.2000
 
-  '@alxwlw/repo-rules@1.25.0': {}
+  '@alxwlw/repo-rules@1.26.0': {}
 
-  '@alxwlw/stack-engine@1.25.0':
+  '@alxwlw/stack-engine@1.26.0':
     dependencies:
-      '@alxwlw/repo-rules': 1.25.0
+      '@alxwlw/repo-rules': 1.26.0
       json5: 2.2.3
       jsonc-parser: 3.3.1
       markdownlint-cli2: 0.25.0
@@ -1412,14 +1412,14 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@alxwlw/stack@1.25.0':
+  '@alxwlw/stack@1.26.0':
     dependencies:
-      '@alxwlw/repo-rules': 1.25.0
-      '@alxwlw/stack-engine': 1.25.0
+      '@alxwlw/repo-rules': 1.26.0
+      '@alxwlw/stack-engine': 1.26.0
     transitivePeerDependencies:
       - supports-color
 
-  '@alxwlw/tsconfig@1.25.0': {}
+  '@alxwlw/tsconfig@1.26.0': {}
 
   '@changesets/apply-release-plan@8.2.0':
     dependencies:
