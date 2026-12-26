@@ -63,6 +63,14 @@ export class PlaneServer {
 	/** Every route as `GET /projects/:project/states/`, for the coverage test. */
 	static readonly routes: readonly string[] = ROUTES.map((r) => `${r.method} ${r.path}`);
 
+	/**
+	 * A request as `routes` lists it: `GET /projects/p/states/` → `GET /projects/:project/states/`. The path starts where
+	 * `apiPath` cuts it. One no route takes keeps its own segments from where it leaves the closest route.
+	 */
+	static routeOf(method: string, path: string): string {
+		return `${method} ${template(ROUTES, path.split('/'))}`;
+	}
+
 	/** `fake-w-1`, `fake-c-1`, …: each kind counts on its own. */
 	nextId(kind: 'w' | 'c' | 'k' | 'l' | 'm' | 'r'): string {
 		const next = (this.#ids.get(kind) ?? 0) + 1;
@@ -162,9 +170,8 @@ export class PlaneServer {
 	readonly fetch: Fetch = async (input, init) => {
 		const url = new URL(input);
 		const method = init.method ?? 'GET';
-		const api = /^\/api\/v1\/workspaces\/[^/]+(?=\/)/.exec(url.pathname)?.[0];
-		const base = api === undefined ? 'origin' : undefined;
-		const segments = url.pathname.slice(api?.length).split('/');
+		const { base, path } = apiPath(url.pathname);
+		const segments = path.split('/');
 		const routes = ROUTES.filter((r) => r.base === base);
 		const route = routes.find((r) => r.method === method && takes(r, segments));
 		if (route === undefined) throw unknown('route', `${method} ${template(routes, segments)}`);
@@ -205,20 +212,33 @@ export class PlaneServer {
 		}
 	};
 
-	/** `planeHttp` over `fetch`: no rate limit, a fixed token. */
+	/** `httpOver` the server's own `fetch`. */
 	http(): PlaneHttp {
-		return planeHttp({
-			planeUrl: 'http://plane.fake',
-			workspace: 'fake',
-			auth: {
-				headers: () => Promise.resolve({ Authorization: 'Bearer fake' }),
-				// The token never expires.
-				invalidate: () => undefined,
-			},
-			limiter: { acquire: () => Promise.resolve() },
-			fetch: this.fetch,
-		});
+		return httpOver(this.fetch);
 	}
+}
+
+/** `planeHttp` over an answerer in memory: no rate limit, a fixed token. */
+export function httpOver(fetch: Fetch): PlaneHttp {
+	return planeHttp({
+		planeUrl: 'http://plane.fake',
+		workspace: 'fake',
+		auth: {
+			headers: () => Promise.resolve({ Authorization: 'Bearer fake' }),
+			// The token never expires.
+			invalidate: () => undefined,
+		},
+		limiter: { acquire: () => Promise.resolve() },
+		fetch,
+	});
+}
+
+/** The path of a URL from the workspace API root; one outside a workspace starts at the origin and is kept whole. */
+export function apiPath(pathname: string): { base?: 'origin'; path: string } {
+	const root = /^\/api\/v1\/workspaces\/[^/]+(?=\/)/.exec(pathname)?.[0];
+	return root === undefined
+		? { base: 'origin', path: pathname }
+		: { path: pathname.slice(root.length) };
 }
 
 function keep<T extends { id: string }>(rows: Map<string, T>, row: T): T {
@@ -249,15 +269,19 @@ function template(routes: readonly Route[], segments: readonly string[]): string
 	return segments.map((segment, i) => (i < length ? closest?.[i] : segment)).join('/');
 }
 
-/** The JSON type of a body. */
-function kindOf(value: unknown): string {
+/** The JSON type of a value. */
+export function kindOf(value: unknown): string {
 	if (value === null) return 'null';
 	return Array.isArray(value) ? 'array' : typeof value;
 }
 
-/** planeHttp keeps only the name of what `fetch` throws, so the name says it all. */
 function unknown(kind: 'route' | 'query' | 'field' | 'body', what: string): Error {
-	const error = new Error(`fake Plane has no ${kind} ${what}`);
-	error.name = error.message;
+	return saying(`fake Plane has no ${kind} ${what}`);
+}
+
+/** An error for a `fetch` to throw. planeHttp keeps only the name of it, so the name says it all. */
+export function saying(message: string): Error {
+	const error = new Error(message);
+	error.name = message;
 	return error;
 }

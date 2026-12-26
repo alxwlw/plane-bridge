@@ -1,7 +1,7 @@
 // Archive semantics: rows 14 of apps/plane-hooks/scripts/probe-plane.ts.
 import { itemOf, ok, page, PAGE_QUERY, Refused, type Route } from './route.ts';
 
-const CLOSED = new Set<string | undefined>(['completed', 'cancelled']);
+export const CLOSED: ReadonlySet<string | undefined> = new Set(['completed', 'cancelled']);
 
 export const archiveRoutes: Route[] = [
 	{

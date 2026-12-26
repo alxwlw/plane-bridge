@@ -169,7 +169,7 @@ export const itemRoutes: Route[] = [
 ];
 
 /** `description_stripped`, which Plane derives from the HTML. */
-function stripped(html: string | null): string | null {
+export function stripped(html: string | null): string | null {
 	return (
 		html
 			?.replace(/<[^>]*>/g, ' ')
