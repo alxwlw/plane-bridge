@@ -192,7 +192,7 @@ export class PlaneServer {
 		try {
 			const { project } = params;
 			if (route.path.includes(':project')) {
-				// An unknown project id is 403: read on the live Commercial, 2026-12-26.
+				// An unknown project id is 403: recorded in 'an unknown project is refused'.
 				// Not recorded: 403 for a project the bot is not in (Community source, utils/permissions/project.py:107-114).
 				if (this.forbidden.has(project) || !this.projects.has(project)) throw new Refused(403);
 			}

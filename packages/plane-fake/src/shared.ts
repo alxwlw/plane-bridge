@@ -63,11 +63,9 @@ const given = (w: World, ref: string): ItemRead => ({
 	sequenceId: numberOf(w, ref),
 });
 
-/** A work item Plane does not show is null for one client and a PlaneApiError 404 for another. */
-async function notShown(call: Promise<ItemRead | null>): Promise<void> {
-	const answer: unknown = await call.catch(() => refusal(call));
-	expect([null, 404] as unknown[]).toContain(answer);
-}
+/** What a read ends in when Plane does not show the work item: null for a client that allows a 404, else the status. */
+const unshown = (call: Promise<ItemRead | null>): Promise<unknown> =>
+	call.catch(() => refusal(call));
 
 const projects: Scenario<Projects> = {
 	name: 'projects are listed',
@@ -131,11 +129,17 @@ const workItem: Scenario<ItemById> = {
 const workItemGone: Scenario<ItemById> = {
 	name: 'an unknown and an archived work item are not shown by id',
 	given: {
-		items: [{ ref: 'archived', name: 'By id: archived', state: 'completed', archived: true }],
+		items: [
+			{ ref: 'elsewhere', name: 'By id: elsewhere', project: 'other' },
+			{ ref: 'archived', name: 'By id: archived', state: 'completed', archived: true },
+		],
 	},
 	async run(client, w) {
-		await notShown(client.getWorkItem(w.main, w.missing));
-		await notShown(client.getWorkItem(w.main, idOf(w, 'archived')));
+		const read = (id: string) => client.getWorkItem(w.main, id);
+		// Refused for every client: none of them allows a 403.
+		expect(await refusal(read(w.missing))).toBe(403);
+		expect(await refusal(read(idOf(w, 'elsewhere')))).toBe(403);
+		expect([null, 404] as unknown[]).toContain(await unshown(read(idOf(w, 'archived'))));
 	},
 };
 

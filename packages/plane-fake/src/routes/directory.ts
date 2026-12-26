@@ -42,7 +42,7 @@ export const directoryRoutes: Route[] = [
 		fields: ['name', 'color'],
 		handle: ({ server, params, body }) => {
 			const name = body.name as string;
-			// Not recorded: a name is unique in its project (Community source, api/views/issue.py:1022-1035).
+			// A name is unique in its project: recorded in 'a label is made once'.
 			const same = [...server.labels.values()].find(
 				(l) => l.project === params.project && l.name === name,
 			);
@@ -50,6 +50,7 @@ export const directoryRoutes: Route[] = [
 				throw new Refused(409, {
 					error: 'Label with the same name already exists in the project',
 					id: same.id,
+					name,
 				});
 			const label = server.addLabel({ project: params.project, name });
 			return created(label);

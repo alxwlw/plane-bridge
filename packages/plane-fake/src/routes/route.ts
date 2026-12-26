@@ -27,16 +27,24 @@ export type Route = {
 	handle: (context: Context) => Reply | Promise<Reply>;
 };
 
-// «Community source» in the `Not recorded:` comments: github.com/makeplane/plane, branch preview at 6f14055, under
-// apps/api/plane/. No recording or probe holds such a rule, and the deployed edition may differ.
+// Where a rule comes from. «Recorded in '<scenario>'»: the recording of that scenario holds it. «Read»: a request to the
+// live Commercial v4.1.0, 2026-12-26, that no recording holds. «Community source» in the `Not recorded:` comments:
+// github.com/makeplane/plane, branch preview at 6f14055, under apps/api/plane/; no recording or probe holds such a rule,
+// and the deployed edition may differ.
 
 /** A non-2xx answer of Plane. */
 export class Refused extends Error {
+	readonly body: Record<string, unknown>;
+
+	/** `more`: the fields beside the message. */
 	constructor(
 		readonly status: number,
-		readonly body: Record<string, unknown> = { error: 'refused' },
+		more: Record<string, unknown> = {},
 	) {
 		super(`refused ${status}`);
+		// The message of a 403 is `detail` (recorded in 'an unknown project is refused'), that of a 400, a 404 and a 409
+		// is `error` (recorded in 'a repeated link exists', 'a work item is read by key', 'a label is made once').
+		this.body = { [status === 403 ? 'detail' : 'error']: 'refused', ...more };
 	}
 }
 
@@ -65,10 +73,14 @@ export function page(query: URLSearchParams, rows: readonly unknown[]): Reply {
 /** A string field of a body; null when it is absent or of another type. */
 export const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 
-/** The work item of the path; 404 when its project has no such item. */
+/**
+ * The work item of the path. One the project does not have is 403, whether another project has it, open or archived, or
+ * none does. Read: of the work item, of its comments, and an edit of it.
+ * Not recorded: the same on the other routes under a work item, taken from those three.
+ */
 export function itemOf({ server, params }: Context): ItemRow {
 	const item = server.items.get(params.item);
-	if (item === undefined || item.project !== params.project) throw new Refused(404);
+	if (item === undefined || item.project !== params.project) throw new Refused(403);
 	return item;
 }
 

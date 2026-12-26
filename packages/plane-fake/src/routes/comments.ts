@@ -16,10 +16,11 @@ import {
 const COMMENTS = '/projects/:project/work-items/:item/comments/';
 const LINKS = '/projects/:project/work-items/:item/links/';
 
-function commentOf(context: Context): CommentRow {
+/** The comment of the path; `refused`: the status when its work item has no such comment. */
+function commentOf(context: Context, refused: 403 | 404): CommentRow {
 	const item = itemOf(context);
 	const comment = context.server.comments.get(context.params.comment);
-	if (comment?.issue !== item.id) throw new Refused(404);
+	if (comment?.issue !== item.id) throw new Refused(refused);
 	return comment;
 }
 
@@ -67,14 +68,17 @@ export const commentRoutes: Route[] = [
 	{
 		method: 'GET',
 		path: `${COMMENTS}:comment/`,
-		handle: (context) => ok(commentOf(context)),
+		// Read: an unknown comment is 404.
+		handle: (context) => ok(commentOf(context, 404)),
 	},
 	{
 		method: 'PATCH',
 		path: `${COMMENTS}:comment/`,
 		fields: ['comment_html'],
 		handle: (context) => {
-			const comment = commentOf(context);
+			// Not recorded: 403 for an unknown comment. The live Plane refuses the edit, and not with the 404 of the read; 403
+			// is how it refuses the edit of an unknown work item.
+			const comment = commentOf(context, 403);
 			comment.comment_html = text(context.body.comment_html);
 			return ok(comment);
 		},

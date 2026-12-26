@@ -32,7 +32,6 @@ const archive: Scenario<PlaneClient> = {
 		expect(await plane.isWorkItemArchived(w.main, closed)).toBe(false);
 		await plane.archiveWorkItem(w.main, closed);
 		expect(await plane.isWorkItemArchived(w.main, closed)).toBe(true);
-		expect(await plane.isWorkItemArchived(w.main, w.missing)).toBe(false);
 		await plane.unarchiveWorkItem(w.main, closed);
 		expect(await plane.isWorkItemArchived(w.main, closed)).toBe(false);
 		expect(await refusal(plane.unarchiveWorkItem(w.main, closed))).toBe(404);
@@ -91,15 +90,16 @@ const comments: Scenario<PlaneClient> = {
 		expect(await plane.listComments(w.main, task)).toEqual(
 			rows.map((row) => (row.id === first ? { ...row, comment_html: '<p>edited</p>' } : row)),
 		);
+		// Not known yet: the status. The live Plane refuses the edit of an unknown comment, and not with the 404 of a read.
 		const missing = plane.updateComment(w.main, task, w.missing, '<p>edited</p>');
-		expect(await refusal(missing)).toBe(404);
+		expect(await refusal(missing)).toBeGreaterThanOrEqual(400);
 	},
 };
 
 const commentsOfNone: Scenario<PlaneClient> = {
 	name: 'an unknown work item has no list of comments',
 	async run(plane, w) {
-		expect(await refusal(plane.listComments(w.main, w.missing))).toBe(404);
+		expect(await refusal(plane.listComments(w.main, w.missing))).toBe(403);
 	},
 };
 

@@ -192,13 +192,79 @@ describe('PlaneServer', () => {
 		expect(await status(path`/work-items/NOPE-1/`)).toBe(404);
 		expect(await status(path`/work-items/word/`)).toBe(404);
 		expect(await status(path`/work-items/SEC-4x/`)).toBe(404);
-		expect(await status(path`/projects/p/work-items/missing/`)).toBe(404);
 		expect(await status(path`/projects/p/modules/missing/module-issues/`)).toBe(404);
 		server.addProject({ id: 'q', identifier: 'OPS' });
-		// An item, or a module, asked through another project is not there.
-		expect(await status(path`/projects/q/work-items/${item.id}/`)).toBe(404);
+		// A module asked through another project is not there; a work item is refused as an unknown one.
+		expect(await status(path`/projects/p/work-items/missing/`)).toBe(403);
+		expect(await status(path`/projects/q/work-items/${item.id}/`)).toBe(403);
+		item.archived_at = '2026-10-05T00:00:00Z';
+		expect(await status(path`/projects/q/work-items/${item.id}/`)).toBe(403);
+		expect(await status(path`/projects/p/work-items/${item.id}/`)).toBe(404);
 		const module = server.addModule({ project: 'p', name: 'M' });
 		expect(await status(path`/projects/q/modules/${module.id}/module-issues/`)).toBe(404);
+	});
+
+	test('an unknown work item is 403 on every route under it', async () => {
+		const http = seeded().http();
+		const at = path`/projects/p/work-items/missing/`;
+		const under = (rest: string) => `${at}${rest}` as PlanePath;
+		const asked: Array<[string, PlanePath, Record<string, string>?]> = [
+			['GET', at],
+			['PATCH', at, { state: 'st-todo' }],
+			['GET', under('comments/')],
+			['POST', under('comments/'), { comment_html: '<p>x</p>' }],
+			['GET', under('comments/none/')],
+			['PATCH', under('comments/none/'), { comment_html: '<p>x</p>' }],
+			['GET', under('links/')],
+			['POST', under('links/'), { url: 'https://example.com/', title: 'x' }],
+			['GET', under('relations/')],
+			['POST', under('archive/')],
+			['DELETE', under('unarchive/')],
+		];
+		for (const [method, route, body] of asked) {
+			const { status } = await failure(http.request(method, route, { body }));
+			expect([method, route, status]).toEqual([method, route, 403]);
+		}
+		const known = PlaneServer.routes.filter((route) => route.includes('/work-items/:item/'));
+		expect(asked).toHaveLength(known.length);
+	});
+
+	test('a refusal carries the fields Plane sends with its status', async () => {
+		const server = seeded();
+		const item = server.addItem({ project: 'p' });
+		const http = server.http();
+		const refused = async (method: string, route: PlanePath, body?: Record<string, string>) =>
+			http.request(method, route, { body, allowed: [400, 403, 404, 409] });
+		const error = expect.any(String);
+
+		expect(await refused('GET', path`/projects/nope/states/`)).toStrictEqual({
+			status: 403,
+			body: { detail: error },
+		});
+		expect(await refused('GET', path`/projects/p/work-items/missing/`)).toStrictEqual({
+			status: 403,
+			body: { detail: error },
+		});
+		expect(await refused('GET', path`/work-items/ENG-99/`)).toStrictEqual({
+			status: 404,
+			body: { error },
+		});
+		const archive = path`/projects/p/work-items/${item.id}/archive/`;
+		expect(await refused('POST', archive)).toStrictEqual({ status: 400, body: { error } });
+
+		const pair = { external_source: 's', external_id: 'x' };
+		const comments = path`/projects/p/work-items/${item.id}/comments/`;
+		for (const [route, body] of [
+			[path`/projects/p/work-items/`, { name: 'n', ...pair }],
+			[comments, { comment_html: 'c', ...pair }],
+		] as const) {
+			const { body: first } = await refused('POST', route, body);
+			const { id } = first as { id: string };
+			expect(await refused('POST', route, body)).toStrictEqual({
+				status: 409,
+				body: { error, id },
+			});
+		}
 	});
 
 	test('projects, members, states, labels, modules and the installation answer their rows', async () => {
@@ -261,7 +327,11 @@ describe('PlaneServer', () => {
 		expect((await post('bug')).status).toBe(201);
 		expect(await post('bug')).toEqual({
 			status: 409,
-			body: { error: 'Label with the same name already exists in the project', id: 'fake-l-1' },
+			body: {
+				error: 'Label with the same name already exists in the project',
+				id: 'fake-l-1',
+				name: 'bug',
+			},
 		});
 		expect((await post('Bug')).status).toBe(201);
 		expect(await http.listAll(labels)).toHaveLength(2);

@@ -98,7 +98,7 @@ const description: Scenario<PlaneClient> = {
 			...before!,
 			descriptionHtml: '<p>after</p>',
 		});
-		expect(await refusal(plane.updateDescription(w.main, w.missing, '<p>after</p>'))).toBe(404);
+		expect(await refusal(plane.updateDescription(w.main, w.missing, '<p>after</p>'))).toBe(403);
 	},
 };
 

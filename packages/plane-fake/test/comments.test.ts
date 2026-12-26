@@ -112,12 +112,14 @@ describe('comments and links', () => {
 		await http.request('PATCH', route, { body: { comment_html: '<p>edited</p>' } });
 		expect(seededRow.comment_html).toBe('<p>edited</p>');
 		const elsewhere = path`/projects/p/work-items/${b.id}/comments/${seededRow.id}/`;
-		expect(await status(http.request('GET', elsewhere))).toBe(404);
-		expect(await status(http.request('PATCH', elsewhere, { body: { comment_html: 'n' } }))).toBe(
-			404,
-		);
+		const unknown = path`/projects/p/work-items/${a.id}/comments/none/`;
+		for (const gone of [elsewhere, unknown]) {
+			expect(await status(http.request('GET', gone))).toBe(404);
+			const edit = http.request('PATCH', gone, { body: { comment_html: 'n' } });
+			expect(await status(edit)).toBe(403);
+		}
 		expect(seededRow.comment_html).toBe('<p>edited</p>');
-		expect(await status(http.listAll(comments('p', 'missing')))).toBe(404);
+		expect(await status(http.listAll(comments('p', 'missing')))).toBe(403);
 	});
 
 	test('the journal of created comments keeps what came through POST', async () => {
