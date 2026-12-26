@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 
 import { type Fetch, planeOauthCallback, planeSetupRedirect } from '@alxwlw/plane-app';
+import { readBounded } from '@alxwlw/plane-kit/body';
 import { describeError, type Log } from '@alxwlw/plane-kit/log';
 
 import { deployRule } from './checks.ts';
@@ -67,7 +68,7 @@ export function createHandler(deps: HandlerDeps): (req: Request) => Promise<Resp
 		const entry = APP_ID.test(header) ? runtimes.apps.get(Number(header)) : undefined;
 		if (entry === undefined) return text(404, 'not found');
 		// 413 and 401 come before authentication: anyone can produce them, so they stay unlogged.
-		const raw = await readBody(req);
+		const raw = await readBounded(req, MAX_BODY_BYTES);
 		if (raw === null) return text(413, 'payload too large');
 		const { app, runtime } = entry;
 		if (
@@ -185,7 +186,7 @@ export function createHandler(deps: HandlerDeps): (req: Request) => Promise<Resp
 			return text(401, 'unauthorized');
 		const signature = req.headers.get('x-vercel-signature');
 		if (input === 'vercel' && !isVercelSignatureShaped(signature)) return text(401, 'unauthorized');
-		const raw = await readBody(req);
+		const raw = await readBounded(req, MAX_BODY_BYTES);
 		// Vercel's 413 comes before its HMAC (which needs the body): unauthenticated, so unlogged.
 		if (raw === null)
 			return input === 'vercel'
@@ -262,14 +263,6 @@ export function createHandler(deps: HandlerDeps): (req: Request) => Promise<Resp
 		if (req.method !== 'GET') return text(405, 'method not allowed');
 		return page(url);
 	};
-}
-
-/** The body, or null when it is (or declares to be) over MAX_BODY_BYTES. */
-async function readBody(req: Request): Promise<Uint8Array | null> {
-	const declared = Number(req.headers.get('content-length') ?? 0);
-	if (declared > MAX_BODY_BYTES) return null;
-	const raw = new Uint8Array(await req.arrayBuffer());
-	return raw.byteLength > MAX_BODY_BYTES ? null : raw;
 }
 
 /** Constant-time check of `Authorization: Bearer <token>`; hashing first makes both sides the same length. */

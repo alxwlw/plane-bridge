@@ -40,6 +40,21 @@ function untouchable(req: Request): { req: Request; touched: () => boolean } {
 	return { req, touched: () => touched };
 }
 
+/** `source` sent as a stream of `chunks`, with no content-length; `pulled` counts the chunks handed out. */
+function streamed(source: Request, chunks: Uint8Array[]) {
+	let pulled = 0;
+	const body = new ReadableStream<Uint8Array>({
+		pull(controller) {
+			const chunk = chunks[pulled];
+			if (chunk === undefined) return controller.close();
+			pulled++;
+			controller.enqueue(chunk);
+		},
+	});
+	const req = new Request(source.url, { method: 'POST', headers: source.headers, body });
+	return { req, pulled: () => pulled };
+}
+
 const incItems = (w: ReturnType<typeof world>) =>
 	itemsOf(w.plane).filter((item) => item.project === 'p-inc');
 
@@ -136,6 +151,40 @@ describe('маршруты', () => {
 		const { req, touched } = untouchable(grafanaRequest('acme', '{}', undefined, oversize));
 		expect((await w.handler(req)).status).toBe(413);
 		expect(touched()).toBe(false);
+	});
+
+	test('a body without content-length is not read past the limit', async () => {
+		const w = world();
+		const mebibyte = new Uint8Array(1024 * 1024);
+		for (const source of [
+			githubRequest('pull_request', '{}'),
+			vercelRequest('acme', '{}', '0'.repeat(40)),
+		]) {
+			const { req, pulled } = streamed(source, Array<Uint8Array>(64).fill(mebibyte));
+			expect(req.headers.get('content-length')).toBeNull();
+			expect((await w.handler(req)).status).toBe(413);
+			// Five chunks cross the 4 MiB limit; one more is the stream's own read-ahead.
+			expect(pulled()).toBeLessThanOrEqual(6);
+		}
+		expect(w.logs).toEqual([]);
+	});
+
+	test('a body in several chunks is verified against the exact bytes', async () => {
+		const w = world();
+		for (const [source, answer] of [
+			[githubRequest('ping', { zen: 'z' }), 'ok'],
+			[vercelRequest('acme', { type: 'project.created' }), 'ignored'],
+		] as const) {
+			const raw = new Uint8Array(await source.arrayBuffer());
+			const { req, pulled } = streamed(source, [
+				raw.subarray(0, 3),
+				raw.subarray(3, 7),
+				raw.subarray(7),
+			]);
+			const res = await w.handler(req);
+			expect([res.status, await res.text()]).toEqual([200, answer]);
+			expect(pulled()).toBe(3);
+		}
 	});
 
 	test('/plane/webhook — 200 при любом теле, тело не читается', async () => {

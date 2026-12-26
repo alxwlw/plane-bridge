@@ -192,6 +192,17 @@ describe('runtime: кеши и предупреждения', () => {
 		expect([stateOf(eng), stateOf(qa)]).toEqual(['eng-in-review', 'qa-in-review']);
 	});
 
+	test('a failed read of the states is not kept', async () => {
+		const w = setup([tenantOf()], { acme: ['acme/api'] });
+		const { delivery } = acme(w);
+		const eng = w.plane.addWorkItem('ENG-1', 'In Progress');
+		w.plane.failNext('listStates');
+		await expect(delivery.pullRequest(pullEvent())).rejects.toMatchObject({ status: 500 });
+		await delivery.pullRequest(pullEvent());
+		expect(w.plane.calls.filter((call) => call === 'listStates')).toHaveLength(2);
+		expect(itemsOf(w.plane).find((item) => item.id === eng)?.state).toBe('eng-in-review');
+	});
+
 	test('a warning of delivery reaches the log of the runtime', async () => {
 		// The App of the owner is installed nowhere.
 		const w = setup([tenantOf()]);
@@ -388,6 +399,10 @@ describe('runtime: inbox', () => {
 				[unknown, 'inbox kind vercel.preview is unknown to this build'],
 			]);
 			expect(w.store.inboxPending()).toEqual([]);
+			// Dropped at the first attempt: a retry cannot teach the build the kind.
+			expect(
+				w.logs.filter((l) => l.event.startsWith('job.')).map((l) => [l.event, l.attempt]),
+			).toEqual([['job.dropped', 1]]);
 			expect(
 				w.logs.filter((l) => l.event === 'incident.resolve').map((l) => [l.key, l.action]),
 			).toEqual([['deploy:acme/api:staging', 'noop']]);
