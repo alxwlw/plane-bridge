@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { truncate } from '@alxwlw/plane-kit/html';
 
 import type { AppCardInput } from './miro/rest.ts';
-import type { TenantRuntime } from './runtime.ts';
+import type { TenantRuntime, VisibleItem } from './runtime.ts';
 
 /** Fill of the status field by Plane's state group (the card constraints of the project plan). */
 export const STATE_COLORS: Readonly<Record<string, string>> = {
@@ -20,8 +20,7 @@ const LINK_TITLE_MAX = 255;
 
 export async function cardFor(
 	rt: TenantRuntime,
-	item: {
-		projectId: string;
+	item: VisibleItem & {
 		sequenceId: number;
 		name: string;
 		stateId: string;
@@ -30,8 +29,8 @@ export async function cardFor(
 	status: 'connected' | 'disabled' = 'connected',
 ): Promise<AppCardInput> {
 	const [key, state, names] = await Promise.all([
-		rt.keyOf(item.projectId, item.sequenceId),
-		rt.state(item.projectId, item.stateId),
+		rt.keyOf(item, item.sequenceId),
+		rt.state(item, item.stateId),
 		rt.memberNames(item.assignees),
 	]);
 	const fill = state === null ? undefined : STATE_COLORS[state.group];

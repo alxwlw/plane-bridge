@@ -150,15 +150,17 @@ export function createApi(deps: ApiDeps): (req: Request, url: URL) => Promise<Re
 			text(url.searchParams.get('item'), ITEM_ID),
 		);
 		const unknown = new Reject(404, 'unknown_card');
-		if (row === null || row.tenant !== rt.tenant.id || rt.isHidden(row.projectId)) throw unknown;
-		const workItem = await rt.plane.getWorkItem(row.projectId, row.workItemId);
+		if (row === null || row.tenant !== rt.tenant.id) throw unknown;
+		const project = rt.project(row.projectId);
+		if (project === null) throw unknown;
+		const workItem = await rt.read(project, row.workItemId);
 		if (workItem === null) throw unknown;
 		const [key, state, assignees] = await Promise.all([
 			// a card of a deleted project: nothing to show
-			rt.keyOf(workItem.projectId, workItem.sequenceId).catch((error: unknown) => {
+			rt.keyOf(workItem, workItem.sequenceId).catch((error: unknown) => {
 				throw error instanceof UnknownProject ? unknown : error;
 			}),
-			rt.state(workItem.projectId, workItem.stateId),
+			rt.state(workItem, workItem.stateId),
 			rt.memberNames(workItem.assignees),
 		]);
 		return reply(200, {

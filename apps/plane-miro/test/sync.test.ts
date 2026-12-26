@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { cardFor, fieldsHash } from '../src/card.ts';
-import { MiroApiError, MiroNotConnected } from '../src/miro/rest.ts';
+import { type AppCardInput, MiroApiError, MiroNotConnected } from '../src/miro/rest.ts';
 import type { PlaneEvent } from '../src/plane/webhook.ts';
 import { disableWorkItem, syncWorkItem } from '../src/sync.ts';
 import { BOARD, world } from './world.ts';
@@ -31,13 +31,26 @@ const deleted: Extract<PlaneEvent, { kind: 'workitem.deleted' }> = {
 };
 
 /** Work item w1 with a card on each of two boards; the card ids are 900 (BOARD) and 901 (BOARD2). */
+/** The pass for the item of the events, as the sync takes it. */
+function seen(w: ReturnType<typeof world>) {
+	const pass = w.rt.visible(item);
+	if (pass === null) throw new Error('hidden');
+	return pass;
+}
+
+/** The card as it was before the change: a literal, since no card can be built for a hidden project. */
+const OLD_CARD: AppCardInput = {
+	title: 'LAB-7 Задача',
+	status: 'connected',
+	fields: [{ value: 'Backlog', fillColor: '#e6e6e6', textColor: '#1a1a1a' }, { value: '—' }],
+};
+
 async function setup(projectId = 'p1') {
 	const w = world();
 	w.miro.addBoard(BOARD2, 'Вторая');
-	const old = await cardFor(w.rt, { ...item, projectId, stateId: 's-backlog', assignees: [] });
 	const place = { x: 0, y: 0, parentId: null };
-	w.miro.boards.get(BOARD)?.cards.set('900', { card: old, place });
-	w.miro.boards.get(BOARD2)?.cards.set('901', { card: old, place });
+	w.miro.boards.get(BOARD)?.cards.set('900', { card: OLD_CARD, place });
+	w.miro.boards.get(BOARD2)?.cards.set('901', { card: OLD_CARD, place });
 	for (const [boardId, cardId] of [
 		[BOARD, '900'],
 		[BOARD2, '901'],
@@ -48,7 +61,7 @@ async function setup(projectId = 'p1') {
 			cardId,
 			workItemId: 'w1',
 			projectId,
-			fieldsHash: fieldsHash(old),
+			fieldsHash: fieldsHash(OLD_CARD),
 		});
 	w.miro.calls.length = 0;
 	return w;
@@ -67,7 +80,7 @@ describe('syncWorkItem', () => {
 				title: 'LAB-7 Задача',
 				fields: [{ value: 'In Progress', fillColor: '#fff3bf' }, { value: 'Аня' }],
 			});
-		const expected = fieldsHash(await cardFor(w.rt, item));
+		const expected = fieldsHash(await cardFor(w.rt, seen(w)));
 		expect(w.store.cardsOfItem('acme', 'w1').map((c) => c.fieldsHash)).toEqual([
 			expected,
 			expected,
@@ -120,8 +133,8 @@ describe('syncWorkItem', () => {
 		await syncWorkItem(w.rt, w.store, changed(), w.log);
 		expect(patches(w.miro.calls)).toHaveLength(1);
 		expect(w.store.cardsOfItem('acme', 'w1').map((c) => c.fieldsHash)).toEqual([
-			fieldsHash(await cardFor(w.rt, item)),
-			fieldsHash(await cardFor(w.rt, item)),
+			fieldsHash(await cardFor(w.rt, seen(w))),
+			fieldsHash(await cardFor(w.rt, seen(w))),
 		]);
 	});
 

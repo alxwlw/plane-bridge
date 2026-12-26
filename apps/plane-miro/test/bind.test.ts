@@ -182,7 +182,7 @@ describe('bindItem', () => {
 
 	test('задачи нет (или она в другом проекте) → not_found, на доске ничего', async () => {
 		const w = withItem();
-		for (const over of [{ workItemId: 'nope' }, { projectId: 'p-hidden' }]) {
+		for (const over of [{ workItemId: 'nope' }, { projectId: 'p-arch' }]) {
 			expect(await bindItem(w.rt, w.store, bind(over), w.log)).toEqual({
 				itemId: '101',
 				ok: false,
@@ -191,6 +191,38 @@ describe('bindItem', () => {
 		}
 		expect(w.store.getSource('acme', BOARD, '101')).toBeNull();
 		expect(w.miro.calls.filter((c) => MIRO_WRITES.includes(c))).toEqual([]);
+	});
+
+	test('запрос называет скрытый проект → unknown_project, Plane и теги не спрашивают', async () => {
+		const w = withItem();
+		const refused = { itemId: '101', ok: false, error: 'unknown_project' } as const;
+		expect(await bindItem(w.rt, w.store, bind({ projectId: 'p-hidden' }), w.log)).toEqual(refused);
+		expect(
+			await convertItems(
+				w.rt,
+				w.store,
+				{ ...bind({ projectId: 'p-hidden' }), itemIds: ['101'] },
+				w.log,
+			),
+		).toEqual([refused]);
+		expect(w.plane.calls).toEqual([]);
+		expect(w.miro.calls).not.toContain('getItemTags');
+		expect(w.miro.calls.filter((c) => MIRO_WRITES.includes(c))).toEqual([]);
+	});
+
+	test('записанная живая задача выигрывает, какой бы проект ни назвал запрос', async () => {
+		const w = withItem({ keepSource: true });
+		const first = await bindItem(w.rt, w.store, bind(), w.log);
+		expect(first.ok).toBe(true);
+		expect(await bindItem(w.rt, w.store, bind({ projectId: 'p-hidden' }), w.log)).toEqual(first);
+		expect(
+			await convertItems(
+				w.rt,
+				w.store,
+				{ ...bind({ projectId: 'p-hidden' }), itemIds: ['101'] },
+				w.log,
+			),
+		).toEqual([first]);
 	});
 
 	test('нет стикера → not_found, фрейм → unsupported_type, Plane не спрашивают', async () => {
@@ -249,6 +281,10 @@ describe('bindItem', () => {
 		expect(await bindItem(w.rt, w.store, bind({ workItemId: 'w-hid' }), w.log)).toEqual({
 			itemId: '101',
 			ok: false,
+			error: 'unknown_project',
+		});
+		// the recorded project is refused before the sticker is called another item's source
+		expect(await bindItem(w.rt, w.store, bind(), w.log)).toMatchObject({
 			error: 'unknown_project',
 		});
 		expect(w.plane.calls).toEqual([]);

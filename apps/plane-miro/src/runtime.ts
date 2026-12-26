@@ -1,16 +1,19 @@
 // Adapted from apps/plane-discord/src/runtime.ts.
-import { planeHttp } from '@alxwlw/plane-app/http';
+import { planeHttp, type Upsert } from '@alxwlw/plane-app/http';
 import { cached, cachedBy } from '@alxwlw/plane-kit/cache';
 
 import type { Tenant } from './config.ts';
 import { type MiroApi, MiroClient } from './miro/rest.ts';
 import { botTokenAuth, type Fetch } from './plane/auth.ts';
 import {
+	type NewComment,
+	type NewWorkItem,
 	type PlaneApi,
 	PlaneClient,
 	type ProjectSummary,
 	type SearchHit,
 	type StateSummary,
+	type WorkItem,
 } from './plane/client.ts';
 import type { Store } from './store.ts';
 
@@ -28,9 +31,40 @@ export class UnknownProject extends Error {
 	}
 }
 
+declare const seenProject: unique symbol;
+declare const seenItem: unique symbol;
+
+/** A project the tenant may see. Only the runtime makes one: code without it cannot ask Plane about the project. */
+export type VisibleProject = { readonly projectId: string; readonly [seenProject]: true };
+/**
+ * A work item the tenant may see; its project is visible too, so it serves wherever a project does. It says the item
+ * was visible when checked: it lives inside one handler, is not stored and not queued.
+ */
+export type VisibleItem = VisibleProject & { readonly id: string; readonly [seenItem]: true };
+
+export type SeenWorkItem = WorkItem & VisibleItem;
+
+/** `PlaneApi` for what the tenant may see: a pass stands for the pair of ids. There is no read of a work item here. */
+export type SeenPlane = {
+	botUserId(): Promise<string>;
+	createWorkItem(project: VisibleProject, item: NewWorkItem): Promise<Upsert>;
+	createLink(
+		item: VisibleItem,
+		link: { url: string; title: string },
+	): Promise<'created' | 'exists'>;
+	updateDescription(item: VisibleItem, html: string): Promise<void>;
+	findCommentByExternalId(
+		item: VisibleItem,
+		source: string,
+		externalIds: readonly string[],
+	): Promise<{ id: string } | null>;
+	createComment(item: VisibleItem, comment: NewComment): Promise<Upsert>;
+};
+
 export type TenantRuntime = {
 	tenant: Tenant;
-	plane: PlaneApi;
+	/** Plane for what the tenant may see. A read of a work item is `read` below: it checks the answer. */
+	plane: SeenPlane;
 	miro: MiroApi;
 	/**
 	 * Projects without hiddenProjects and without archived ones (probe: the bot sees archived projects); cached
@@ -39,16 +73,33 @@ export type TenantRuntime = {
 	projects(): Promise<ProjectSummary[]>;
 	/** Whether the panel may name the project; false: hidden, archived or unknown even to a fresh list. */
 	offers(projectId: string): Promise<boolean>;
-	isHidden(projectId: string): boolean;
+	/** A project named by an event, a stored row or a request; null: hidden. Asks Plane nothing. */
+	project(projectId: string): VisibleProject | null;
+	/** The same item, when its project is visible. */
+	visible<T extends { id: string; projectId: string }>(item: T): (T & VisibleItem) | null;
+	/** null: gone from Plane, or archived, draft, in triage. */
+	read(project: VisibleProject, workItemId: string): Promise<SeenWorkItem | null>;
 	/** Work items by key or text, in projects the panel offers. */
 	search(query: string): Promise<SearchHit[]>;
 	/** `<identifier>-<sequenceId>` from the full (unfiltered) project list; throws if a fresh one does not have the project either. */
-	keyOf(projectId: string, sequenceId: number): Promise<string>;
+	keyOf(item: VisibleItem, sequenceId: number): Promise<string>;
 	/** null: the project has no such state. */
-	state(projectId: string, stateId: string): Promise<StateSummary | null>;
+	state(item: VisibleItem, stateId: string): Promise<StateSummary | null>;
 	/** Display names in the order of `ids`; ids that are not workspace members are dropped. */
 	memberNames(ids: readonly string[]): Promise<string[]>;
 };
+
+function seenPlane(plane: PlaneApi): SeenPlane {
+	return {
+		botUserId: () => plane.botUserId(),
+		createWorkItem: (project, item) => plane.createWorkItem(project.projectId, item),
+		createLink: (item, link) => plane.createLink(item.projectId, item.id, link),
+		updateDescription: (item, html) => plane.updateDescription(item.projectId, item.id, html),
+		findCommentByExternalId: (item, source, externalIds) =>
+			plane.findCommentByExternalId(item.projectId, item.id, source, externalIds),
+		createComment: (item, comment) => plane.createComment(item.projectId, item.id, comment),
+	};
+}
 
 export function createRuntime(
 	tenant: Tenant,
@@ -92,10 +143,21 @@ export function createRuntime(
 	const statesOf = cachedBy((projectId) => plane.listStates(projectId), cache);
 	const members = cached(() => plane.listMembers(), cache);
 	const offered = (p: ProjectSummary) => !p.archived && !hidden.has(p.id);
+	// The only two places that issue a pass.
+	const project = (projectId: string) =>
+		hidden.has(projectId) ? null : ({ projectId } as VisibleProject);
+	const visible = <T extends { id: string; projectId: string }>(item: T) =>
+		hidden.has(item.projectId) ? null : (item as T & VisibleItem);
 	return {
 		tenant,
-		plane,
+		plane: seenPlane(plane),
 		miro,
+		project,
+		visible,
+		async read(seen, workItemId) {
+			const found = await plane.getWorkItem(seen.projectId, workItemId);
+			return found === null ? null : visible(found);
+		},
 		async projects() {
 			return (await allProjects.get()).filter(offered);
 		},
@@ -124,16 +186,16 @@ export function createRuntime(
 			const visible = new Set(list.filter(offered).map((p) => p.id));
 			return hits.filter((h) => visible.has(h.projectId));
 		},
-		isHidden: (projectId) => hidden.has(projectId),
-		async keyOf(projectId, sequenceId) {
-			const listed = (list: ProjectSummary[]) => list.find((p) => p.id === projectId);
-			const project = listed(await allProjects.get((list) => listed(list) !== undefined));
-			if (project === undefined) throw new UnknownProject();
-			return `${project.identifier}-${sequenceId}`;
+		async keyOf(item, sequenceId) {
+			const listed = (list: ProjectSummary[]) => list.find((p) => p.id === item.projectId);
+			const found = listed(await allProjects.get((list) => listed(list) !== undefined));
+			if (found === undefined) throw new UnknownProject();
+			return `${found.identifier}-${sequenceId}`;
 		},
-		async state(projectId, stateId) {
+		async state(item, stateId) {
 			const listed = (list: StateSummary[]) => list.find((s) => s.id === stateId);
-			return listed(await statesOf(projectId).get((list) => listed(list) !== undefined)) ?? null;
+			const cache = statesOf(item.projectId);
+			return listed(await cache.get((list) => listed(list) !== undefined)) ?? null;
 		},
 		async memberNames(ids) {
 			if (ids.length === 0) return [];

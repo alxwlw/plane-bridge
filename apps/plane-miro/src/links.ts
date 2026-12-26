@@ -5,9 +5,8 @@ import { boardLink, cardFor, fieldsHash, linkTitle } from './card.ts';
 import { besidePlace } from './convert.ts';
 import { findMiroLinks, type MiroLink } from './miro/link.ts';
 import { MiroApiError, MiroNotConnected } from './miro/rest.ts';
-import type { WorkItem } from './plane/client.ts';
 import type { PlaneEvent } from './plane/webhook.ts';
-import type { TenantRuntime } from './runtime.ts';
+import type { SeenWorkItem, TenantRuntime } from './runtime.ts';
 import type { Store } from './store.ts';
 
 type Commented = Extract<PlaneEvent, { kind: 'comment.created' }>;
@@ -18,12 +17,13 @@ async function eligible(
 	rt: TenantRuntime,
 	event: Commented | Linked,
 	links: readonly MiroLink[],
-): Promise<WorkItem | null> {
+): Promise<SeenWorkItem | null> {
 	// The bot's own links come back as events with the bot as actor.
 	if (event.actorId === (await rt.plane.botUserId())) return null;
-	if (rt.isHidden(event.projectId)) return null;
+	const project = rt.project(event.projectId);
+	if (project === null) return null;
 	if (links.length === 0) return null;
-	return rt.plane.getWorkItem(event.projectId, event.workItemId);
+	return rt.read(project, event.workItemId);
 }
 
 async function placeAll(
@@ -93,7 +93,7 @@ export function handleLinkCreated(
 export async function placeCardForLink(
 	rt: TenantRuntime,
 	store: Store,
-	workItem: WorkItem,
+	workItem: SeenWorkItem,
 	link: MiroLink,
 	log: Log,
 ): Promise<void> {
@@ -137,7 +137,7 @@ export async function placeCardForLink(
 		}
 		const frameId = item === null ? null : item.type === 'frame' ? item.id : item.parentId;
 		const title = await linkTitle(rt, link.boardId, board.name, frameId);
-		await rt.plane.createLink(workItem.projectId, workItem.id, {
+		await rt.plane.createLink(workItem, {
 			url: boardLink(link.boardId, cardId),
 			title,
 		});

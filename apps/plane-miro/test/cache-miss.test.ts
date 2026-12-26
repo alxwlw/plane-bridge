@@ -34,7 +34,9 @@ const item = {
 /** Work item w1 with a card on the board, built while Plane had nothing new. */
 async function withCard() {
 	const w = world();
-	const card = await cardFor(w.rt, item);
+	const seen = w.rt.visible(item);
+	if (seen === null) throw new Error('hidden');
+	const card = await cardFor(w.rt, seen);
 	w.miro.boards.get(BOARD)?.cards.set('900', { card, place: { x: 0, y: 0, parentId: null } });
 	w.store.putCard({
 		tenant: 'acme',
