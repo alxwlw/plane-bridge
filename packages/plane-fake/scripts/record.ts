@@ -108,7 +108,12 @@ export async function record(o: {
 }): Promise<0 | 1> {
 	const { print, stop } = o;
 	const mine = new Set<string>();
-	const live = fenced(patient(o.fetch, o.clock), mine);
+	// Ctrl-C ends a wait of a scenario only: the set-up and the removal keep theirs.
+	let ends: AbortSignal | undefined;
+	const live = fenced(
+		patient(o.fetch, o.clock, () => ends),
+		mine,
+	);
 	const over = (fetch: Fetch, headers: Record<string, string>) =>
 		planeHttp({
 			planeUrl: o.plane.url,
@@ -143,6 +148,7 @@ export async function record(o: {
 	let written = 0;
 	let left: string[];
 	try {
+		ends = stop;
 		for (const { file, client, scenario, allow } of takes) {
 			if (stop.aborted) break;
 			try {
@@ -159,6 +165,7 @@ export async function record(o: {
 			}
 		}
 	} finally {
+		ends = undefined;
 		left = await stage.drop();
 		sayLeft(left, print);
 	}
@@ -206,7 +213,7 @@ export async function main(root: string): Promise<number> {
 	for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const)
 		process.on(signal, () => {
 			stop.abort();
-			print('stopping: the projects are removed first, it may take a minute');
+			print('stopping: the projects are removed first, it may take a few minutes');
 		});
 	// Bun would print the text of such an error and end here, with the projects still on Plane.
 	const strays: string[] = [];

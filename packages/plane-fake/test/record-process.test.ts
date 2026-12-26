@@ -212,7 +212,7 @@ export const sets = [{ dir: import.meta.dir + '/recordings', scenarios: [${Objec
 			await stop();
 			expect(lines).toEqual([
 				...plane.made.map((id) => `made the project ${id}`),
-				'stopping: the projects are removed first, it may take a minute',
+				'stopping: the projects are removed first, it may take a few minutes',
 				'failed: asks many times: stopped',
 				'0 of 2 scenarios are recorded',
 			]);

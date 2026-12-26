@@ -20,6 +20,8 @@ const PER_MINUTE = 40;
 const ATTEMPTS = 5;
 /** After a 429 that does not say how long to wait. */
 const PAUSE_MS = 10_000;
+/** The longest one wait: the window Plane counts requests in. */
+const WAIT_MS = 60_000;
 /** Making and removing a project takes Plane seconds. */
 const TIMEOUT_MS = 60_000;
 const LABEL_COLOR = '#d9534f';
@@ -31,9 +33,10 @@ export type Clock = { now: () => number; sleep: (ms: number) => Promise<void> };
 /**
  * `inner` at the rate of the recorder, asked again after a 429: Plane refuses such a request before it does anything.
  * One without an answer is never sent again, for Plane may have done it. The timeout is that of one attempt, and the
- * one of the caller, which the waits would use up, is not looked at.
+ * one of the caller, which the waits would use up, is not looked at. `stop` is asked before each wait after a 429: the
+ * signal it gives ends that wait, and the request fails as stopped.
  */
-export function patient(inner: Fetch, clock?: Clock): Fetch {
+export function patient(inner: Fetch, clock?: Clock, stop?: () => AbortSignal | undefined): Fetch {
 	const sleep = clock?.sleep ?? ((ms: number) => Bun.sleep(ms));
 	const limiter = new SlidingWindow({ max: PER_MINUTE, windowMs: 60_000, ...clock });
 	return async (input, init) => {
@@ -47,9 +50,21 @@ export function patient(inner: Fetch, clock?: Clock): Fetch {
 			if (status !== 429 || attempt === ATTEMPTS)
 				return new Response(text === '' ? null : text, { status });
 			const after = response.headers.get('Retry-After') ?? '';
-			await sleep(/^\d+$/.test(after) ? Number(after) * 1000 : PAUSE_MS);
+			const wait = /^\d+$/.test(after) ? Math.min(Number(after) * 1000, WAIT_MS) : PAUSE_MS;
+			await unless(stop?.(), sleep(wait));
 		}
 	};
+}
+
+/** `wait`, which an abort of `ends` cuts short with an error. */
+function unless(ends: AbortSignal | undefined, wait: Promise<void>): Promise<void> {
+	if (ends === undefined) return wait;
+	return new Promise((done, fail) => {
+		const end = () => fail(saying('stopped'));
+		if (ends.aborted) end();
+		ends.addEventListener('abort', end, { once: true });
+		void wait.then(done, fail).finally(() => ends.removeEventListener('abort', end));
+	});
 }
 
 /** Refuses, before it is sent, a write that neither makes a project nor stays inside one of `mine`. */

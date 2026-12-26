@@ -542,6 +542,39 @@ describe('the way to Plane', () => {
 		);
 	});
 
+	test('one wait is never longer than the minute Plane counts in', async () => {
+		const { inner } = answers(
+			[429, { 'Retry-After': '86400' }],
+			[429, { 'Retry-After': '61' }],
+			[429, { 'Retry-After': '59' }],
+		);
+		const time = clock();
+		await patient(inner, time)(`${ADDRESS}/x`, {});
+		expect(time.slept).toEqual([60_000, 60_000, 59_000]);
+	});
+
+	test('a stop ends a wait, and the request is not sent again', async () => {
+		for (const early of [true, false]) {
+			const { inits, inner } = answers([429, { 'Retry-After': '7' }]);
+			const stop = new AbortController();
+			if (early) stop.abort();
+			// A wait that never ends by itself.
+			const forever = {
+				now: () => 0,
+				sleep: () => {
+					setImmediate(() => stop.abort());
+					return new Promise<void>(() => {});
+				},
+			};
+			const said = await patient(
+				inner,
+				forever,
+				() => stop.signal,
+			)(`${ADDRESS}/x`, {}).then(String, String);
+			expect([said, inits.length]).toEqual(['stopped: stopped', 1]);
+		}
+	});
+
 	test('the fifth 429 is the answer', async () => {
 		const { inits, inner } = answers([429], [429], [429], [429], [429]);
 		const time = clock();
