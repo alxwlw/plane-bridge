@@ -64,6 +64,8 @@ helpers as functions outside the class, or as fields.
 - A route under a project the server does not have answers 403. So does a route under a work item the project does not
   have: an unknown one, a deleted one, one of another project. A read by the key of an unknown or a deleted work item
   is 404.
+- A label on the POST of a work item, or a state on its PATCH, that the project does not have is 400 and nothing is
+  written. The work items of a module the project does not have are an empty page (both not recorded).
 - An archived work item of the project is not shown by id or by key (404) and is not in the list of work items or in
   the search. The lookup by `external_id` still finds it, and its comments, links and relations answer as those of an
   open one (not recorded).
@@ -98,10 +100,12 @@ helpers as functions outside the class, or as fields.
    names of work items, labels, modules and external ids are unique across all scenarios: on a live Plane they share a
    project. Seeding a new kind of thing needs `Given` (`src/scenario.ts`), `staged` (`src/contract.ts`), the recorder's
    `liveStage` (`src/live.ts`) and, for the request it sends, the stand-in for a live Plane that the tests of the
-   recorder run over (`test/live-plane.ts`). A recording keeps only [what is allowed](#what-goes-into-a-recording): an
-   assertion on a number of an answer other than a sequence number, or on a text the scenario neither is given nor
-   sends, fails over the recording until `src/clean.ts` allows it. `test/live.test.ts` holds the number of scenarios the
-   apps list, a shared one counted once for each app that has it: raise it.
+   recorder run over (`test/live-plane.ts`). That stand-in answers some routes itself, with closed lists of the fields
+   they take: a new field of such a request is added there. A recording keeps only [what is
+   allowed](#what-goes-into-a-recording): an assertion on a number of an answer other than a sequence number or a
+   counter of a page (those are counted again), or on a text the scenario neither is given nor sends, fails over the
+   recording until `src/clean.ts` allows it. `test/live.test.ts` holds the number of scenarios the apps list, a shared
+   one counted once for each app that has it: raise it.
 3. **Record** it, as below.
 
 `contract(client, sets)` in the app's `test/plane-contract.test.ts` makes two tests of every scenario. Over the fake it
@@ -127,6 +131,9 @@ recording of each one that passes and removes the two projects, also when a scen
 it prints its id. It sends at most 40 requests a minute, because the key's limit is shared. The header of
 `scripts/record.ts` has the exit codes and what is kept of a failed scenario. Then run the tests: where the new answers
 differ from the fake, the fake changes to follow the recording.
+
+The tests compare the kinds of the fields and what a scenario asserts, no more: an order or a value that a comment
+calls recorded can change without a red test. So read the diff of the recordings by hand, the names in it too.
 
 ## What goes into a recording
 

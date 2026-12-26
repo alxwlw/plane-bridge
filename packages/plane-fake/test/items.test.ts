@@ -167,6 +167,7 @@ describe('work items', () => {
 
 	test('a new work item takes the default state and the next number of its project', async () => {
 		const { server, http } = seeded();
+		server.addLabel({ id: 'lab', project: 'p', name: 'bug' });
 		server.addItem({ project: 'p', sequence_id: 40 });
 		server.addItem({ project: 'p', sequence_id: 12 });
 		const created = await http.request('POST', path`/projects/p/work-items/`, {
@@ -223,8 +224,41 @@ describe('work items', () => {
 		expect(untouched.state).toBe('st-backlog');
 	});
 
+	test('a label or a state that is not of the project is refused, and nothing is written', async () => {
+		const { server, http } = seeded();
+		server.addLabel({ id: 'lab', project: 'p', name: 'bug' });
+		server.addLabel({ id: 'lab-q', project: 'q', name: 'other' });
+		const pair = { external_source: 'src', external_id: 'x' };
+		const item = server.addItem({ project: 'p', description_html: 'old', ...pair });
+		const before = structuredClone(item);
+		const post = (labels: unknown[], more = {}) =>
+			status(
+				http.request('POST', path`/projects/p/work-items/`, {
+					body: { name: 'n', labels, ...more },
+				}),
+			);
+		const patch = (state: string) =>
+			status(
+				http.request('PATCH', path`/projects/p/work-items/${item.id}/`, {
+					body: { state, description_html: 'new' },
+				}),
+			);
+		// One of another project, one nobody has, one beside a good one; before the taken pair is looked at.
+		expect(await post(['lab-q'])).toBe(400);
+		expect(await post(['gone'])).toBe(400);
+		expect(await post(['lab', 'lab-q'])).toBe(400);
+		expect(await post(['lab-q'], pair)).toBe(400);
+		expect(await patch('st-q')).toBe(400);
+		expect(await patch('gone')).toBe(400);
+		expect([...server.items.values()]).toEqual([before]);
+		expect(server.createdItems).toEqual([]);
+		expect(await post(['lab'])).toBe(0);
+		expect(await patch('st-done')).toBe(0);
+	});
+
 	test('the journal of created work items keeps what came through POST', async () => {
 		const { server, http } = seeded();
+		server.addLabel({ id: 'lab', project: 'p', name: 'bug' });
 		const items = path`/projects/p/work-items/`;
 		const body = { name: 'n', description_html: '<p>sent</p>', labels: ['lab'] };
 		const { id } = await http.upsert(items, body);

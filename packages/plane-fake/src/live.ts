@@ -161,7 +161,8 @@ export async function liveStage(
 				body: { name: identifier, identifier, network: 0, module_view: true },
 			});
 			id = str(body, 'id');
-			const theirs = optStr(body, 'identifier') !== identifier || before.some((row) => row.id === id);
+			const theirs =
+				optStr(body, 'identifier') !== identifier || before.some((row) => row.id === id);
 			if (status !== 201 || theirs)
 				throw new Told(`Plane answered ${status} to POST /projects/, and not with a new project`);
 		} catch (error) {

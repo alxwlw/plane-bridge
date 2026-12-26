@@ -192,16 +192,22 @@ describe('PlaneServer', () => {
 		expect(await status(path`/work-items/NOPE-1/`)).toBe(404);
 		expect(await status(path`/work-items/word/`)).toBe(404);
 		expect(await status(path`/work-items/SEC-4x/`)).toBe(404);
-		expect(await status(path`/projects/p/modules/missing/module-issues/`)).toBe(404);
 		server.addProject({ id: 'q', identifier: 'OPS' });
-		// A module asked through another project is not there; a work item is refused as an unknown one.
+		// A work item asked through another project is refused as an unknown one.
 		expect(await status(path`/projects/p/work-items/missing/`)).toBe(403);
 		expect(await status(path`/projects/q/work-items/${item.id}/`)).toBe(403);
 		item.archived_at = '2026-10-05T00:00:00Z';
 		expect(await status(path`/projects/q/work-items/${item.id}/`)).toBe(403);
 		expect(await status(path`/projects/p/work-items/${item.id}/`)).toBe(404);
-		const module = server.addModule({ project: 'p', name: 'M' });
-		expect(await status(path`/projects/q/modules/${module.id}/module-issues/`)).toBe(404);
+		// A module nobody has, and one asked through another project, have no work items: an empty page, not a refusal.
+		const open = server.addItem({ project: 'p' });
+		const module = server.addModule({ project: 'p', name: 'M', items: [open.id] });
+		const none = { status: 200, body: { results: [], total_count: 0 } };
+		for (const route of [
+			path`/projects/p/modules/missing/module-issues/`,
+			path`/projects/q/modules/${module.id}/module-issues/`,
+		])
+			expect(await http.request('GET', route)).toMatchObject(none);
 	});
 
 	test('an unknown work item is 403 on every route under it', async () => {

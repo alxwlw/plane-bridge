@@ -49,6 +49,20 @@ function detail(server: PlaneServer, item: ItemRow): Record<string, unknown> {
 	};
 }
 
+/**
+ * Refuses with 400 what a write names and the project does not have, whether another project has it or none does.
+ * Not recorded: what is refused and with what status (Community source, api/serializers/issue.py:142-159; a label
+ * nobody has, :61-65). The body of the refusal is not copied: the fake
+ * answers its usual one.
+ */
+function ofProject(
+	rows: ReadonlyMap<string, { project: string }>,
+	project: string,
+	ids: readonly unknown[],
+): void {
+	if (ids.some((id) => rows.get(id as string)?.project !== project)) throw new Refused(400);
+}
+
 export const itemRoutes: Route[] = [
 	{
 		method: 'GET',
@@ -79,6 +93,9 @@ export const itemRoutes: Route[] = [
 			const { project } = params;
 			const source = text(body.external_source);
 			const externalId = text(body.external_id);
+			const labels = Array.isArray(body.labels) ? (body.labels as string[]) : [];
+			// Before the taken pair is looked at (Community source, api/views/issue.py:523-545).
+			ofProject(server.labels, project, labels);
 			const existing =
 				source === null || externalId === null
 					? undefined
@@ -97,7 +114,7 @@ export const itemRoutes: Route[] = [
 				description_html: html,
 				description_stripped: stripped(html),
 				priority: text(body.priority) ?? 'none',
-				labels: Array.isArray(body.labels) ? (body.labels as string[]) : [],
+				labels,
 				external_source: source,
 				external_id: externalId,
 			});
@@ -119,7 +136,10 @@ export const itemRoutes: Route[] = [
 			// it takes a description too, taken from that.
 			const item = itemOf(context);
 			const state = text(context.body.state);
-			if (state !== null) item.state = state;
+			if (state !== null) {
+				ofProject(context.server.states, item.project, [state]);
+				item.state = state;
+			}
 			const html = text(context.body.description_html);
 			if (html !== null) {
 				item.description_html = html;

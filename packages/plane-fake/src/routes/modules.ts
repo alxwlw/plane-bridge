@@ -1,6 +1,6 @@
 // Modules, and the relations of a work item.
 import { listed } from './items.ts';
-import { itemOf, ok, page, PAGE_QUERY, Refused, type Route } from './route.ts';
+import { itemOf, ok, page, PAGE_QUERY, type Route } from './route.ts';
 
 export const moduleRoutes: Route[] = [
 	{
@@ -22,12 +22,14 @@ export const moduleRoutes: Route[] = [
 		path: '/projects/:project/modules/:module/module-issues/',
 		query: PAGE_QUERY,
 		handle: ({ server, query, params }) => {
+			// Not recorded: a module nobody has, or one of another project, is an empty page, not a refusal (Community source,
+			// api/views/module.py:661-725: the list is filtered by the ids, the module is never looked up).
 			const module = server.modules.get(params.module);
-			if (module === undefined || module.project !== params.project) throw new Refused(404);
+			const items = module?.project === params.project ? module.items : [];
 			// Oldest first: recorded in 'the modules of a work item are found', where the module got the younger one first.
 			return page(
 				query,
-				listed(server, module.project).filter((item) => module.items.includes(item.id)),
+				listed(server, params.project).filter((item) => items.includes(item.id)),
 			);
 		},
 	},
