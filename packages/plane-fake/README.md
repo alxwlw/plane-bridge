@@ -42,11 +42,12 @@ server.addComment({ issue: item.id, comment_html: '<p>hello</p>' });
 - `addProject`, `addState`, `addLabel`, `addMember`, `addItem`, `addComment`, `addLink` and `addModule` add a row and
   return it; relations are pushed to `server.relations`. The maps `projects`, `states`, `labels`, `members`, `items`,
   `comments`, `links`, `modules` and `releases` hold the rows by id. A change of a row is a change in Plane.
-- Seed a project before what is in it, and its states before its work items: a client refuses a row with an empty
-  `state`, `name` or `display_name`.
+- Seed a project before what is in it, and its states before its work items: a work item made without a state has an
+  empty one, and a client refuses an empty field that it reads.
 - `createdItems` and `createdComments` are copies of what came through POST, in order; `commentsOf(id)` and
   `linksOf(id)` give the rows of one work item; `activities` holds the answers of agent runs.
-- A project id in `forbidden` answers 403: the bot is not a member of it.
+- A project id in `forbidden` stands for one the bot is not a member of: every route under it, and a read by the key
+  of its work item, answer 403. The list of projects and the search still show it and its work items.
 - Two clients over the same data, such as two services of one workspace, are two `FakePlane` over one `PlaneServer`.
 
 `spy` journals the calls of a client by method name into `calls`; `failNext(method, error)` makes the next call of that
@@ -60,33 +61,41 @@ helpers as functions outside the class, or as fields.
 - A request the fake does not know (route, query name, body field) throws, and the client sees a `PlaneApiError` with
   status 0 whose `reason` names it.
 - A route under a project the server does not have answers 403. So does a route under a work item the project does not
-  have: an unknown one, a deleted one, one of another project. An archived work item of the project is not shown by id
-  or by key (404); its comments, links and relations answer as those of an open one (not recorded).
+  have: an unknown one, a deleted one, one of another project. A read by the key of an unknown or a deleted work item
+  is 404.
+- An archived work item of the project is not shown by id or by key (404) and is not in the list of work items or in
+  the search. The lookup by `external_id` still finds it, and its comments, links and relations answer as those of an
+  open one (not recorded).
 - `addComment` and `addLink` for a work item the server does not have throw, unless the row names its `project`.
-- Work items, comments, links, labels and modules are listed newest first. The work items of a module are those that
-  exist and are not archived, oldest first. A work item read by id lists its labels newest first, by their creation on
-  the server; the order of the labels in a list row is not promised. Members, states and projects have their own order:
-  see `src/routes/directory.ts`.
+- Work items, comments, links, labels and modules are listed newest first. Three lists are oldest first: the archived
+  work items, the releases, and the work items of a module, which are those that exist and are not archived. A work
+  item read by id or by key lists its labels newest first, by their creation on the server; the order of the labels in
+  a list row is not promised. Members, states and projects have their own order: see `src/routes/directory.ts`.
 - The search answers at most ten work items, newest first.
-- A repeated `external_id` and source is 409 with the id of the first; the check and the write are apart, so calls made
-  at the same time can both write, as two calls at once may on Plane.
+- A work item or a comment whose `external_id` and source are taken in its project is 409 with the id of the first;
+  the check and the write are apart, so calls made at the same time can both write, as two calls at once may on Plane.
+  A release is always made, whatever its `external_id`.
 - The transport has no rate limit, but every request still leaves its 10 s `AbortSignal.timeout`. Manual timers of
   `jest` count it until Bun collects the signal, so no assertion may count timers while it can be pending: spy on
-  `setTimeout` and compare the delays, or read `getTimerCount` only after 10 000 ms have run out. An answer also takes
-  several microtask turns: wait for the call in `calls`, or for the app to be idle, never for a number of turns.
+  `setTimeout` and compare the delays, or read `getTimerCount` only after 10 000 ms have run out.
+- An answer takes several microtask turns: wait for the app to be idle, never for a number of turns.
+- The POST of a work item or of a comment also waits for a `setTimeout` of 0 ms, so under `jest.useFakeTimers()` it
+  does not answer until the clock is moved: call `jest.advanceTimersByTime(0)` once the request has reached the server, which
+  is some turns after the call, not right after it.
 
 ## Add an operation
 
 1. **Route.** Add it to the file of its topic in `src/routes/` (a new file is also added to `ROUTES` in
-   `src/server.ts`): method, path, the query names and body fields it takes, and the handler. A new kind of row goes to
-   `src/rows.ts` with a map in `PlaneServer`. A rule of the handler says where it comes from: "recorded in
-   '<scenario>'", or a `Not recorded:` comment with its source.
+   `src/server.ts`): method, path, the query names and body fields it takes, and the handler. A new `:name` segment is added
+   to `Params` (`src/routes/route.ts`), and the route to the list of routes in `test/server.test.ts`. A new kind of row goes to `src/rows.ts` with a map in `PlaneServer`. A rule of
+   the handler says where it comes from: "recorded in '<scenario>'", or a `Not recorded:` comment with its source.
 2. **Scenario.** A scenario is a name, what Plane holds before it (`given`) and the steps of a client with their
    assertions (`run`). One for an operation several clients have goes into `shared` in `src/shared.ts` and into the
    `sets` of the `test/plane-scenarios.ts` of each of those apps; one of a single app goes into that app's file. The
    names of work items, labels, modules and external ids are unique across all scenarios: on a live Plane they share a
-   project. Seeding a new kind of thing needs `Given` (`src/scenario.ts`), `staged` (`src/contract.ts`) and the
-   recorder's `liveStage` (`src/live.ts`).
+   project. Seeding a new kind of thing needs `Given` (`src/scenario.ts`), `staged` (`src/contract.ts`), the
+   recorder's `liveStage` (`src/live.ts`) and, for the request it sends, the stand-in for a live Plane that the tests
+   of the recorder run over (`test/live-plane.ts`).
 3. **Record** it, as below.
 
 `contract(client, sets)` in the app's `test/plane-contract.test.ts` makes two tests of every scenario. Over the fake it
@@ -129,7 +138,9 @@ stays is decided by a list of what is allowed (`src/clean.ts`), not by a search 
 
 ## What is not recorded
 
-- The routes of releases: create, list, changelog and work items of a release.
+- The routes of releases: create, list, changelog and work items of a release. No Plane the recording runs on answers
+  them: a plan without releases is refused with 402, and the bot of an App with 403, since Plane has no releases scope
+  for Apps (`apps/plane-hooks/scripts/probe-plane-release.ts`).
 - `POST /runs/:run/activities/` and `GET /auth/o/app-installation/`: they take a bot token, and the recorder has only an
   API key.
 - Every rule marked `Not recorded:` in `src/`, such as the 403 for a project the bot is not in (an API key sees more
