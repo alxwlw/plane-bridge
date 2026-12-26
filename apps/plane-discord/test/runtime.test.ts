@@ -308,6 +308,12 @@ describe('what the server may not see', () => {
 		expect(await rt.readByKey('BBB-4')).toMatchObject({ id: 'secret' });
 	});
 
+	test('item проекта без скрытых меток не читает задачу, хотя в тенанте они есть', async () => {
+		const { rt, calls } = seen({ hiddenProjects: [] });
+		expect(await rt.item(rt.project(B)!, 'secret')).toMatchObject({ id: 'secret', projectId: B });
+		expect(calls).toEqual([]);
+	});
+
 	test('item в тенанте без hiddenLabels не читает задачу', async () => {
 		const { rt, calls } = seen({ hiddenLabels: [] });
 		expect(await rt.item(rt.project(A)!, 'labelled')).toMatchObject({
