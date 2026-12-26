@@ -17,10 +17,10 @@ What it does:
   `https://miro.com/app/board/<board>/?moveToWidget=<card>`; a tenant with `embed: true` also gets an Embed block
   of that place in its description.
 - **Status on the cards.** A change of state, title or assignees in Plane updates the cards of the work item on
-  every board; a deleted work item turns its cards `disabled`. A card deleted by hand on
-  the board is forgotten: "To Plane" on its sticker again (while the tenant keeps the sticker), or a new link to the
-  board in the work item, puts a new one. The link to the deleted card and its Embed block stay in the work item; the
-  link still opens the board.
+  every board; a deleted work item turns its cards `disabled`. A card deleted by hand on the board is forgotten:
+  "To Plane" on its sticker again (while the tenant keeps the sticker), or a new link to the board in the work
+  item, puts a new one. The link to the deleted card and its Embed block stay in the work item; the link still
+  opens the board.
 - **A Miro link in a comment or in "Links"** puts the work item's card on that board, if the board belongs to the
   tenant's Miro team; a board of another team gets nothing (`link.board_other_team` in the log). If the work item
   already has a card there, that card is brought up to date and no second one is put.
