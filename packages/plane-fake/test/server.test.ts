@@ -416,8 +416,8 @@ describe('PlaneServer', () => {
 			priority: 'none',
 			assignees: [],
 			labels: [],
-			description_html: null,
-			description_stripped: null,
+			description_html: '<p></p>',
+			description_stripped: '',
 			external_source: null,
 			external_id: null,
 			parent: null,
@@ -427,6 +427,10 @@ describe('PlaneServer', () => {
 			updated_at: '2026-10-06T00:00:01.000Z',
 		});
 		expect(server.addItem({ project: 'p' }).created_at).toBe('2026-10-06T00:00:02.000Z');
+		const worded = server.addItem({ project: 'p', description_html: '<p>Two <b>words</b></p>' });
+		expect(worded.description_stripped).toBe('Two words');
+		const none = server.addItem({ project: 'p', description_html: null });
+		expect([none.description_html, none.description_stripped]).toEqual([null, null]);
 		server.addState({ id: 'a', project: 'p', name: 'A', group: 'backlog' });
 		const second = server.addState({ id: 'b', project: 'p', name: 'B', group: 'started' });
 		const elsewhere = server.addState({ id: 'c', project: 'q', name: 'C', group: 'backlog' });

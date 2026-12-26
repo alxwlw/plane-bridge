@@ -5,7 +5,7 @@ import { agentRoutes } from './routes/agent.ts';
 import { archiveRoutes } from './routes/archive.ts';
 import { commentRoutes } from './routes/comments.ts';
 import { directoryRoutes } from './routes/directory.ts';
-import { itemRoutes } from './routes/items.ts';
+import { itemRoutes, NO_DESCRIPTION, stripped } from './routes/items.ts';
 import { moduleRoutes } from './routes/modules.ts';
 import { releaseRoutes } from './routes/releases.ts';
 import { type Params, Refused, type Route } from './routes/route.ts';
@@ -113,14 +113,16 @@ export class PlaneServer {
 		this.#numbers.set(row.project, Math.max(highest, number));
 		const states = [...this.states.values()].filter((s) => s.project === row.project);
 		const at = this.itemTime();
+		// What nobody gave is as Plane makes it: recorded in 'a work item is read by key'.
+		const html = row.description_html === undefined ? NO_DESCRIPTION : row.description_html;
 		return keep(this.items, {
 			name: `item ${id}`,
 			state: (states.find((s) => s.default) ?? states[0])?.id ?? '',
 			priority: 'none',
 			assignees: [],
 			labels: [],
-			description_html: null,
-			description_stripped: null,
+			description_html: html,
+			description_stripped: stripped(html),
 			external_source: null,
 			external_id: null,
 			parent: null,
