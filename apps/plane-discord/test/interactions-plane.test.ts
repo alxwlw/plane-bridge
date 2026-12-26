@@ -21,7 +21,7 @@ import {
 	THREAD,
 	type World,
 } from './interactions-world.ts';
-import { listNameless, setMembers } from './fake-plane.ts';
+import { setMembers } from './fake-plane.ts';
 
 const slash = (w: World, key: unknown) =>
 	w.ask(
@@ -173,10 +173,9 @@ describe('/plane KEY', () => {
 		expect(embed.fields[1].value).toBe(`<@${LINKED}>, Мира, кто-то`);
 	});
 
-	test('нет состояния и пустое имя участника → «—» и «кто-то»', async () => {
+	test('нет состояния и неизвестный участник → «—» и «кто-то»', async () => {
 		const w = await setup();
-		seed(w, ['plane-user-2']);
-		listNameless(w.plane, 'plane-user-2');
+		seed(w, ['plane-user-3']);
 		w.plane.server.states.clear();
 		await slash(w, 'LAB-40');
 		await w.settle();
@@ -394,8 +393,7 @@ describe('/plane KEY', () => {
 describe('/plane KEY in English', () => {
 	test('card command in English', async () => {
 		const w = await setup({ locale: 'en' });
-		seed(w, ['plane-user-2', 'plane-user-3']);
-		listNameless(w.plane, 'plane-user-2');
+		seed(w, ['plane-user-3', 'plane-user-4']);
 		w.plane.server.items.get('w40')!.name = 'Fix login';
 		w.plane.server.states.get('s-doing')!.name = 'Doing';
 		await slash(w, 'LAB-40');

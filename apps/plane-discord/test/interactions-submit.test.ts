@@ -26,7 +26,13 @@ import {
 	submitCreate,
 	type World,
 } from './interactions-world.ts';
-import { archive, unlist } from './fake-plane.ts';
+import { archive, type FakePlane } from './fake-plane.ts';
+
+/** Plane stops listing these projects; they stay on the server, so their routes answer as before. */
+function unlist(plane: FakePlane, ...ids: string[]): void {
+	const list = plane.listProjects.bind(plane);
+	plane.listProjects = async () => (await list()).filter((project) => !ids.includes(project.id));
+}
 
 describe('createInteractionHandler: отправка формы «создать»', () => {
 	test('отправка → deferred ephemeral; задача с external_source discord и external_id = id сообщения; в описании «Из Discord» и автор', async () => {

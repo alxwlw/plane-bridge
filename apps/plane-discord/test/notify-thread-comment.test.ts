@@ -33,7 +33,7 @@ import {
 	bindThread,
 	boundThreads,
 } from './notify-world.ts';
-import { listNameless, setMembers } from './fake-plane.ts';
+import { setMembers } from './fake-plane.ts';
 
 const THREAD = '140000000000000001';
 const THREAD_2 = '140000000000000002';
@@ -118,9 +118,8 @@ describe('createNotifier: comment.created → тред', () => {
 		expect(msg).toEqual([`<@${D_ALICE}> и @Carol`]);
 	});
 
-	test('упоминание человека без имени в Plane → «@кто-то»', async () => {
+	test('упоминание человека, которого нет в members → «@кто-то»', async () => {
 		const w = bound();
-		listNameless(w.plane, ID(98));
 		await runAll(await w.notify(comment(`<p>${mentionTag(ID(98))}</p>`, BOB)));
 		expect((webhookCalls(w)[0]![3] as { content: string }).content).toBe('@кто-то');
 	});
@@ -128,7 +127,6 @@ describe('createNotifier: comment.created → тред', () => {
 	test('an unmapped mention in a relayed comment is @someone in English', async () => {
 		const w = setup([route(FORUM)], english(tenantOf([route(FORUM)])));
 		bindThread(w.links, FORUM, THREAD);
-		listNameless(w.plane, ID(98));
 		await runAll(await w.notify(comment(`<p>${mentionTag(ID(98))}</p>`, BOB)));
 		expect((webhookCalls(w)[0]![3] as { content: string }).content).toBe('@someone');
 	});

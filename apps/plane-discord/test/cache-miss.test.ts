@@ -98,7 +98,7 @@ describe('what appeared in Plane after the cache was filled', () => {
 	test('a failed reload costs only the event of the unknown person', async () => {
 		const w = notifier([route(TEXT)]);
 		await runAll(await w.notify(created({}, CAROL)));
-		w.plane.failNext('listMembers', new Error('members down'));
+		w.plane.listMembers = () => Promise.reject(new Error('members down'));
 		await expect(w.notify({ ...created({}, DAVE), eventKey: 'issue.created:y' })).rejects.toThrow(
 			'members down',
 		);

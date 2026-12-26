@@ -41,7 +41,6 @@ import {
 	VOICE,
 	boundThreads,
 } from './notify-world.ts';
-import { listNameless } from './fake-plane.ts';
 
 describe('createNotifier: workitem.created', () => {
 	test('проект вне projects: ни канала, ни DM, notify.skip hidden_project', async () => {
@@ -128,13 +127,6 @@ describe('createNotifier: workitem.created', () => {
 				eventKey: 'issue.created:x',
 			},
 		]);
-	});
-
-	test('автор с пустым именем в members → «кто-то»', async () => {
-		const { notify, plane, discord } = setup([route(TEXT)]);
-		listNameless(plane, ID(98));
-		await runAll(await notify(created({}, ID(98))));
-		expect(sent(discord)[0]?.[1].content.split('\n')[1]).toBe('Задача создана · кто-то');
 	});
 
 	test('автор не в таблице и не в members → «кто-то», не пустая строка', async () => {

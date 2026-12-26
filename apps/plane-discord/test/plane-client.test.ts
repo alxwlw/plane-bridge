@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { PlaneApiError, planeHttp } from '@alxwlw/plane-app/http';
+import { planeHttp } from '@alxwlw/plane-app/http';
 import type { PlaneAuth } from '../src/plane/auth.ts';
 import { PlaneClient } from '../src/plane/client.ts';
 
-type Reply = { status: number; body?: unknown; raw?: string };
+type Reply = { status: number; body?: unknown };
 type Call = { url: string; method: string; headers: Record<string, string>; body: unknown };
 
 const ROOT = 'https://plane.test/api/v1/workspaces/example-ws';
@@ -25,7 +25,7 @@ function stub(replies: Reply[]) {
 		});
 		const reply = replies.shift();
 		if (!reply) throw new Error(`unexpected request ${init.method} ${url}`);
-		const text = reply.raw ?? (reply.body === undefined ? '' : JSON.stringify(reply.body));
+		const text = reply.body === undefined ? '' : JSON.stringify(reply.body);
 		return new Response(text, { status: reply.status });
 	};
 	const http = planeHttp({
@@ -59,8 +59,16 @@ const workItemRow = {
 	labels: [] as unknown[],
 };
 
-// The shared scenarios and plane-scenarios.ts play what Plane answers over the client, on the fake and on the
-// recordings. Here is the rest: two calls no scenario makes and rows the recordings do not hold.
+// Most of the client is held by test/plane-contract.test.ts: the shared scenarios and those of this application. What
+// they leave loose:
+// - the name of a project: the modal's project list and `offered` of the runtime tests hold it;
+// - the identifier of a project against its name, which are equal on the tape: work item keys in the app tests;
+// - `archived_at`: the runtime test of an archived project;
+// - the display name of a member, asserted only as not blank: the messages that name a person;
+// - the picture of a member: the webhook avatar of the notify tests (`avatar_url`), this file (`avatar`);
+// - createRunActivity and botUserId, which no scenario asks for;
+// - the choice among several comments or module rows: a scenario has one where it matters.
+// The rest of this file holds these, and rows no recording has.
 describe('PlaneClient: чего нет в записях', () => {
 	test('createRunActivity: POST runs/{id}/activities/ с type response и body', async () => {
 		const { calls, client } = stub([{ status: 201, body: { id: 'a1' } }]);
@@ -84,15 +92,24 @@ describe('PlaneClient: чего нет в записях', () => {
 		expect(calls[0]?.headers.Authorization).toBe('Bearer tok');
 	});
 
-	test('listMembers: без avatar_url берётся avatar', async () => {
+	test('listMembers: берётся avatar_url, а без него avatar', async () => {
 		const { client } = stub([
 			{
 				status: 200,
-				body: [{ id: 'u1', display_name: 'ann', avatar_url: null, avatar: '/media/c.png' }],
+				body: [
+					{ id: 'u1', display_name: 'ann', avatar_url: null, avatar: '/media/c.png' },
+					{
+						id: 'u2',
+						display_name: 'bo',
+						avatar_url: 'https://cdn.example.com/a.png',
+						avatar: '/media/b.png',
+					},
+				],
 			},
 		]);
 		expect(await client.listMembers()).toEqual([
 			{ id: 'u1', displayName: 'ann', avatarUrl: '/media/c.png' },
+			{ id: 'u2', displayName: 'bo', avatarUrl: 'https://cdn.example.com/a.png' },
 		]);
 	});
 

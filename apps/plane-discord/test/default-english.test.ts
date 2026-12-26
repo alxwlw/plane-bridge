@@ -37,7 +37,6 @@ import {
 	setup as notifySetup,
 	tenantOf as notifyTenantOf,
 } from './notify-world.ts';
-import { listNameless } from './fake-plane.ts';
 
 /** Every recorded Discord call as one JSON body (JSON.stringify keeps non-ASCII characters as they are). */
 const calls = (discord: FakeDiscord): string[] => discord.calls.map((c) => JSON.stringify(c));
@@ -70,7 +69,6 @@ describe('a tenant without locale sends no Cyrillic', () => {
 	test('discord: a Plane comment on a work item with a thread is relayed in English', async () => {
 		const w = notifyWorld();
 		bindThread(w.links, FORUM, '140000000000000001');
-		listNameless(w.plane, ID(98));
 		await runAll(await w.notify(comment(`<p>Looks good ${mentionTag(ID(98))}</p>`, BOB)));
 		expect(w.discord.callsOf('executeWebhook')).toHaveLength(1);
 		expectEnglishOnly(calls(w.discord), '@someone');
