@@ -14,10 +14,7 @@ export const archiveRoutes: Route[] = [
 				throw new Refused(400, {}, { error_code: 0, error_message: 'refused' });
 			// Not recorded: archiving an archived item answers 200. No source: neither the probe nor the Community
 			// source, which has no archive route in api/urls/work_item.py, says what Plane does.
-			item.archived_at = context.server.itemTime();
-			// A change of the work item, and so is its return: recorded in 'a work item is found by external id' and 'a closed
-			// work item is archived and brought back'.
-			item.updated_at = context.server.itemTime();
+			context.server.archive(item.id);
 			return ok({ archived_at: item.archived_at });
 		},
 	},

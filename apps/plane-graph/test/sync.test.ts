@@ -47,7 +47,7 @@ async function refresh(w: World, projectId: string | null, key: string) {
 
 /** Plane hides an archived work item: its read is 404. */
 function archive(w: World, key: string) {
-	w.plane.server.items.get(idOf(key))!.archived_at = NOW.toISOString();
+	w.plane.server.archive(idOf(key));
 }
 
 /** Plane drops the `blocks` relation between two work items. */

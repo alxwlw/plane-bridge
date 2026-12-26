@@ -35,7 +35,5 @@ export function setMembers({ server }: FakePlane, ...members: MemberSummary[]): 
 
 /** Archives a work item: reads by id and by key answer 404. */
 export function archive({ server }: FakePlane, workItemId: string): void {
-	const item = server.items.get(workItemId);
-	if (item === undefined) throw new Error(`archive: no work item ${workItemId}`);
-	item.archived_at = '2026-10-07T00:00:00Z';
+	server.archive(workItemId);
 }

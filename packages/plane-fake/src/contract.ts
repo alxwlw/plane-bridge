@@ -143,10 +143,7 @@ export function staged(given: Given | undefined): { server: PlaneServer; world: 
 			external_id: item.external_id ?? null,
 			external_source: item.external_id === undefined ? null : SOURCE,
 		});
-		if (item.archived) {
-			row.archived_at = server.itemTime();
-			row.updated_at = server.itemTime();
-		}
+		if (item.archived) server.archive(row.id);
 		name(ref, row);
 		world.key[ref] = `${project[home]}-${row.sequence_id}`;
 	}

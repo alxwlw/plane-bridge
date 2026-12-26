@@ -414,6 +414,16 @@ describe('work items', () => {
 		expect(item.updated_at > archived).toBe(true);
 	});
 
+	test('the server archives as the route does; a work item nobody has throws', () => {
+		const { server } = seeded();
+		const item = server.addItem({ project: 'p', state: 'st-done' });
+		const made = item.updated_at;
+		server.archive(item.id);
+		expect(item.archived_at! > made).toBe(true);
+		expect(item.updated_at > item.archived_at!).toBe(true);
+		expect(() => server.archive('none')).toThrow('fake Plane has no work item none');
+	});
+
 	test('archive needs a closed state; unarchive needs an archived item', async () => {
 		const { server, http } = seeded();
 		const item = server.addItem({ project: 'p' });

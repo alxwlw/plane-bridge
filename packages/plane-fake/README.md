@@ -45,6 +45,8 @@ server.addComment({ issue: item.id, comment_html: '<p>hello</p>' });
 - Seed a project before what is in it, and its states before its work items. `addItem` without `state` takes the
   default state of the project, else its first one; a work item made before them has an empty one, and a client refuses
   an empty field that it reads.
+- `archive(id)` archives a work item as the route does, whatever its state; a work item the server does not have
+  throws.
 - `createdItems` and `createdComments` are copies of what came through POST, in order; `commentsOf(id)` and
   `linksOf(id)` give the rows of one work item; `activities` holds the answers of agent runs.
 - A project id in `forbidden` stands for one the bot is not a member of: every route under it, and a read by the key

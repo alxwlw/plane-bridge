@@ -162,6 +162,16 @@ export class PlaneServer {
 		return keep(this.modules, { items: [], ...row, id: row.id ?? this.nextId('m') });
 	}
 
+	/** Archives a work item, as the route does; whether its state allows that is for the route to say. */
+	archive(itemId: string): void {
+		const item = this.items.get(itemId);
+		if (item === undefined) throw new Error(`fake Plane has no work item ${itemId}`);
+		item.archived_at = this.itemTime();
+		// A change of the work item, and so is its return: recorded in 'a work item is found by external id' and 'a closed
+		// work item is archived and brought back'.
+		item.updated_at = this.itemTime();
+	}
+
 	/** The comments of a work item, oldest first. */
 	commentsOf(itemId: string): CommentRow[] {
 		return [...this.comments.values()]

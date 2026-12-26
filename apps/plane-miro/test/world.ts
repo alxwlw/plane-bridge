@@ -245,7 +245,9 @@ export const linksOf = ({ server }: FakePlane, workItemId: string) =>
 
 /** Archives a work item: reads do not show it, a create still names it. */
 export function archive({ server }: FakePlane, workItemId: string, at = true): void {
+	if (at) return server.archive(workItemId);
+	// The server has no method for the way back.
 	const item = server.items.get(workItemId);
 	if (item === undefined) throw new Error(`archive: no work item ${workItemId}`);
-	item.archived_at = at ? '2026-10-07T00:00:00Z' : null;
+	item.archived_at = null;
 }
