@@ -317,6 +317,8 @@ export function served(
 		hostname: '127.0.0.1',
 		fetch: async (request) => {
 			const { pathname, search } = new URL(request.url);
+			// Other programs of a machine ask every new port what it is: that is no request of the recorder.
+			if (!pathname.startsWith('/api/')) return new Response(null, { status: 404 });
 			const body = await request.text();
 			await before(plane.asked.length + 1);
 			return plane.fetch(`${ADDRESS}${pathname}${search}`, {
