@@ -153,11 +153,11 @@ export const itemRoutes: Route[] = [
 		handle: ({ server, params }) => {
 			const [, identifier, number] = /^(.+)-(\d+)$/.exec(params.key) ?? [];
 			const project = [...server.projects.values()].find((p) => p.identifier === identifier);
-			// Not an identifier and a number at all: no such route.
-			if (identifier === undefined) throw new Refused(404);
-			// Not recorded: 403 for a project the bot is not in, an unknown identifier too (Community source,
-			// utils/permissions/project.py:98-105).
-			if (project === undefined || server.forbidden.has(project.id)) throw new Refused(403);
+			// An unknown prefix is 404, as is a key that is not one: read on the live Commercial, 2026-12-26
+			// (`ZZNOPE-1`). The Community source would answer 403; the live answer wins.
+			if (project === undefined) throw new Refused(404);
+			// Not recorded: 403 for a project the bot is not in (Community source, utils/permissions/project.py:98-105).
+			if (server.forbidden.has(project.id)) throw new Refused(403);
 
 			const item = [...server.items.values()].find(
 				(i) => i.project === project.id && i.sequence_id === Number(number),

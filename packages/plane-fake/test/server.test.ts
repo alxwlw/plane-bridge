@@ -176,7 +176,7 @@ describe('PlaneServer', () => {
 		expect((await http.listAll(route))[0]).toMatchObject({ name: 'after', labels: ['l1', 'l2'] });
 	});
 
-	test('a project the bot is not in answers 403, and so does an unknown one', async () => {
+	test('a project the bot is not in and an unknown one answer 403; an unknown key prefix 404', async () => {
 		const server = seeded();
 		server.addProject({ id: 'closed', identifier: 'SEC' });
 		server.addItem({ project: 'closed', sequence_id: 4 });
@@ -189,7 +189,7 @@ describe('PlaneServer', () => {
 		expect(await status(path`/work-items/SEC-4/`)).toBe(403);
 		expect(await status(path`/work-items/SEC-99/`)).toBe(403);
 		expect(await status(path`/projects/nope/states/`)).toBe(403);
-		expect(await status(path`/work-items/NOPE-1/`)).toBe(403);
+		expect(await status(path`/work-items/NOPE-1/`)).toBe(404);
 		expect(await status(path`/work-items/word/`)).toBe(404);
 		expect(await status(path`/work-items/SEC-4x/`)).toBe(404);
 		expect(await status(path`/projects/p/work-items/missing/`)).toBe(404);

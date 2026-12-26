@@ -111,7 +111,11 @@ describe('work items', () => {
 		expect((await get('x')).body).toMatchObject({ id: mine.id, assignees: [] });
 		expect((await get('z')).status).toBe(404);
 		// Half of the pair is not a lookup: the list of this project, the other project's item left out.
-		const halves: Record<string, string>[] = [{ external_id: 'x' }, { external_source: 'src' }];
+		const halves: Record<string, string>[] = [
+			{ external_id: 'x' },
+			{ external_source: 'src' },
+			{ external_id: '', external_source: 'src' },
+		];
 		for (const query of halves) {
 			const res = await http.request('GET', path`/projects/p/work-items/`, { query });
 			expect(res.body).toMatchObject({ total_count: 3 });
