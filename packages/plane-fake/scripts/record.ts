@@ -5,7 +5,7 @@
  *
  * It makes two private projects, ZZFAKE and ZZFAKEB, runs every scenario in them, writes the cleaned tapes beside the
  * scenarios and removes the projects, whatever happened in between. Exit code: 0 when every tape is written and the
- * projects are gone, 1 when not, 2 when the environment is not set.
+ * projects are gone, 1 when not, 2 when a variable of the environment is not set or the address is none.
  *
  * It prints names of scenarios, statuses, routes and ids of its own projects: never the key, the address or a text of
  * an answer. The tapes are as JSON.stringify prints them: run oxfmt over them before a commit.
