@@ -145,6 +145,13 @@ describe('маршруты', () => {
 		expect(anonymous.logs).toEqual([]);
 	});
 
+	test('GitHub: тело ровно в 4 MiB принимается', async () => {
+		const w = world();
+		const ping = '{"zen":"z"}'.padEnd(MAX_BODY_BYTES);
+		const res = await w.handler(githubRequest('ping', ping));
+		expect([res.status, await res.text()]).toEqual([200, 'ok']);
+	});
+
 	test('заявленный content-length больше лимита → 413 без чтения тела', async () => {
 		const w = world();
 		const oversize = { 'content-length': String(MAX_BODY_BYTES + 1) };
