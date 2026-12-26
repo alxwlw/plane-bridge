@@ -66,8 +66,8 @@ describe('a run', () => {
 						plays++;
 					}
 			expect(problems).toEqual([]);
-			// The scenarios as the applications list them, a shared one once for each that has it. A literal on purpose: one
-			// dropped from the `sets` of an application, or listed twice, shows nowhere else.
+			// The scenarios as the applications list them, a shared one once for each that has it. A literal on purpose: a
+			// shared one dropped from the `sets` of an application, or one listed twice, shows nowhere else.
 			expect(plays).toBe(54);
 			const text = JSON.stringify([...tapes.values()]);
 			expect(PRIVATE.filter((word) => text.includes(word))).toEqual([]);
@@ -249,6 +249,24 @@ describe('when something fails', () => {
 					: made && listing(a)
 						? Response.json([{ id: 'theirs', identifier: 'ZZFAKE' }])
 						: undefined,
+		],
+		[
+			'the answer is a refusal and the identifier is listed',
+			[],
+			(a, made) =>
+				making(a)
+					? refused(409)
+					: made && listing(a)
+						? Response.json([{ id: 'theirs', identifier: 'ZZFAKE' }])
+						: undefined,
+		],
+		[
+			'the answer names another identifier',
+			[],
+			(a) =>
+				making(a)
+					? Response.json({ id: 'theirs', identifier: 'SECRET' }, { status: 201 })
+					: undefined,
 		],
 		[
 			'the answer is no creation and it is not listed',

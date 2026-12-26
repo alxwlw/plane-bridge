@@ -161,7 +161,8 @@ export async function liveStage(
 				body: { name: identifier, identifier, network: 0, module_view: true },
 			});
 			id = str(body, 'id');
-			if (status !== 201 || before.some((row) => row.id === id))
+			const theirs = optStr(body, 'identifier') !== identifier || before.some((row) => row.id === id);
+			if (status !== 201 || theirs)
 				throw new Told(`Plane answered ${status} to POST /projects/, and not with a new project`);
 		} catch (error) {
 			doubtful.push(...(await madeAnyway(identifier, error)));
@@ -183,10 +184,14 @@ export async function liveStage(
 	/** Plane may have made a project and not said so. It is named, not removed: that it is ours is a guess. */
 	const madeAnyway = async (identifier: string, error: unknown): Promise<string[]> => {
 		const rows = await http.listAll(path`/projects/`).catch(() => null);
+		const status = error instanceof PlaneApiError ? error.status : 0;
+		// A refusal made nothing: a project of this identifier is then somebody else's. It cannot follow a POST of this
+		// run that Plane did: one is sent again after a 401 or a 429 only, and those refuse before anything is done.
+		if (status >= 400 && status < 500 && rows !== null) return [];
 		const found = rows?.filter((row) => row.identifier === identifier) ?? [];
 		if (found.length > 0) return found.map((row) => optStr(row, 'id') ?? identifier);
 		// From 500 on it may come from a gateway that stopped waiting while Plane went on.
-		const answered = error instanceof PlaneApiError && error.status !== 0 && error.status < 500;
+		const answered = status !== 0 && status < 500;
 		return rows === null || !(answered || error instanceof Told) ? [identifier] : [];
 	};
 
