@@ -183,7 +183,8 @@ describe('handlePullRequest', () => {
 	});
 
 	// The 404 is canned: live Plane keeps it for an archived work item, yet takes a link of one as of an open one
-	// (Community source, not probed). A deleted one is 403 (DX-330).
+	// (Community source, not probed). A deleted one is taken to be 403 (DX-330), not recorded for a new link: the
+	// fake takes it from the other routes under a work item.
 	test('задача исчезла между чтением и ссылкой (404) — ключ пропущен с предупреждением', async () => {
 		const w = deliveryWorld();
 		w.item('ENG-1', 'In Progress');

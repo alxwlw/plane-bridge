@@ -66,7 +66,8 @@ const link = { url: 'https://miro.com/app/board/uXjVexample1=/', title: 'Miro: �
 // - the display name of a member, asserted only as not blank, and the picture;
 // - botUserId, which no scenario asks for;
 // - the choice among several comments or links: a scenario has one where it matters.
-// The rest of this file holds these, and rows and answers no recording has.
+// The rest of this file holds the others (the bullet on the 404 names its own holders), and rows and answers no
+// recording has.
 describe('PlaneClient: запись', () => {
 	test('updateDescription: 404 → PlaneApiError, а не тихий успех', async () => {
 		const { client } = stub([{ status: 404 }]);
@@ -204,7 +205,7 @@ describe('PlaneClient: чтение', () => {
 	});
 });
 
-describe('PlaneClient: one row among several', () => {
+describe('PlaneClient: одна строка среди нескольких', () => {
 	const seeded = () => {
 		const plane = new FakePlane();
 		plane.server.addProject({ id: 'p1', identifier: 'LAB' });
@@ -212,7 +213,7 @@ describe('PlaneClient: one row among several', () => {
 		return plane;
 	};
 
-	test('findCommentByExternalId gives the id of the comment that carries the external id', async () => {
+	test('findCommentByExternalId отдаёт id комментария, у которого этот external id', async () => {
 		const plane = seeded();
 		for (const [id, externalId] of [
 			['c-before', 'before'],
@@ -230,7 +231,7 @@ describe('PlaneClient: one row among several', () => {
 		});
 	});
 
-	test('createLink finds a repeated url among the links of the work item', async () => {
+	test('createLink находит повторный url среди ссылок задачи', async () => {
 		const plane = seeded();
 		const at = (n: number) => ({ url: `https://example.com/${n}`, title: `${n}` });
 		for (const n of [1, 2, 3]) expect(await plane.createLink('p1', 'w1', at(n))).toBe('created');

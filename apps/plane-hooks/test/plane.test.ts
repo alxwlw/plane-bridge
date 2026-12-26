@@ -237,9 +237,11 @@ describe('PlaneClient: релизы', () => {
 			{ status: 201, body: { id: 'r1' } },
 			{ status: 409, body: { error: 'exists', id: 'r1' } },
 		]);
-		expect(await client.createRelease(release)).toEqual({ id: 'r1', created: true });
-		expect(calls[0]).toMatchObject({ url: `${ROOT}/releases/`, method: 'POST', body: release });
-		expect(await client.createRelease(release)).toEqual({ id: 'r1', created: false });
+		// The source is the caller's: not the one this file uses everywhere else.
+		const other = { ...release, external_source: 'manual-deploy' };
+		expect(await client.createRelease(other)).toEqual({ id: 'r1', created: true });
+		expect(calls[0]).toMatchObject({ url: `${ROOT}/releases/`, method: 'POST', body: other });
+		expect(await client.createRelease(other)).toEqual({ id: 'r1', created: false });
 	});
 
 	test('changelog: PATCH /releases/{id}/changelog/ с description_html', async () => {

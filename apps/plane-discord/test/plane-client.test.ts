@@ -72,7 +72,8 @@ const workItemRow = {
 //   read from this call) and the bot mention tests of the notify tests (`comment_html`);
 // - the external source and id of a comment read by id, one value each: the test of an empty `external_id` here;
 // - createRunActivity and botUserId, which no scenario asks for;
-// - which row of a list is the wanted comment or work item of a module: this file alone.
+// - which row of a list is the wanted comment or work item of a module: this file, with the wanted row in the middle;
+//   the modules scenario catches «only the last row» of a module too.
 // The rest of this file holds these, and rows no recording has.
 describe('PlaneClient: чего нет в записях', () => {
 	test('createRunActivity: POST runs/{id}/activities/ с type response и body', async () => {

@@ -197,7 +197,7 @@ async function archiveSection(doneId: string | undefined): Promise<void> {
 		archived.status === 200 && archivedAtOf(archived.body) === 'string',
 	);
 
-	// The rows below pin what test/fake-plane.ts does with an archived item.
+	// The rows below pin what packages/plane-fake does with an archived item.
 	const detail = await call('GET', detailPath);
 	row('14', 'archived: GET detail', '404', `${detail.status}`, detail.status === 404);
 

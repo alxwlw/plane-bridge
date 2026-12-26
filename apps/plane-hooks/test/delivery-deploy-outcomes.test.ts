@@ -231,7 +231,8 @@ describe('handleDeploy: ignored, релиз, сбои', () => {
 	});
 
 	// The 404 is canned: live Plane keeps it for an archived work item, yet takes a comment on one all the same
-	// (scripts/probe-plane.ts, row 14). A deleted one is 403 (DX-330).
+	// (scripts/probe-plane.ts, row 14). A deleted one is taken to be 403 (DX-330), not recorded for a new comment:
+	// the fake takes it from the other routes under a work item.
 	test('задача исчезла между чтением и комментарием (404) — пропущена, остальные доставлены', async () => {
 		const w = deliveryWorld();
 		w.gh.commit('a0', [], 'init');
