@@ -7,7 +7,16 @@ import { handleCommentLinks, handleLinkCreated } from '../src/links.ts';
 import { MiroApiError, MiroNotConnected } from '../src/miro/rest.ts';
 import { type PlaneEvent, parsePlaneDelivery } from '../src/plane/webhook.ts';
 import { fixture } from './fixtures.ts';
-import { BOARD, cardUrl, gateCreateAppCard, seedItem, synced, world, linksOf, archive } from './world.ts';
+import {
+	BOARD,
+	cardUrl,
+	gateCreateAppCard,
+	seedItem,
+	synced,
+	world,
+	linksOf,
+	archive,
+} from './world.ts';
 
 type Commented = Extract<PlaneEvent, { kind: 'comment.created' }>;
 type Linked = Extract<PlaneEvent, { kind: 'link.created' }>;
@@ -280,18 +289,21 @@ describe('handleCommentLinks', () => {
 		expect(w.miro.cardsOn(BOARD2)).toHaveLength(1);
 	});
 
-	test.failing('задача пропала, пока ставилась карточка → строки link.card_placed нет, исключения нет (DX-330)', async () => {
-		const w = setup();
-		// after the link: Plane refuses the link of a deleted item too, and this is about the read
-		const link = w.plane.createLink.bind(w.plane);
-		w.plane.createLink = async (projectId, workItemId, body) => {
-			const made = await link(projectId, workItemId, body);
-			w.plane.server.items.delete('w1');
-			return made;
-		};
-		await handleCommentLinks(w.rt, w.store, commented(href(BOARD)), w.log);
-		expect(w.logs).toEqual([]);
-	});
+	test.failing(
+		'задача пропала, пока ставилась карточка → строки link.card_placed нет, исключения нет (DX-330)',
+		async () => {
+			const w = setup();
+			// after the link: Plane refuses the link of a deleted item too, and this is about the read
+			const link = w.plane.createLink.bind(w.plane);
+			w.plane.createLink = async (projectId, workItemId, body) => {
+				const made = await link(projectId, workItemId, body);
+				w.plane.server.items.delete('w1');
+				return made;
+			};
+			await handleCommentLinks(w.rt, w.store, commented(href(BOARD)), w.log);
+			expect(w.logs).toEqual([]);
+		},
+	);
 
 	test('задача ушла в архив, пока ставилась карточка → строки link.card_placed нет, исключения нет', async () => {
 		const w = setup();

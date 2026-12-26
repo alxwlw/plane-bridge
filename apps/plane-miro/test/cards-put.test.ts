@@ -3,7 +3,19 @@ import { Database } from 'bun:sqlite';
 
 import { Cards, type Spot } from '../src/cards.ts';
 import { MiroApiError } from '../src/miro/rest.ts';
-import { BOARD, cardUrl, frame, gateCreateAppCard, seedItem, sticky, synced, type World, world, linksOf, archive } from './world.ts';
+import {
+	BOARD,
+	cardUrl,
+	frame,
+	gateCreateAppCard,
+	seedItem,
+	sticky,
+	synced,
+	type World,
+	world,
+	linksOf,
+	archive,
+} from './world.ts';
 
 const BOARD2 = 'uXjVb2=';
 
@@ -229,18 +241,21 @@ describe('put: the item meanwhile', () => {
 		expect(calls(w, 'updateAppCard')).toBe(1);
 	});
 
-	test.failing('the item vanished while the card was being placed: null, no write (DX-330)', async () => {
-		const w = setup();
-		// after the link: Plane refuses the link of a deleted item too, and this is about the read
-		const link = w.plane.createLink.bind(w.plane);
-		w.plane.createLink = async (projectId, workItemId, body) => {
-			const made = await link(projectId, workItemId, body);
-			w.plane.server.items.delete('w1');
-			return made;
-		};
-		expect(await put(w, ofSticker(w))).toBeNull();
-		expect(w.miro.calls).not.toContain('updateAppCard');
-	});
+	test.failing(
+		'the item vanished while the card was being placed: null, no write (DX-330)',
+		async () => {
+			const w = setup();
+			// after the link: Plane refuses the link of a deleted item too, and this is about the read
+			const link = w.plane.createLink.bind(w.plane);
+			w.plane.createLink = async (projectId, workItemId, body) => {
+				const made = await link(projectId, workItemId, body);
+				w.plane.server.items.delete('w1');
+				return made;
+			};
+			expect(await put(w, ofSticker(w))).toBeNull();
+			expect(w.miro.calls).not.toContain('updateAppCard');
+		},
+	);
 
 	test('the item archived while the card was being placed: null, no write', async () => {
 		const w = setup();

@@ -4,7 +4,18 @@ import { describe, expect, test } from 'bun:test';
 import { bindItem, type BindRequest, convertItems } from '../src/convert.ts';
 import { MiroApiError } from '../src/miro/rest.ts';
 import { FakePlane } from './fake-plane.ts';
-import { BOARD, cardUrl, gateCreateAppCard, MIRO_WRITES, seedItem, sticky, synced, world, linksOf, archive } from './world.ts';
+import {
+	BOARD,
+	cardUrl,
+	gateCreateAppCard,
+	MIRO_WRITES,
+	seedItem,
+	sticky,
+	synced,
+	world,
+	linksOf,
+	archive,
+} from './world.ts';
 
 const bind = (over: Partial<BindRequest> = {}): BindRequest => ({
 	boardId: BOARD,
@@ -40,14 +51,16 @@ describe('bindItem', () => {
 			},
 		});
 		expect(w.plane.server.createdItems).toEqual([]);
-		expect(w.plane.server.createdComments.map((c) => [
+		expect(
+			w.plane.server.createdComments.map((c) => [
 				c.issue,
 				{
 					comment_html: c.comment_html,
 					external_id: c.external_id,
 					external_source: c.external_source,
 				},
-			])).toEqual([
+			]),
+		).toEqual([
 			[
 				'w-ex',
 				{
@@ -126,10 +139,12 @@ describe('bindItem', () => {
 		expect(
 			(await bindItem(after.rt, after.store, bind({ workItemId: 'w-two' }), after.log)).ok,
 		).toBe(true);
-		expect([...after.plane.server.comments.values()].map((c) => [c.issue, c.comment_html])).toEqual([
-			['w-ex', '<p>С доски Miro (Аня):</p><p>Первый стикер</p>'],
-			['w-two', '<p>С доски Miro (Аня):</p><p>Первый стикер</p>'],
-		]);
+		expect([...after.plane.server.comments.values()].map((c) => [c.issue, c.comment_html])).toEqual(
+			[
+				['w-ex', '<p>С доски Miro (Аня):</p><p>Первый стикер</p>'],
+				['w-two', '<p>С доски Miro (Аня):</p><p>Первый стикер</p>'],
+			],
+		);
 		expect(after.miro.item(BOARD, '101')).toBeNull();
 	});
 
@@ -185,18 +200,21 @@ describe('bindItem', () => {
 		expect(w.miro.item(BOARD, '109')).toBeNull();
 	});
 
-	test.failing('задачи нет (или она в другом проекте) → not_found, на доске ничего (DX-330)', async () => {
-		const w = withItem();
-		for (const over of [{ workItemId: 'nope' }, { projectId: 'p-arch' }]) {
-			expect(await bindItem(w.rt, w.store, bind(over), w.log)).toEqual({
-				itemId: '101',
-				ok: false,
-				error: 'not_found',
-			});
-		}
-		expect(w.store.getSource('acme', BOARD, '101')).toBeNull();
-		expect(w.miro.calls.filter((c) => MIRO_WRITES.includes(c))).toEqual([]);
-	});
+	test.failing(
+		'задачи нет (или она в другом проекте) → not_found, на доске ничего (DX-330)',
+		async () => {
+			const w = withItem();
+			for (const over of [{ workItemId: 'nope' }, { projectId: 'p-arch' }]) {
+				expect(await bindItem(w.rt, w.store, bind(over), w.log)).toEqual({
+					itemId: '101',
+					ok: false,
+					error: 'not_found',
+				});
+			}
+			expect(w.store.getSource('acme', BOARD, '101')).toBeNull();
+			expect(w.miro.calls.filter((c) => MIRO_WRITES.includes(c))).toEqual([]);
+		},
+	);
 
 	test('запрос называет скрытый проект → unknown_project, Plane и теги не спрашивают', async () => {
 		const w = withItem();

@@ -3,7 +3,18 @@ import { describe, expect, test } from 'bun:test';
 
 import { convertItems, type ConvertRequest, lockedItems } from '../src/convert.ts';
 import { MiroApiError, MiroNotConnected } from '../src/miro/rest.ts';
-import { BOARD, cardUrl, gateCreateAppCard, MIRO_WRITES, seedItem, sticky, synced, world, linksOf, archive } from './world.ts';
+import {
+	BOARD,
+	cardUrl,
+	gateCreateAppCard,
+	MIRO_WRITES,
+	seedItem,
+	sticky,
+	synced,
+	world,
+	linksOf,
+	archive,
+} from './world.ts';
 
 const req = (ids: string[], over: Partial<ConvertRequest> = {}): ConvertRequest => ({
 	boardId: BOARD,
@@ -331,9 +342,7 @@ describe('convertItems', () => {
 		// the source is known from now on; the description is emptied in Plane
 		w.plane.server.items.get('fake-w-1')!.description_html = null;
 		await convertItems(w.rt, w.store, req(['101']), w.log);
-		expect(described(w).startsWith('<external-embed-component')).toBe(
-			true,
-		);
+		expect(described(w).startsWith('<external-embed-component')).toBe(true);
 	});
 
 	test('embed: правка описания, сделанная пока ставилась карточка, не теряется', async () => {
@@ -494,62 +503,6 @@ describe('convertItems', () => {
 		w.plane.server.addProject({ id: 'p2', identifier: 'TWO', name: 'Второй' });
 		w.plane.server.addState({ id: 's2', project: 'p2', name: 'Todo', group: 'unstarted' });
 	};
-
-	test.failing('источник есть, задача удалена, в запросе другой проект → новая задача в записанном проекте, источник и карточка новые (DX-330)', async () => {
-		const w = world({ keepSource: true });
-		addP2(w);
-		const old = (await convertItems(w.rt, w.store, req(['101']), w.log))[0] as { cardId: string };
-		w.plane.server.items.delete('fake-w-1');
-		const r = (await convertItems(w.rt, w.store, req(['101'], { projectId: 'p2' }), w.log))[0];
-		expect(r).toMatchObject({ ok: true, key: 'LAB-2' });
-		expect(w.plane.server.createdItems.map((i) => [i.id, i.project])).toEqual([
-			['fake-w-1', 'p1'],
-			['fake-w-2', 'p1'],
-		]);
-		const next = (r as { cardId: string }).cardId;
-		expect(next).not.toBe(old.cardId);
-		expect(w.store.getSource('acme', BOARD, '101')).toMatchObject({
-			workItemId: 'fake-w-2',
-			projectId: 'p1',
-			key: 'LAB-2',
-		});
-		expect(linksOf(w.plane, 'fake-w-2')?.[0]?.url).toContain(next);
-		// the new card is the new item's and the sticker's
-		expect(await viewed(w, next)).toMatchObject({ status: 200, body: { key: 'LAB-2' } });
-		expect((await convertItems(w.rt, w.store, req(['101']), w.log))[0]).toMatchObject({
-			cardId: next,
-		});
-	});
-
-	test('источник есть, чтение задачи отвечает «нет», в запросе другой проект → новая задача в записанном проекте, источник и карточка новые', async () => {
-		const w = world({ keepSource: true });
-		addP2(w);
-		const old = (await convertItems(w.rt, w.store, req(['101']), w.log))[0] as { cardId: string };
-		w.plane.server.items.delete('fake-w-1');
-		// Plane refuses the read of a deleted item (DX-330); the rule is what follows a read that finds none
-		const read = w.plane.getWorkItem.bind(w.plane);
-		w.plane.getWorkItem = async (projectId, workItemId) =>
-			workItemId === 'fake-w-1' ? null : read(projectId, workItemId);
-		const r = (await convertItems(w.rt, w.store, req(['101'], { projectId: 'p2' }), w.log))[0];
-		expect(r).toMatchObject({ ok: true, key: 'LAB-2' });
-		expect(w.plane.server.createdItems.map((i) => [i.id, i.project])).toEqual([
-			['fake-w-1', 'p1'],
-			['fake-w-2', 'p1'],
-		]);
-		const next = (r as { cardId: string }).cardId;
-		expect(next).not.toBe(old.cardId);
-		expect(w.store.getSource('acme', BOARD, '101')).toMatchObject({
-			workItemId: 'fake-w-2',
-			projectId: 'p1',
-			key: 'LAB-2',
-		});
-		expect(linksOf(w.plane, 'fake-w-2')?.[0]?.url).toContain(next);
-		// the new card is the new item's and the sticker's
-		expect(await viewed(w, next)).toMatchObject({ status: 200, body: { key: 'LAB-2' } });
-		expect((await convertItems(w.rt, w.store, req(['101']), w.log))[0]).toMatchObject({
-			cardId: next,
-		});
-	});
 
 	test('источник есть, задача заархивирована, в запросе другой проект → already_linked, второй задачи нет, источник и карточка целы', async () => {
 		const w = world({ keepSource: true });

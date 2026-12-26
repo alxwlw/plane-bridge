@@ -5,7 +5,18 @@ import { createApi } from '../src/api.ts';
 import { MiroApiError, MiroNotConnected } from '../src/miro/rest.ts';
 import { PlaneAuthError } from '../src/plane/auth.ts';
 import { createRuntime } from '../src/runtime.ts';
-import { BOARD, jwt, MIRO_WRITES, NOW_SEC, placed, seedItem, type World, world, linksOf, archive } from './world.ts';
+import {
+	BOARD,
+	jwt,
+	MIRO_WRITES,
+	NOW_SEC,
+	placed,
+	seedItem,
+	type World,
+	world,
+	linksOf,
+	archive,
+} from './world.ts';
 
 /**
  * A card of the work item, put on `w`'s board by a world over the same database, Plane and board: the caches of
@@ -609,13 +620,9 @@ describe('POST /miro/api/bind', () => {
 		const w = world();
 		seedItem(w.plane, 'w-ex');
 		archive(w.plane, 'w-ex');
-		expect(
-			(
-				await json(
-					await w.call('POST', '/miro/api/bind', { body: body() }),
-				)
-			).body,
-		).toEqual({ result: { itemId: '101', ok: false, error: 'not_found' } });
+		expect((await json(await w.call('POST', '/miro/api/bind', { body: body() }))).body).toEqual({
+			result: { itemId: '101', ok: false, error: 'not_found' },
+		});
 	});
 
 	test('плохие поля → 400; скрытый проект → unknown_project; доска не видна → 409', async () => {

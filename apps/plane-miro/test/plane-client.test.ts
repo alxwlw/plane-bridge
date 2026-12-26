@@ -62,72 +62,15 @@ const workItemRow = {
 };
 const link = { url: 'https://miro.com/app/board/uXjVexample1=/', title: 'Miro: Доска' };
 
-describe('PlaneClient: создание и запись', () => {
-	test('createWorkItem: 201 → created true; 409 → created false и id существующей', async () => {
-		const item = {
-			name: 'n',
-			description_html: '<p>d</p>',
-			external_id: 'b1:i1',
-			external_source: 'miro',
-		};
-		const { calls, client } = stub([
-			{ status: 201, body: { id: 'w1' } },
-			{ status: 409, body: { id: 'w-old', error: 'exists' } },
-		]);
-		expect(await client.createWorkItem('p1', item)).toEqual({ id: 'w1', created: true });
-		expect(await client.createWorkItem('p1', item)).toEqual({ id: 'w-old', created: false });
-		expect(calls[0]?.method).toBe('POST');
-		expect(calls[0]?.url).toBe(`${ROOT}/projects/p1/work-items/`);
-		expect(calls[0]?.body).toEqual(item);
-	});
-
-	test('createComment: URL и тело; 409 → created false', async () => {
-		const comment = { comment_html: '<p>c</p>', external_id: 'm1', external_source: 'miro' };
-		const { calls, client } = stub([{ status: 409, body: { id: 'c0' } }]);
-		expect(await client.createComment('p1', 'w1', comment)).toEqual({ id: 'c0', created: false });
-		expect(calls[0]?.url).toBe(`${ROOT}/projects/p1/work-items/w1/comments/`);
-		expect(calls[0]?.body).toEqual(comment);
-	});
-
-	test('updateDescription: PATCH work-items/<id>/ c description_html', async () => {
-		const { calls, client } = stub([{ status: 200, body: workItemRow }]);
-		await client.updateDescription('p1', 'w1', '<p>x</p>');
-		expect(calls).toHaveLength(1);
-		expect(calls[0]?.method).toBe('PATCH');
-		expect(calls[0]?.url).toBe(`${ROOT}/projects/p1/work-items/w1/`);
-		expect(calls[0]?.body).toEqual({ description_html: '<p>x</p>' });
-	});
-
+// Most of the client is held by test/plane-contract.test.ts: the shared scenarios and those of this application. They
+// leave a 404 of a read by id loose (the tests of an archived work item hold it: bind, card and links) and assert neither
+// the identifier, name and `archived_at` of a project nor the display name and picture of a member: those are here, with
+// rows and answers no recording has.
+describe('PlaneClient: запись', () => {
 	test('updateDescription: 404 → PlaneApiError, а не тихий успех', async () => {
 		const { client } = stub([{ status: 404 }]);
 		const err = await failure(client.updateDescription('p1', 'gone', '<p>x</p>'));
 		expect((err as PlaneApiError).status).toBe(404);
-	});
-
-	test('createLink: 201 → created, тело {url, title}', async () => {
-		const { calls, client } = stub([{ status: 201, body: { id: 'l1' } }]);
-		expect(await client.createLink('p1', 'w1', link)).toBe('created');
-		expect(calls).toHaveLength(1);
-		expect(calls[0]?.method).toBe('POST');
-		expect(calls[0]?.url).toBe(`${ROOT}/projects/p1/work-items/w1/links/`);
-		expect(calls[0]?.body).toEqual(link);
-	});
-
-	test('createLink: 400 и такой URL уже есть в списке → exists', async () => {
-		const { calls, client } = stub([
-			{ status: 400, body: { error: 'url exists' } },
-			{
-				status: 200,
-				body: [
-					{ id: 'l0', url: 'https://other.example.com/' },
-					{ id: 'l1', url: link.url },
-				],
-			},
-		]);
-		expect(await client.createLink('p1', 'w1', link)).toBe('exists');
-		expect(calls[1]?.method).toBe('GET');
-		expect(calls[1]?.url).toBe(`${ROOT}/projects/p1/work-items/w1/links/?per_page=100`);
-		expect(calls).toHaveLength(2);
 	});
 
 	test('createLink: 400, а URL в списке нет → PlaneApiError 400', async () => {
@@ -150,34 +93,6 @@ describe('PlaneClient: создание и запись', () => {
 });
 
 describe('PlaneClient: чтение', () => {
-	test('getWorkItem: 404 → null; найденная задача разобрана без priority', async () => {
-		const { calls, client } = stub([
-			{ status: 404, raw: '<html>gone</html>' },
-			{ status: 200, body: workItemRow },
-		]);
-		expect(await client.getWorkItem('p1', 'gone')).toBeNull();
-		expect(await client.getWorkItem('p1', 'w1')).toEqual({
-			id: 'w1',
-			projectId: 'p1',
-			sequenceId: 40,
-			name: 'Task',
-			stateId: 's1',
-			assignees: ['u1', 'u2'],
-			descriptionHtml: '<p>d</p>',
-		});
-		expect(calls[1]?.url).toBe(`${ROOT}/projects/p1/work-items/w1/`);
-	});
-
-	test('getWorkItemByKey: 404 → null; найденная задача разобрана', async () => {
-		const { calls, client } = stub([
-			{ status: 404, raw: '<html>not found</html>' },
-			{ status: 200, body: workItemRow },
-		]);
-		expect(await client.getWorkItemByKey('NOPE-1')).toBeNull();
-		expect((await client.getWorkItemByKey('LAB-40'))?.sequenceId).toBe(40);
-		expect(calls[0]?.url).toBe(`${ROOT}/work-items/NOPE-1/`);
-	});
-
 	test('searchWorkItems: ответ пробы → ключ из идентификатора проекта и номера', async () => {
 		const { calls, client } = stub([{ status: 200, body: apiFixture('plane-search') }]);
 		const hits = await client.searchWorkItems('x y');
@@ -235,35 +150,6 @@ describe('PlaneClient: чтение', () => {
 		expect((await client.searchWorkItems('q'))[0]?.key).toBe('LAB-40');
 	});
 
-	test('findCommentByExternalId: из списка берётся строка со своим source и одним из id', async () => {
-		const { calls, client } = stub([
-			{
-				status: 200,
-				body: {
-					results: [
-						{ id: 'c1', external_source: 'miro', external_id: 'other' },
-						{ id: 'c2', external_source: 'github', external_id: 'm1' },
-						{ id: 'c3', external_source: 'miro', external_id: 'm1' },
-					],
-					next_page_results: false,
-				},
-			},
-		]);
-		expect(await client.findCommentByExternalId('p1', 'w1', 'miro', ['w1:m1', 'm1'])).toEqual({
-			id: 'c3',
-		});
-		expect(calls.map((c) => c.url)).toEqual([
-			`${ROOT}/projects/p1/work-items/w1/comments/?per_page=100`,
-		]);
-	});
-
-	test('findCommentByExternalId: нет такого → null', async () => {
-		const { client } = stub([
-			{ status: 200, body: [{ id: 'c1', external_id: 'a', external_source: 'miro' }] },
-		]);
-		expect(await client.findCommentByExternalId('p1', 'w1', 'miro', ['zzz'])).toBeNull();
-	});
-
 	test('botUserId спрашивает установку тенанта', async () => {
 		const { calls, client } = stub([
 			{ status: 200, body: [{ id: 'inst-1', app_bot: 'bot-1', status: 'x' }] },
@@ -275,7 +161,7 @@ describe('PlaneClient: чтение', () => {
 		expect(calls[0]?.headers.Authorization).toBe('Bearer tok');
 	});
 
-	test('listProjects, listStates, listMembers: поля переименованы (display_name → displayName), archived по archived_at', async () => {
+	test('listProjects и listMembers: name и archived по archived_at (и без поля); картинка из avatar_url, иначе из avatar', async () => {
 		const { calls, client } = stub([
 			{
 				status: 200,
@@ -285,7 +171,6 @@ describe('PlaneClient: чтение', () => {
 					{ id: 'p3', identifier: 'NEW', name: 'New' },
 				],
 			},
-			{ status: 200, body: { results: [{ id: 's1', name: 'Done', group: 'completed' }] } },
 			{
 				status: 200,
 				body: [
@@ -307,7 +192,6 @@ describe('PlaneClient: чтение', () => {
 			{ id: 'p2', identifier: 'OLD', name: 'Old', archived: true },
 			{ id: 'p3', identifier: 'NEW', name: 'New', archived: false },
 		]);
-		expect(await client.listStates('p1')).toEqual([{ id: 's1', name: 'Done', group: 'completed' }]);
 		expect(await client.listMembers()).toEqual([
 			{ id: 'u1', displayName: 'ann', avatarUrl: null },
 			{ id: 'u2', displayName: 'bo', avatarUrl: 'https://cdn.example.com/a.png' },
@@ -315,8 +199,7 @@ describe('PlaneClient: чтение', () => {
 			{ id: 'u4', displayName: 'di', avatarUrl: null },
 			{ id: 'u5', displayName: 'ed', avatarUrl: '/media/e.png' },
 		]);
-		expect(calls[1]?.url).toBe(`${ROOT}/projects/p1/states/?per_page=100`);
-		expect(calls[2]?.url).toBe(`${ROOT}/members/?per_page=100`);
+		expect(calls[1]?.url).toBe(`${ROOT}/members/?per_page=100`);
 	});
 });
 

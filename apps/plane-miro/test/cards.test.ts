@@ -21,7 +21,14 @@ function row(w: World) {
 
 /** The pass for work item w1 as Plane has it now, with `over` on top. */
 function snapshot(w: World, over: Over = {}) {
-	const { id, project: projectId, sequence_id: sequenceId, name, state: stateId, assignees } = row(w);
+	const {
+		id,
+		project: projectId,
+		sequence_id: sequenceId,
+		name,
+		state: stateId,
+		assignees,
+	} = row(w);
 	const stored = { id, projectId, sequenceId, name, stateId, assignees: [...assignees] };
 	const pass = w.rt.visible({ ...stored, ...over });
 	if (pass === null) throw new Error('hidden');
@@ -275,7 +282,10 @@ describe('retire', () => {
 
 describe('what the card shows', () => {
 	/** Puts the card of w1, changes the item and refreshes; the card as the board has it. */
-	async function shown(over: { state?: string; name?: string; assignees?: string[] }, before: (w: World) => void = () => {}) {
+	async function shown(
+		over: { state?: string; name?: string; assignees?: string[] },
+		before: (w: World) => void = () => {},
+	) {
 		const w = world();
 		seedItem(w.plane, 'w1', { name: 'Сделать' });
 		before(w);
