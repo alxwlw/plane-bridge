@@ -10,7 +10,7 @@ const newItem = (externalId: string) => ({
 
 function seeded() {
 	const plane = new FakePlane();
-	plane.projects = [{ id: 'p1', identifier: 'LAB', name: 'Ops' }];
+	plane.projects = [{ id: 'p1', identifier: 'LAB', name: 'Ops', archived: false }];
 	plane.states.set('p1', [{ id: 's1', name: 'Todo', group: 'unstarted' }]);
 	return plane;
 }

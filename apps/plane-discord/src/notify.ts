@@ -10,21 +10,12 @@ import { isRetryable } from '@alxwlw/plane-kit/queue';
 import type { ChannelRoute, EventKind, Tenant } from './config.ts';
 import type { Delivery, Poster } from './discord/poster.ts';
 import { type Messages, messages } from './i18n.ts';
-import type { MemberSummary, PlaneApi, ProjectSummary, StateSummary } from './plane/client.ts';
 import type { PlaneEvent } from './plane/webhook.ts';
-import { planeHtmlToDiscord, planeMentions, type UserMap, workItemKey } from './text.ts';
+import type { TenantRuntime } from './runtime.ts';
+import { planeHtmlToDiscord, planeMentions } from './text.ts';
 import type { ThreadLinks } from './thread-links.ts';
-import { isHidden, isItemHidden, isItemHiddenById, mentionOwner } from './visibility.ts';
+import { mentionOwner, type VisibleItem } from './visibility.ts';
 
-export type TenantRuntime = {
-	tenant: Tenant;
-	plane: PlaneApi;
-	users: UserMap;
-	/** `refresh: true` bypasses a cached answer (the caller missed an id: a project or state created after the load). */
-	projects: (opts?: { refresh?: boolean }) => Promise<ProjectSummary[]>;
-	states: (projectId: string, opts?: { refresh?: boolean }) => Promise<StateSummary[]>;
-	members: () => Promise<MemberSummary[]>;
-};
 export type NotifyDeps = {
 	runtimes: ReadonlyMap<string, TenantRuntime>;
 	links: ThreadLinks;
@@ -35,18 +26,9 @@ export type NotifyDeps = {
 	log: Log;
 };
 
-type Item = { id: string; projectId: string; sequenceId: number; name: string };
+type Item = VisibleItem & { sequenceId: number; name: string };
 
 const QUOTE_MAX = 1000;
-
-/** A project missing from the cached list may be new: ask again, past the cache, before giving up. */
-async function findProject(
-	rt: TenantRuntime,
-	projectId: string,
-): Promise<ProjectSummary | undefined> {
-	const hit = (await rt.projects()).find((p) => p.id === projectId);
-	return hit ?? (await rt.projects({ refresh: true })).find((p) => p.id === projectId);
-}
 
 /**
  * An avatar is an https URL: an absolute one as is, or a path from the root of the Plane instance
@@ -98,36 +80,41 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 	/** Channels of the project (and of the item's modules) that take `kind`; modules are asked only if the map has some. */
 	async function channelsFor(
 		rt: TenantRuntime,
-		projectId: string,
-		workItemId: string,
+		item: VisibleItem,
 		kind: EventKind,
 	): Promise<ChannelRoute[]> {
 		const moduleIds = [
 			...new Set(
 				rt.tenant.channels.flatMap((r) =>
-					r.projectId === projectId && r.moduleId !== null ? [r.moduleId] : [],
+					r.projectId === item.projectId && r.moduleId !== null ? [r.moduleId] : [],
 				),
 			),
 		];
 		const inModules =
-			moduleIds.length > 0
-				? await rt.plane.getWorkItemModules(projectId, workItemId, moduleIds)
-				: [];
-		return routesFor(rt.tenant, projectId, inModules).filter((r) => r.events.includes(kind));
+			moduleIds.length > 0 ? await rt.plane.getWorkItemModules(item, moduleIds) : [];
+		return routesFor(rt.tenant, item.projectId, inModules).filter((r) => r.events.includes(kind));
 	}
 
-	/** Members are fetched at most once per event, and only when somebody is not in the user table. */
-	function actors(rt: TenantRuntime, m: Messages) {
-		let members: Promise<MemberSummary[]> | null = null;
-		const list = () => (members ??= rt.members());
+	/**
+	 * Names the people of one message. Plane is asked once, and only for those who are not in the user table;
+	 * `also` are ids it is asked for in any case.
+	 */
+	async function people(
+		rt: TenantRuntime,
+		m: Messages,
+		planeUserIds: readonly string[],
+		also: readonly string[] = [],
+	) {
+		const unmapped = planeUserIds.filter((id) => rt.users.toDiscord(id) === null);
+		const members = await rt.members([...also, ...unmapped]);
+		const ping = (id: string): string | null => {
+			const discordId = rt.users.toDiscord(id);
+			return discordId === null ? null : `<@${discordId}>`;
+		};
 		return {
-			list,
-			async who(planeUserId: string): Promise<string> {
-				const discordId = rt.users.toDiscord(planeUserId);
-				if (discordId !== null) return `<@${discordId}>`;
-				const found = (await list()).find((u) => u.id === planeUserId);
-				return found?.displayName || m.someone;
-			},
+			members,
+			who: (id: string): string => ping(id) ?? (members.get(id)?.displayName || m.someone),
+			mention: (id: string): string => ping(id) ?? `@${members.get(id)?.displayName || m.someone}`,
 		};
 	}
 
@@ -176,15 +163,14 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 			skip(event, 'no_effect');
 			return [];
 		}
-		const project = await findProject(rt, item.projectId);
-		if (!project) {
+		const key = await rt.keyOf(item, item.sequenceId);
+		if (key === null) {
 			skip(event, 'unknown_project', 'error');
 			return [];
 		}
-		const key = workItemKey(project.identifier, item.sequenceId);
 		const url = workItemUrl(deps.planeWebUrl, rt.tenant.workspace, key);
 		const m = messages(rt.tenant.locale);
-		const who = await actors(rt, m).who(actorId);
+		const who = (await people(rt, m, [actorId])).who(actorId);
 		const text = (action: string) => ({
 			content: [
 				`**${key}** ${item.name}`,
@@ -206,6 +192,7 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 	async function onCreated(
 		rt: TenantRuntime,
 		event: Extract<PlaneEvent, { kind: 'workitem.created' }>,
+		pass: VisibleItem,
 	): Promise<Delivery[]> {
 		const bot = await rt.plane.botUserId();
 		const m = messages(rt.tenant.locale);
@@ -220,13 +207,15 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 			planeMentions(item.descriptionHtml ?? ''),
 			m.mentionedInDescription,
 		);
-		const channels = await channelsFor(rt, item.projectId, item.id, 'created');
-		return assemble(rt, event, item, event.actorId, m.itemCreated, channels, recipients);
+		const channels = await channelsFor(rt, pass, 'created');
+		const seen = { ...pass, sequenceId: item.sequenceId, name: item.name };
+		return assemble(rt, event, seen, event.actorId, m.itemCreated, channels, recipients);
 	}
 
 	async function onUpdated(
 		rt: TenantRuntime,
 		event: Extract<PlaneEvent, { kind: 'workitem.updated' }>,
+		pass: VisibleItem,
 	): Promise<Delivery[]> {
 		const bot = await rt.plane.botUserId();
 		const m = messages(rt.tenant.locale);
@@ -257,22 +246,18 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 		// The parser sets exactly one of the three `previous` keys; none of them means the state field changed
 		// (old_value null → no previous state). Only a state change can close the item.
 		if (previous.assignees === undefined && previous.descriptionHtml === undefined) {
-			let states = await rt.states(item.projectId);
-			if (!states.some((s) => s.id === item.stateId))
-				states = await rt.states(item.projectId, { refresh: true });
-			const now = states.find((s) => s.id === item.stateId);
+			const now = await rt.state(pass, item.stateId);
 			if (!now) return (skip(event, 'unknown_state', 'error'), []);
 			if (now.group === 'completed' || now.group === 'cancelled') {
 				const before =
-					previous.stateId === undefined
-						? undefined
-						: states.find((s) => s.id === previous.stateId);
+					previous.stateId === undefined ? null : await rt.state(pass, previous.stateId);
 				if (before?.group !== now.group)
 					what = now.group === 'completed' ? m.itemClosed : m.itemCancelled;
 			}
 		}
-		const channels = what === null ? [] : await channelsFor(rt, item.projectId, item.id, 'closed');
-		return assemble(rt, event, item, event.actorId, what, channels, recipients);
+		const channels = what === null ? [] : await channelsFor(rt, pass, 'closed');
+		const seen = { ...pass, sequenceId: item.sequenceId, name: item.name };
+		return assemble(rt, event, seen, event.actorId, what, channels, recipients);
 	}
 
 	/** Comment → every bound thread of the item; empty text after the translation means no message. */
@@ -284,14 +269,11 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 		const threads = deps.links.ofItem(rt.tenant.id, event.workItemId);
 		if (threads.length === 0) return [];
 		const m = messages(rt.tenant.locale);
-		const members = await rt.members();
-		const content = planeHtmlToDiscord(html, (id) => {
-			const discordId = rt.users.toDiscord(id);
-			if (discordId !== null) return `<@${discordId}>`;
-			return `@${members.find((u) => u.id === id)?.displayName || m.someone}`;
-		}).trim();
+		// The author is asked for even when mapped: the webhook posts under the Plane name and avatar.
+		const { members, mention } = await people(rt, m, planeMentions(html), [event.actorId]);
+		const content = planeHtmlToDiscord(html, mention).trim();
 		if (content === '') return [];
-		const author = members.find((u) => u.id === event.actorId);
+		const author = members.get(event.actorId);
 		const avatarUrl = webhookAvatar(author?.avatarUrl, deps.planeUrl);
 		const message = {
 			content,
@@ -304,11 +286,10 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 	async function onComment(
 		rt: TenantRuntime,
 		event: Extract<PlaneEvent, { kind: 'comment.created' }>,
+		pass: VisibleItem,
 	): Promise<Delivery[]> {
 		const bot = await rt.plane.botUserId();
-		const html =
-			event.commentHtml ??
-			(await rt.plane.getComment(event.projectId, event.workItemId, event.commentId)).html;
+		const html = event.commentHtml ?? (await rt.plane.getComment(pass, event.commentId)).html;
 		const recipients = new Map<string, string>();
 		addRecipients(
 			rt,
@@ -323,9 +304,9 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 			if (inThreads.length === 0) skip(event, 'no_effect');
 			return inThreads;
 		}
-		const item = await rt.plane.getWorkItem(event.projectId, event.workItemId);
 		// The label may have come since the check of the event: this answer of Plane decides, threads included.
-		if (isItemHidden(rt.tenant, item)) return (skip(event, 'hidden_label'), []);
+		const item = await rt.read(pass, event.workItemId);
+		if (item === null) return (skip(event, 'hidden_label'), []);
 		return [
 			...(await assemble(rt, event, item, event.actorId, null, [], recipients)),
 			...inThreads,
@@ -350,11 +331,11 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 		);
 		if (owner !== rt.tenant.id) return (skip(event, 'not_owner'), []);
 		// A hidden project or item is hidden entirely: nothing goes to Discord, the run still gets a short neutral answer.
-		if (isHidden(rt.tenant, event.projectId))
-			return (skip(event, 'hidden_project'), [answer(m.runHidden)]);
-		let labelled: boolean;
+		const project = rt.project(event.projectId);
+		if (project === null) return (skip(event, 'hidden_project'), [answer(m.runHidden)]);
+		let pass: VisibleItem | null;
 		try {
-			labelled = await isItemHiddenById(rt, event.projectId, event.workItemId);
+			pass = await rt.item(project, event.workItemId);
 		} catch (error) {
 			// The queue drops a job refused like this at once, and no other tenant answers the run.
 			if (!(error instanceof PlaneApiError) || isRetryable(error)) throw error;
@@ -362,35 +343,36 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 			const { status } = planeFailure(error);
 			return (skip(event, 'label_unread', 'error', status), [answer(m.runHidden)]);
 		}
-		if (labelled) return (skip(event, 'hidden_label'), [answer(m.runHidden)]);
+		if (pass === null) return (skip(event, 'hidden_label'), [answer(m.runHidden)]);
 		// A bound thread repeats the comment through the thread sync, so sending a mention made in a comment to its
 		// channel would duplicate it. A mention made elsewhere is repeated by nobody.
 		const inThreads =
 			event.commentId === null ? [] : deps.links.ofItem(rt.tenant.id, event.workItemId);
 		const threaded = new Set(inThreads.map((t) => t.channelId));
-		const routed = await channelsFor(rt, event.projectId, event.workItemId, 'mention');
+		const routed = await channelsFor(rt, pass, 'mention');
 		if (routed.length === 0) return [answer(m.runNoChannel)];
 		const channels = routed.filter((r) => !threaded.has(r.channelId));
 		if (channels.length === 0) return [answer(m.runInThread)];
-		const project = await findProject(rt, event.projectId);
-		if (!project) return (skip(event, 'unknown_project', 'error'), [answer(m.runNoProject)]);
-		const item = await rt.plane.getWorkItem(event.projectId, event.workItemId);
+		const noProject = (): Delivery[] => (
+			skip(event, 'unknown_project', 'error'),
+			[answer(m.runNoProject)]
+		);
+		// Before the item is read: Plane may refuse that read for a project it no longer lists, and the run still
+		// needs its answer.
+		if (!(await rt.lists(project))) return noProject();
 		// As above: a label put on since the check hides the item here too.
-		if (isItemHidden(rt.tenant, item)) return (skip(event, 'hidden_label'), [answer(m.runHidden)]);
-		const key = workItemKey(project.identifier, item.sequenceId);
+		const item = await rt.read(project, event.workItemId);
+		if (item === null) return (skip(event, 'hidden_label'), [answer(m.runHidden)]);
+		const key = await rt.keyOf(item, item.sequenceId);
+		if (key === null) return noProject();
 		const url = workItemUrl(deps.planeWebUrl, rt.tenant.workspace, key);
-		const people = actors(rt, m);
 		let who = m.someone;
 		let quote: string | null = null;
 		if (event.commentId !== null) {
-			const found = await rt.plane.getComment(event.projectId, event.workItemId, event.commentId);
-			who = await people.who(found.actorId);
-			const members = await people.list();
-			const markdown = planeHtmlToDiscord(found.html, (id) => {
-				const discordId = rt.users.toDiscord(id);
-				if (discordId !== null) return `<@${discordId}>`;
-				return `@${members.find((u) => u.id === id)?.displayName || m.someone}`;
-			}).trim();
+			const found = await rt.plane.getComment(item, event.commentId);
+			const named = await people(rt, m, [found.actorId, ...planeMentions(found.html)]);
+			who = named.who(found.actorId);
+			const markdown = planeHtmlToDiscord(found.html, named.mention).trim();
 			if (markdown !== '')
 				quote = truncate(markdown, QUOTE_MAX)
 					.split('\n')
@@ -415,26 +397,22 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 	return async (event) => {
 		const rt = deps.runtimes.get(event.tenant);
 		if (!rt) return (skip(event, 'unknown_tenant', 'error'), []);
+		if (event.kind === 'agent.mention') return onMention(rt, event);
 		// Hidden projects (the owner's decision 2026-10-23), projects outside `projects` and items with a hidden label:
 		// no topics, no DMs, no comments. A mention is answered in `onMention`.
-		if (event.kind !== 'agent.mention') {
-			const projectId = 'item' in event ? event.item.projectId : event.projectId;
-			if (isHidden(rt.tenant, projectId)) return (skip(event, 'hidden_project'), []);
-			// Before the labels are read: our own change needs nothing from Plane about the item.
-			if (await deps.links.isOwnActor(rt, event.actorId)) return (skip(event, 'own'), []);
-			const workItemId = 'item' in event ? event.item.id : event.workItemId;
-			if (await isItemHiddenById(rt, projectId, workItemId))
-				return (skip(event, 'hidden_label'), []);
-		}
+		const project = rt.project('item' in event ? event.item.projectId : event.projectId);
+		if (project === null) return (skip(event, 'hidden_project'), []);
+		// Before the labels are read: our own change needs nothing from Plane about the item.
+		if (await deps.links.isOwnActor(rt, event.actorId)) return (skip(event, 'own'), []);
+		const pass = await rt.item(project, 'item' in event ? event.item.id : event.workItemId);
+		if (pass === null) return (skip(event, 'hidden_label'), []);
 		switch (event.kind) {
 			case 'workitem.created':
-				return onCreated(rt, event);
+				return onCreated(rt, event, pass);
 			case 'workitem.updated':
-				return onUpdated(rt, event);
+				return onUpdated(rt, event, pass);
 			case 'comment.created':
-				return onComment(rt, event);
-			case 'agent.mention':
-				return onMention(rt, event);
+				return onComment(rt, event, pass);
 		}
 	};
 }

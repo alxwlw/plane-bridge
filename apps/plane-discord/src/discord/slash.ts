@@ -4,9 +4,8 @@ import type { Log } from '@alxwlw/plane-kit/log';
 
 import { workItemCard } from '../card.ts';
 import { messages } from '../i18n.ts';
-import type { TenantRuntime } from '../notify.ts';
+import type { TenantRuntime } from '../runtime.ts';
 import type { ThreadLink } from '../thread-links.ts';
-import { isHidden, isItemHidden } from '../visibility.ts';
 import { PLANE_KEY_OPTION } from './commands.ts';
 import type { InteractionDeps } from './interactions.ts';
 import {
@@ -17,7 +16,6 @@ import {
 	json,
 	KEY_MAX,
 	KEY_RE,
-	keyOf,
 	mdLabel,
 	own,
 	type Rec,
@@ -53,33 +51,26 @@ export function createSlashCommands(env: SlashEnv): {
 	/** `/plane KEY`: the public card, or a private note after the public placeholder is withdrawn. */
 	async function runCard(rt: TenantRuntime, key: string, token: string): Promise<void> {
 		const m = messages(rt.tenant.locale);
-		const item = await rt.plane.getWorkItemByKey(key);
 		// A hidden project or item answers like a missing one: a public card must not confirm its keys.
-		if (item === null || isHidden(rt.tenant, item.projectId) || isItemHidden(rt.tenant, item))
-			throw new Failure(m.keyNotFound(key));
-		let states = await rt.states(item.projectId);
-		// A state created after the cache was filled: ask again, as notify does.
-		if (!states.some((s) => s.id === item.stateId))
-			states = await rt.states(item.projectId, { refresh: true });
-		// Names are fetched only when somebody is not in the user table.
-		let members: Awaited<ReturnType<TenantRuntime['members']>> | null = null;
-		const assignees: string[] = [];
-		for (const planeId of item.assignees) {
+		const item = await rt.readByKey(key);
+		if (item === null) throw new Failure(m.keyNotFound(key));
+		const state = await rt.state(item, item.stateId);
+		// Names are fetched only for those who are not in the user table.
+		const members = await rt.members(
+			item.assignees.filter((id) => rt.users.toDiscord(id) === null),
+		);
+		const assignees = item.assignees.map((planeId) => {
 			const discordId = rt.users.toDiscord(planeId);
-			if (discordId !== null) {
-				assignees.push(`<@${discordId}>`);
-				continue;
-			}
-			members ??= await rt.members();
-			const name = members.find((m) => m.id === planeId)?.displayName ?? '';
+			if (discordId !== null) return `<@${discordId}>`;
+			const name = members.get(planeId)?.displayName ?? '';
 			// Discord renders markdown and masked links in embed field values.
-			assignees.push(name === '' ? m.someone : mdLabel(name));
-		}
+			return name === '' ? m.someone : mdLabel(name);
+		});
 		const card = workItemCard(m, {
 			key,
 			url: workItemUrl(deps.planeWebUrl, rt.tenant.workspace, key),
 			name: item.name,
-			stateName: mdState(states.find((s) => s.id === item.stateId)?.name),
+			stateName: mdState(state?.name),
 			assignees,
 			priority: item.priority,
 		});
@@ -137,10 +128,10 @@ export function createSlashCommands(env: SlashEnv): {
 		try {
 			const projectId = await deps.links.projectOf(rt, holder);
 			// The key of a hidden project or item is not shown, even in a private reply.
-			if (projectId === null || isHidden(rt.tenant, projectId)) return null;
-			const other = await rt.plane.getWorkItem(projectId, holder.workItemId);
-			if (isItemHidden(rt.tenant, other)) return null;
-			return await keyOf(rt, other.projectId, other.sequenceId);
+			const project = projectId === null ? null : rt.project(projectId);
+			if (project === null) return null;
+			const other = await rt.read(project, holder.workItemId);
+			return other === null ? null : await rt.keyOf(other, other.sequenceId);
 		} catch {
 			return null;
 		}
@@ -155,9 +146,9 @@ export function createSlashCommands(env: SlashEnv): {
 		base: Record<string, string>,
 	): Promise<string> {
 		const m = messages(rt.tenant.locale);
-		const item = await rt.plane.getWorkItemByKey(key);
 		// A hidden project or item answers like a missing one: its keys are not confirmed from Discord.
-		if (item === null || isHidden(rt.tenant, item.projectId) || isItemHidden(rt.tenant, item)) {
+		const item = await rt.readByKey(key);
+		if (item === null) {
 			await withdraw(token, base, `${m.keyNotFound(key)}.`);
 			return 'not_found';
 		}

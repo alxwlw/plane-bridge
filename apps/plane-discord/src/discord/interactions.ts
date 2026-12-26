@@ -11,12 +11,11 @@ import { DEFAULT_LOCALE } from '@alxwlw/plane-kit/locale';
 import type { Log } from '@alxwlw/plane-kit/log';
 
 import { messages } from '../i18n.ts';
-import type { TenantRuntime } from '../notify.ts';
-import { type ProjectSummary, type WorkItem } from '../plane/client.ts';
+import type { ProjectSummary } from '../plane/client.ts';
+import type { SeenWorkItem, TenantRuntime } from '../runtime.ts';
 import type { Store } from '../store.ts';
 import { discordToPlaneHtml, planeMentionHtml, titleFrom } from '../text.ts';
 import type { ThreadLinks } from '../thread-links.ts';
-import { isHidden, isItemHidden } from '../visibility.ts';
 import { messageCommandKind, PLANE_COMMAND, PLANE_LINK_COMMAND } from './commands.ts';
 import {
 	attachmentsHtml,
@@ -52,8 +51,6 @@ export type InteractionDeps = {
 	links: ThreadLinks;
 	/** Plane web address, for work-item links. */
 	planeWebUrl: string;
-	/** Synchronous: a modal must open within 3 s. null — the cache is cold. */
-	projectsCached: (tenantId: string) => ProjectSummary[] | null;
 	log: Log;
 	now?: () => number;
 	nonce?: () => string;
@@ -218,27 +215,31 @@ export function createInteractionHandler(
 		if (projectId === null) {
 			const chosen = fields.chosen('project');
 			if (chosen === undefined) return edit(token, m.noProjectChosen);
-			if (!ctx.offered.has(chosen) || isHidden(rt.tenant, chosen))
-				return edit(token, m.projectNotOffered);
+			if (!ctx.offered.has(chosen)) return edit(token, m.projectNotOffered);
 			projectId = chosen;
 		}
+		const project = rt.project(projectId);
+		if (project === null)
+			return edit(token, ctx.projectId === null ? m.projectNotOffered : m.creationHidden);
 
-		let item: WorkItem | null = null;
+		let item: SeenWorkItem | null = null;
 		let created = false;
 		const known = deps.store.getDiscordItem(tenant.id, ctx.messageId);
-		// A project hidden after the item was made answers like a missing item: no key, link or name,
-		// and no second item in another project.
-		if (known && isHidden(rt.tenant, known.projectId)) return edit(token, m.itemMissing);
 		if (known) {
+			// A project or label hidden after the item was made answers like a missing item: no key, link or name,
+			// and no second item in another project.
+			const was = rt.project(known.projectId);
+			if (was === null) return edit(token, m.itemMissing);
 			try {
-				item = await rt.plane.getWorkItem(known.projectId, known.workItemId);
+				item = await rt.read(was, known.workItemId);
+				if (item === null) return edit(token, m.itemMissing);
 			} catch (error) {
 				// Deleted in Plane: the message may become a work item again.
 				if (!(error instanceof PlaneApiError && error.status === 404)) throw error;
 			}
 		}
 		if (item === null) {
-			const found = await rt.plane.findWorkItemByExternalId(projectId, SOURCE, ctx.messageId);
+			const found = await rt.plane.findWorkItemByExternalId(project, SOURCE, ctx.messageId);
 			let workItemId: string;
 			if (found) {
 				workItemId = found.id;
@@ -248,7 +249,7 @@ export function createInteractionHandler(
 					discordToPlaneHtml(m, description, mentionFor(rt, ctx)) +
 					`<p>${m.fromDiscordHtml(messageLink(ctx, m.message), authorHtml(rt, ctx))}</p>` +
 					attachmentsHtml(m, ctx.attachments);
-				const made = await rt.plane.createWorkItem(projectId, {
+				const made = await rt.plane.createWorkItem(project, {
 					name: title,
 					description_html: html,
 					external_id: ctx.messageId,
@@ -258,12 +259,12 @@ export function createInteractionHandler(
 				created = made.created;
 			}
 			deps.store.putDiscordItem(tenant.id, ctx.messageId, projectId, workItemId);
-			item = await rt.plane.getWorkItem(projectId, workItemId);
+			// Before the key, the name and the link: the item may be one that was there already, or carry a hidden label.
+			item = await rt.read(project, workItemId);
+			if (item === null) return edit(token, m.itemMissing);
 		}
 
-		// Before the key, the name and the link: the item may be one that was there already, or carry a hidden label.
-		if (isItemHidden(rt.tenant, item)) return edit(token, m.itemMissing);
-		const key = await keyOf(rt, item.projectId, item.sequenceId);
+		const key = await keyOf(rt, item, item.sequenceId);
 		const target = `${itemLink(rt, key)} ${m.quoted(mdLabel(item.name))}`;
 		if (!created) return edit(token, m.alreadyExists(target));
 
@@ -320,13 +321,12 @@ export function createInteractionHandler(
 		const m = messages(rt.tenant.locale);
 		const key = (fields.text('key') ?? '').trim().toUpperCase();
 		if (key.length > KEY_MAX || !KEY_RE.test(key)) return edit(token, m.keyFormat);
-		const item = await rt.plane.getWorkItemByKey(key);
 		// A hidden project or item answers like a missing one: its keys are not confirmed from Discord.
-		if (item === null || isHidden(rt.tenant, item.projectId) || isItemHidden(rt.tenant, item))
-			return edit(token, `${m.keyNotFound(key)}.`);
+		const item = await rt.readByKey(key);
+		if (item === null) return edit(token, `${m.keyNotFound(key)}.`);
 		const where = itemLink(rt, key);
 		const { externalId, known } = commentIds(item.id, ctx.messageId);
-		const dup = await rt.plane.findCommentByExternalId(item.projectId, item.id, SOURCE, known);
+		const dup = await rt.plane.findCommentByExternalId(item, SOURCE, known);
 		if (dup) return edit(token, m.alreadyAdded(where));
 
 		const text = truncate((fields.text('text') ?? '').trim(), DESCRIPTION_MAX);
@@ -336,7 +336,7 @@ export function createInteractionHandler(
 				: `<blockquote>${discordToPlaneHtml(m, text, mentionFor(rt, ctx))}</blockquote>`) +
 			`<p>— ${authorHtml(rt, ctx)}, ${messageLink(ctx, m.messageInDiscord)}</p>` +
 			attachmentsHtml(m, ctx.attachments);
-		const { created } = await rt.plane.createComment(item.projectId, item.id, {
+		const { created } = await rt.plane.createComment(item, {
 			comment_html: html,
 			external_id: externalId,
 			external_source: SOURCE,
@@ -405,13 +405,12 @@ export function createInteractionHandler(
 
 		let offered: ProjectSummary[] = [];
 		if (mapped) {
-			if (kind === 'create' && isHidden(rt.tenant, mapped.projectId))
+			if (kind === 'create' && rt.project(mapped.projectId) === null)
 				return refuse(tenant.id, id, 'hidden_project', m.creationHidden);
 		} else if (kind === 'create') {
-			const cached = deps.projectsCached(tenant.id);
+			const cached = rt.offered();
 			if (cached === null) return refuse(tenant.id, id, 'cold_cache', m.coldCache);
 			offered = cached
-				.filter((p) => !isHidden(rt.tenant, p.id))
 				.sort((a, b) => a.identifier.localeCompare(b.identifier, 'en'))
 				.slice(0, SELECT_MAX);
 			if (offered.length === 0) return refuse(tenant.id, id, 'no_projects', m.noProjects);

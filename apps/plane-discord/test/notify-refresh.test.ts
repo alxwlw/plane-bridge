@@ -1,13 +1,14 @@
-// A project or state created after the cache was loaded: the lookup refreshes past the cache once, then gives up.
+// A project or state created after the cache was loaded: the lookup reads Plane once more, then gives up.
 import type { LogEntry } from '@alxwlw/plane-kit/log';
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 
 import type { Tenant } from '../src/config.ts';
 import { createPoster, type Delivery } from '../src/discord/poster.ts';
 import { CHANNEL, type OutMessage } from '../src/discord/rest.ts';
-import { createNotifier, type TenantRuntime } from '../src/notify.ts';
+import { createNotifier } from '../src/notify.ts';
 import type { ProjectSummary, StateSummary } from '../src/plane/client.ts';
 import type { PlaneEvent } from '../src/plane/webhook.ts';
+import { createRuntime, type TenantRuntime } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
 import { userMap } from '../src/text.ts';
 import { FakeDiscord } from './fake-discord.ts';
@@ -20,7 +21,8 @@ const S_STARTED = ID(31);
 const S_DONE = ID(32);
 const TEXT = '130000000000000002';
 const GUILD = '120000000000000001';
-const project: ProjectSummary = { id: PROJECT, identifier: 'LAB', name: 'Lab' };
+const project: ProjectSummary = { id: PROJECT, identifier: 'LAB', name: 'Lab', archived: false };
+const other: ProjectSummary = { id: ID(2), identifier: 'OTH', name: 'Other', archived: false };
 const started: StateSummary = { id: S_STARTED, name: 'In Progress', group: 'started' };
 const done: StateSummary = { id: S_DONE, name: 'Done', group: 'completed' };
 const tenant: Tenant = {
@@ -47,8 +49,8 @@ const tenant: Tenant = {
 	users: [],
 };
 
-/** `stale` is what the cache holds; `fresh` is what Plane answers once the cache is bypassed. */
-function world(opts: { staleProjects: ProjectSummary[]; freshProjects: ProjectSummary[] }) {
+/** `plane.projects` and `plane.states` are what Plane answers; change them after a first read to age the cache. */
+function world(opts: { projects: ProjectSummary[]; states?: StateSummary[] }) {
 	const plane = new FakePlane();
 	plane.items.set(ITEM, {
 		id: ITEM,
@@ -61,6 +63,19 @@ function world(opts: { staleProjects: ProjectSummary[]; freshProjects: ProjectSu
 		descriptionHtml: null,
 	});
 	plane.members = [{ id: ID(12), displayName: 'Carol', avatarUrl: null }];
+	plane.projects = opts.projects;
+	plane.states.set(PROJECT, opts.states ?? [started, done]);
+	const asked = { projects: 0, states: 0 };
+	const listProjects = plane.listProjects.bind(plane);
+	plane.listProjects = () => {
+		asked.projects++;
+		return listProjects();
+	};
+	const listStates = plane.listStates.bind(plane);
+	plane.listStates = (projectId) => {
+		asked.states++;
+		return listStates(projectId);
+	};
 	const discord = new FakeDiscord();
 	discord.channels.set(TEXT, {
 		id: TEXT,
@@ -69,23 +84,12 @@ function world(opts: { staleProjects: ProjectSummary[]; freshProjects: ProjectSu
 		guildId: GUILD,
 		name: 'c',
 	});
-	const asked = { projects: [] as boolean[], states: [] as boolean[] };
-	let staleStates: StateSummary[] = [started];
-	const freshStates: StateSummary[] = [started, done];
-	const runtime: TenantRuntime = {
-		tenant,
+	// No gap between reloads: a lookup that reloads when it need not is then seen in `asked`.
+	const runtime = createRuntime(tenant, {
+		planeUrl: 'https://plane.example.com',
 		plane,
-		users: userMap([]),
-		projects: async (o) => {
-			asked.projects.push(o?.refresh === true);
-			return o?.refresh ? opts.freshProjects : opts.staleProjects;
-		},
-		states: async (_p, o) => {
-			asked.states.push(o?.refresh === true);
-			return o?.refresh ? freshStates : staleStates;
-		},
-		members: async () => plane.members,
-	};
+		minGapMs: 0,
+	});
 	const logs: LogEntry[] = [];
 	const links = new Store(':memory:').threadLinks({
 		applicationId: discord.applicationId,
@@ -104,15 +108,10 @@ function world(opts: { staleProjects: ProjectSummary[]; freshProjects: ProjectSu
 		planeWebUrl: 'https://plane.example.com',
 		log: (e) => logs.push(e),
 	});
-	return {
-		notify,
-		discord,
-		plane,
-		asked,
-		logs,
-		setStaleStates: (s: StateSummary[]) => (staleStates = s),
-	};
+	return { notify, discord, plane, runtime, asked, logs };
 }
+/** A pass of the item; with no hidden labels it asks Plane nothing. */
+const pass = async (rt: TenantRuntime) => (await rt.item(rt.project(PROJECT)!, ITEM))!;
 const snapshot = (stateId = S_STARTED) => ({
 	id: ITEM,
 	projectId: PROJECT,
@@ -154,26 +153,26 @@ const texts = (discord: FakeDiscord) =>
 
 describe('кэш проектов и состояний: обновление при промахе', () => {
 	test('проект есть в кэше → в обход кэша не спрашиваем', async () => {
-		const { notify, discord, asked } = world({
-			staleProjects: [project],
-			freshProjects: [project],
-		});
+		const { notify, discord, runtime, asked } = world({ projects: [project] });
+		await runtime.lists(runtime.project(PROJECT)!);
 		await runAll(await notify(created));
-		expect(asked.projects).toEqual([false]);
+		expect(asked.projects).toBe(1);
 		expect(texts(discord)).toHaveLength(1);
 	});
 
 	test('проекта нет в кэше, но он появился в Plane → второй запрос в обход кэша, доставка есть', async () => {
-		const { notify, discord, asked } = world({ staleProjects: [], freshProjects: [project] });
+		const { notify, discord, plane, runtime, asked } = world({ projects: [other] });
+		await runtime.lists(runtime.project(other.id)!);
+		plane.projects = [project];
 		await runAll(await notify(created));
-		expect(asked.projects).toEqual([false, true]);
+		expect(asked.projects).toBe(2);
 		expect(texts(discord)[0]).toContain('**LAB-41** Название');
 	});
 
 	test('проекта нет и после обновления → ровно один повтор и notify.skip unknown_project', async () => {
-		const { notify, discord, asked, logs } = world({ staleProjects: [], freshProjects: [] });
+		const { notify, discord, asked, logs } = world({ projects: [] });
 		expect(await notify(created)).toEqual([]);
-		expect(asked.projects).toEqual([false, true]);
+		expect(asked.projects).toBe(2);
 		expect(discord.calls).toEqual([]);
 		expect(logs).toContainEqual({
 			event: 'notify.skip',
@@ -185,36 +184,37 @@ describe('кэш проектов и состояний: обновление п
 	});
 
 	test('упоминание бота: проект появился после загрузки кэша → ответ про Discord, а не «проект не найден»', async () => {
-		const { notify, plane, asked } = world({ staleProjects: [], freshProjects: [project] });
+		const { notify, plane, runtime, asked } = world({ projects: [other] });
+		await runtime.lists(runtime.project(other.id)!);
+		plane.projects = [project];
 		await runAll(await notify(mention));
-		expect(asked.projects).toEqual([false, true]);
+		expect(asked.projects).toBe(2);
 		expect(plane.activities).toEqual([{ runId: ID(300), body: `→ Discord: ${TEXT}` }]);
 	});
 
 	test('состояние создано после загрузки → закрытие замечено после обновления', async () => {
-		const { notify, discord, asked } = world({
-			staleProjects: [project],
-			freshProjects: [project],
+		const { notify, discord, plane, runtime, asked } = world({
+			projects: [project],
+			states: [started],
 		});
+		await runtime.state(await pass(runtime), S_STARTED);
+		plane.states.set(PROJECT, [started, done]);
 		await runAll(await notify(closed));
-		expect(asked.states).toEqual([false, true]);
+		expect(asked.states).toBe(2);
 		expect(texts(discord)[0]).toContain('Задача закрыта');
 	});
 
 	test('состояние есть в кэше → в обход кэша не спрашиваем', async () => {
-		const { notify, asked, setStaleStates } = world({
-			staleProjects: [project],
-			freshProjects: [project],
-		});
-		setStaleStates([started, done]);
+		const { notify, runtime, asked } = world({ projects: [project] });
+		await runtime.state(await pass(runtime), S_DONE);
 		await notify(closed);
-		expect(asked.states).toEqual([false]);
+		expect(asked.states).toBe(1);
 	});
 
 	test('состояния нет и после обновления → notify.skip unknown_state, один повтор', async () => {
-		const { notify, asked, logs } = world({ staleProjects: [project], freshProjects: [project] });
+		const { notify, asked, logs } = world({ projects: [project] });
 		expect(await notify({ ...closed, item: snapshot(ID(77)) } as PlaneEvent)).toEqual([]);
-		expect(asked.states).toEqual([false, true]);
+		expect(asked.states).toBe(2);
 		expect(logs).toContainEqual({
 			event: 'notify.skip',
 			level: 'error',
@@ -222,5 +222,16 @@ describe('кэш проектов и состояний: обновление п
 			reason: 'unknown_state',
 			eventKey: 'issue.updated:x',
 		});
+	});
+});
+
+describe('участники: спрашиваются только те, кого нет в таблице пользователей', () => {
+	test('автор из таблицы → сообщение с упоминанием, участники не спрошены', async () => {
+		const { notify, discord, plane, runtime } = world({ projects: [project] });
+		runtime.users = userMap([{ plane: ID(12), discord: '150000000000000012' }]);
+		const asked = spyOn(plane, 'listMembers');
+		await runAll(await notify(created));
+		expect(texts(discord)[0]).toContain('Задача создана · <@150000000000000012>');
+		expect(asked).not.toHaveBeenCalled();
 	});
 });

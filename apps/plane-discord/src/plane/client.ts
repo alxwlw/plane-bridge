@@ -1,7 +1,7 @@
 import { installationBot } from '@alxwlw/plane-app';
 import { isRow, num, optStr, path, type PlaneHttp, str, type Upsert } from '@alxwlw/plane-app/http';
 
-export type ProjectSummary = { id: string; identifier: string; name: string };
+export type ProjectSummary = { id: string; identifier: string; name: string; archived: boolean };
 export type StateSummary = { id: string; name: string; group: string };
 export type MemberSummary = { id: string; displayName: string; avatarUrl: string | null };
 export type WorkItem = {
@@ -91,6 +91,7 @@ export class PlaneClient implements PlaneApi {
 			id: str(row, 'id'),
 			identifier: str(row, 'identifier'),
 			name: str(row, 'name'),
+			archived: row.archived_at !== null && row.archived_at !== undefined,
 		}));
 	}
 

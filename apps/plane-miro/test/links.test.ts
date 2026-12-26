@@ -320,8 +320,9 @@ describe('handleLinkCreated', () => {
 describe('placeCardForLink', () => {
 	test('вызывается напрямую: карточка и ссылка', async () => {
 		const w = setup();
-		const item = w.plane.items.get('w1');
-		if (item === undefined) throw new Error('seed');
+		const stored = w.plane.items.get('w1');
+		const item = stored === undefined ? null : w.rt.visible(stored);
+		if (item === null) throw new Error('seed');
 		await placeCardForLink(w.rt, w.store, item, { boardId: BOARD, itemId: null }, w.log);
 		expect(w.miro.cardsOn(BOARD)).toHaveLength(1);
 	});

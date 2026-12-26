@@ -47,9 +47,9 @@ export async function syncWorkItem(
 	event: Changed,
 	log: Log,
 ): Promise<void> {
-	const { item } = event;
-	const cards = store.cardsOfItem(event.tenant, item.id);
-	if (cards.length === 0 || rt.isHidden(item.projectId)) return;
+	const item = rt.visible(event.item);
+	const cards = store.cardsOfItem(event.tenant, event.item.id);
+	if (cards.length === 0 || item === null) return;
 	const card = await cardFor(rt, item);
 	const hash = fieldsHash(card);
 	let first: Error | undefined;

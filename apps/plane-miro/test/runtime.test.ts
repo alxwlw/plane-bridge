@@ -1,12 +1,27 @@
 import { describe, expect, test } from 'bun:test';
 
+import { cardFor } from '../src/card.ts';
 import { loadConfig } from '../src/config.ts';
-import { CACHE_TTL_MS, createRuntime, MISS_REFRESH_MS } from '../src/runtime.ts';
+import {
+	CACHE_TTL_MS,
+	createRuntime,
+	type TenantRuntime,
+	UnknownProject,
+	type VisibleItem,
+	type VisibleProject,
+} from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
 import { env, read } from './config-fixture.ts';
 import { FakeMiro } from './fake-miro.ts';
 import { FakePlane } from './fake-plane.ts';
-import { world } from './world.ts';
+import { seedItem, world } from './world.ts';
+
+/** A pass for a work item of the project, as a handler gets it from the runtime. */
+function seen(w: { rt: TenantRuntime }, projectId: string): VisibleItem {
+	const item = w.rt.visible({ id: 'w1', projectId });
+	if (item === null) throw new Error('hidden');
+	return item;
+}
 
 describe('createRuntime', () => {
 	test('UUID конфига в верхнем регистре: проект скрыт и не предлагается (Plane шлёт id строчными)', async () => {
@@ -39,7 +54,7 @@ describe('createRuntime', () => {
 			plane,
 			miro: new FakeMiro(),
 		});
-		expect(rt.isHidden(hidden)).toBe(true);
+		expect(rt.project(hidden)).toBeNull();
 		expect((await rt.projects()).map((p) => p.identifier)).toEqual(['LAB']);
 	});
 
@@ -80,7 +95,6 @@ describe('createRuntime', () => {
 
 	test('кэш живёт десять минут', () => {
 		expect(CACHE_TTL_MS).toBe(600_000);
-		expect(MISS_REFRESH_MS).toBe(30_000);
 	});
 
 	test('projects: без скрытых и архивных, кэш на CACHE_TTL_MS', async () => {
@@ -104,8 +118,9 @@ describe('createRuntime', () => {
 		expect(w.plane.calls).toEqual(['listProjects', 'listProjects']);
 	});
 
-	test('keyOf и проверка проекта перечитывают список при промахе, но не чаще окна', async () => {
-		const w = world();
+	/** The world's runtime over a clock and a gap of the test's own. */
+	const timed = (minGapMs = 1000) => {
+		const w = world({ hiddenProjects: ['p-hidden'] });
 		let now = 0;
 		const rt = createRuntime(w.tenant, {
 			planeUrl: 'https://plane.example.com',
@@ -113,55 +128,108 @@ describe('createRuntime', () => {
 			plane: w.plane,
 			miro: w.miro,
 			now: () => now,
-			minGapMs: 1000,
+			minGapMs,
 		});
-		await rt.projects();
-		w.plane.projects.push({ id: 'p9', identifier: 'NEW', name: 'Новый', archived: false });
-		now = 10;
-		expect(await rt.keyOf('p9', 1)).toBe('NEW-1');
-		expect((await rt.projects({ refresh: true })).map((p) => p.id)).toContain('p9');
-		expect(w.plane.calls.filter((c) => c === 'listProjects')).toHaveLength(2);
-		// a second miss inside the gap does not reload
-		await expect(rt.keyOf('nope', 1)).rejects.toThrow('unknown project');
-		now = 500;
-		await expect(rt.keyOf('nope', 1)).rejects.toThrow('unknown project');
-		expect(w.plane.calls.filter((c) => c === 'listProjects')).toHaveLength(2);
-		now = 1010;
-		await expect(rt.keyOf('nope', 1)).rejects.toThrow('unknown project');
-		expect(w.plane.calls.filter((c) => c === 'listProjects')).toHaveLength(3);
+		const count = (call: string) => w.plane.calls.filter((c) => c === call).length;
+		return { ...w, rt, count, advance: (ms: number) => void (now += ms) };
+	};
+	const fresh = { id: 'p9', identifier: 'NEW', name: 'Новый', archived: false };
+
+	test('keyOf: проект новее списка — список спрошен ещё раз; чужой id — не чаще окна', async () => {
+		const w = timed();
+		await w.rt.projects();
+		w.plane.projects.push(fresh);
+		expect(await w.rt.keyOf(seen(w, 'p9'), 1)).toBe('NEW-1');
+		expect(w.count('listProjects')).toBe(2);
+		await expect(w.rt.keyOf(seen(w, 'nope'), 1)).rejects.toThrow('unknown project');
+		w.advance(999);
+		await expect(w.rt.keyOf(seen(w, 'nope'), 1)).rejects.toThrow('unknown project');
+		expect(w.count('listProjects')).toBe(2);
+		w.advance(1);
+		await expect(w.rt.keyOf(seen(w, 'nope'), 1)).rejects.toThrow('unknown project');
+		expect(w.count('listProjects')).toBe(3);
 	});
 
-	test('isHidden: по списку тенанта', () => {
-		const w = world({ hiddenProjects: ['p-hidden'] });
-		expect(w.rt.isHidden('p-hidden')).toBe(true);
-		expect(w.rt.isHidden('p1')).toBe(false);
+	test('offers: скрытый — без запроса; новый и возвращённый из архива находятся; чужой id — не чаще окна', async () => {
+		const w = timed();
+		expect(await w.rt.offers('p-hidden')).toBe(false);
+		expect(w.plane.calls).toEqual([]);
+		expect(await w.rt.offers('p1')).toBe(true);
+		expect(w.count('listProjects')).toBe(1);
+		w.plane.projects.push(fresh);
+		expect(await w.rt.offers('p9')).toBe(true);
+		expect(w.count('listProjects')).toBe(2);
+		w.advance(1000);
+		w.plane.projects = w.plane.projects.map((p) =>
+			p.id === 'p-arch' ? { ...p, archived: false } : p,
+		);
+		expect(await w.rt.offers('p-arch')).toBe(true);
+		expect(w.count('listProjects')).toBe(3);
+		expect(await w.rt.offers('nope')).toBe(false);
+		expect(w.count('listProjects')).toBe(3);
+		w.advance(1000);
+		expect(await w.rt.offers('nope')).toBe(false);
+		expect(w.count('listProjects')).toBe(4);
 	});
 
-	test('keyOf: ключ из полного списка, скрытые и архивные проекты тоже; неизвестный проект бросает', async () => {
-		const w = world({ hiddenProjects: ['p-hidden'] });
-		expect(await w.rt.keyOf('p1', 7)).toBe('LAB-7');
-		expect(await w.rt.keyOf('p-hidden', 3)).toBe('HID-3');
-		expect(await w.rt.keyOf('p-arch', 1)).toBe('OLD-1');
-		await expect(w.rt.keyOf('nope', 1)).rejects.toThrow('unknown project');
+	test('offers: архивный проект не предлагается и после свежего списка', async () => {
+		const w = timed();
+		expect(await w.rt.offers('p-arch')).toBe(false);
 	});
 
-	test('state: по проекту и id, неизвестный → null, список проекта в кэше', async () => {
+	test('search: задача скрытого или архивного проекта не отдаётся и список не перечитывает', async () => {
+		const w = timed();
+		await w.rt.projects();
+		seedItem(w.plane, 'wh', { projectId: 'p-hidden', name: 'насос скрытый' });
+		seedItem(w.plane, 'wa', { projectId: 'p-arch', name: 'насос архивный' });
+		expect(await w.rt.search('насос')).toEqual([]);
+		expect(w.count('listProjects')).toBe(1);
+	});
+
+	test('search: проект новее списка — список спрошен ещё раз; чужой проект — не чаще окна', async () => {
+		const w = timed();
+		await w.rt.projects();
+		seedItem(w.plane, 'w1', { name: 'насос' });
+		expect((await w.rt.search('насос')).map((h) => h.id)).toEqual(['w1']);
+		expect(w.count('listProjects')).toBe(1);
+		w.plane.projects.push(fresh);
+		seedItem(w.plane, 'wn', { projectId: 'p9', sequenceId: 1, name: 'насос новый' });
+		expect((await w.rt.search('насос')).map((h) => h.id)).toEqual(['w1', 'wn']);
+		expect(w.count('listProjects')).toBe(2);
+		seedItem(w.plane, 'wx', { projectId: 'p-none', name: 'насос чужой' });
+		w.advance(999);
+		expect((await w.rt.search('насос')).map((h) => h.id)).toEqual(['w1', 'wn']);
+		expect(w.count('listProjects')).toBe(2);
+		w.advance(1);
+		await w.rt.search('насос');
+		expect(w.count('listProjects')).toBe(3);
+	});
+
+	test('state: по проекту и id; новое спрошено ещё раз, чужой id — не чаще окна', async () => {
 		const w = world();
-		expect(await w.rt.state('p1', 's-started')).toEqual({
+		const p1 = seen(w, 'p1');
+		expect(await w.rt.state(p1, 's-started')).toEqual({
 			id: 's-started',
 			name: 'In Progress',
 			group: 'started',
 		});
-		expect(await w.rt.state('p1', 'nope')).toBeNull();
-		expect(await w.rt.state('p2', 's-started')).toBeNull();
-		expect(w.plane.calls).toEqual(['listStates', 'listStates']);
+		await w.rt.state(p1, 's-started');
+		expect(w.plane.calls).toEqual(['listStates']);
+		w.plane.states.get('p1')?.push({ id: 's-new', name: 'Review', group: 'started' });
+		expect((await w.rt.state(p1, 's-new'))?.name).toBe('Review');
+		expect(w.plane.calls).toHaveLength(2);
+		expect(await w.rt.state(p1, 'nope')).toBeNull();
+		expect(w.plane.calls).toHaveLength(2);
 	});
 
-	test('memberNames: имена в порядке id, неизвестные пропущены, участники в кэше', async () => {
+	test('memberNames: имена в порядке id, неизвестные пропущены; промах — не чаще окна', async () => {
 		const w = world();
 		expect(await w.rt.memberNames(['u2', 'ghost', 'u1'])).toEqual(['Борис', 'Аня']);
 		expect(await w.rt.memberNames([])).toEqual([]);
-		expect(w.plane.calls).toEqual(['listMembers']);
+		// The first miss on a cold cache asks twice; the next one inside the gap does not ask.
+		expect(w.plane.calls).toEqual(['listMembers', 'listMembers']);
+		await w.rt.memberNames(['ghost']);
+		expect(w.plane.calls).toHaveLength(2);
 	});
 
 	test('по умолчанию строит PlaneClient и MiroClient с токеном команды из Store', async () => {
@@ -184,7 +252,7 @@ describe('createRuntime', () => {
 		store.putMiroToken(w.tenant.miroTeamId, '42', 'miro-token');
 		expect(await rt.miro.getBoard('b')).toEqual({ id: 'b', name: 'Доска', teamId: null });
 		expect(calls.at(-1)).toBe('GET https://api.miro.com/v2/boards/b Bearer miro-token');
-		await rt.plane.listProjects();
+		await rt.projects();
 		expect(calls.some((c) => c.includes('example-ws') && c.endsWith('Bearer bot'))).toBe(true);
 	});
 
@@ -207,7 +275,7 @@ describe('createRuntime', () => {
 					tokens++;
 					return Response.json({ access_token: `bot-${tokens}`, expires_in: 3600 });
 				}
-				if (url.includes('/members/')) return Response.json([]);
+				if (url.includes('/members/') || url.includes('/projects/')) return Response.json([]);
 				return Response.json({ id: w.tenant.auth.appInstallationId, app_bot: 'bot-user' });
 			},
 		});
@@ -225,10 +293,142 @@ describe('createRuntime', () => {
 		expect(seen[1]?.auth).toBe('Bearer bot-1');
 		// 3600 s lifetime minus the renewal margin: still cached at 2999 s, renewed at 3000 s
 		now = 2_999_000;
-		await rt.plane.listMembers();
+		await rt.projects();
 		expect(tokens).toBe(1);
 		now = 3_000_000;
-		await rt.plane.listMembers();
+		await rt.memberNames(['ghost']);
 		expect(tokens).toBe(2);
+	});
+});
+
+describe('what the board may not see', () => {
+	/** world(): p1 visible, p-hidden hidden by the tenant, p-arch archived, p-none unknown to Plane. */
+	const seeded = () => {
+		const w = world();
+		seedItem(w.plane, 'w1', { name: 'pump' });
+		seedItem(w.plane, 'wh', { projectId: 'p-hidden', sequenceId: 3, name: 'pump hidden' });
+		seedItem(w.plane, 'wa', { projectId: 'p-arch', sequenceId: 1, name: 'pump archived' });
+		return w;
+	};
+	const pass = (w: { rt: TenantRuntime }, projectId: string): VisibleProject => {
+		const project = w.rt.project(projectId);
+		if (project === null) throw new Error('hidden');
+		return project;
+	};
+
+	test('project: a pass for what the tenant does not hide, without asking Plane', () => {
+		const w = world();
+		for (const id of ['p1', 'p-arch', 'p-none'])
+			expect<object | null>(w.rt.project(id)).toEqual({ projectId: id });
+		expect(w.rt.project('p-hidden')).toBeNull();
+		expect(w.plane.calls).toEqual([]);
+	});
+
+	test('visible: the same object, null in a hidden project', () => {
+		const w = world();
+		for (const projectId of ['p1', 'p-arch', 'p-none']) {
+			const item = { id: 'w1', projectId };
+			expect<object | null>(w.rt.visible(item)).toBe(item);
+		}
+		expect(w.rt.visible({ id: 'w1', projectId: 'p-hidden' })).toBeNull();
+		expect(w.plane.calls).toEqual([]);
+	});
+
+	test('offers and projects: neither hidden nor archived nor unknown', async () => {
+		const w = world();
+		expect(await w.rt.offers('p-hidden')).toBe(false);
+		expect(w.plane.calls).toEqual([]);
+		expect(await w.rt.offers('p1')).toBe(true);
+		expect(await w.rt.offers('p-arch')).toBe(false);
+		expect(await w.rt.offers('p-none')).toBe(false);
+		expect((await w.rt.projects()).map((p) => p.id)).toEqual(['p1']);
+	});
+
+	test('search by key and by text: only the items of an offered project', async () => {
+		const w = seeded();
+		expect((await w.rt.search('LAB-7')).map((h) => h.id)).toEqual(['w1']);
+		expect(await w.rt.search('HID-3')).toEqual([]);
+		expect(await w.rt.search('OLD-1')).toEqual([]);
+		expect((await w.rt.search('pump')).map((h) => h.id)).toEqual(['w1']);
+	});
+
+	test('keyOf: from the full project list; a project Plane does not have throws', async () => {
+		const w = world();
+		expect(await w.rt.keyOf(seen(w, 'p1'), 7)).toBe('LAB-7');
+		expect(await w.rt.keyOf(seen(w, 'p-arch'), 1)).toBe('OLD-1');
+		await expect(w.rt.keyOf(seen(w, 'p-none'), 1)).rejects.toBeInstanceOf(UnknownProject);
+	});
+
+	test('read: the item as Plane has it, null when gone or when the answer names a hidden project', async () => {
+		const w = seeded();
+		const p1 = pass(w, 'p1');
+		const stored = w.plane.items.get('w1');
+		expect<object | null | undefined>(await w.rt.read(p1, 'w1')).toBe(stored);
+		expect(await w.rt.read(p1, 'nope')).toBeNull();
+		w.plane.getWorkItem = async () => w.plane.items.get('wh') ?? null;
+		expect(await w.rt.read(p1, 'w1')).toBeNull();
+	});
+
+	test('rt.plane has the six methods, each given the ids of the pass', async () => {
+		const w = world();
+		expect(Object.keys(w.rt.plane).sort()).toEqual([
+			'botUserId',
+			'createComment',
+			'createLink',
+			'createWorkItem',
+			'findCommentByExternalId',
+			'updateDescription',
+		]);
+		const asked: unknown[][] = [];
+		const spy =
+			<T>(result: T) =>
+			async (...args: unknown[]) => {
+				asked.push(args);
+				return result;
+			};
+		w.plane.createWorkItem = spy({ id: 'n', created: true });
+		w.plane.createLink = spy('created' as const);
+		w.plane.updateDescription = spy(undefined);
+		w.plane.findCommentByExternalId = spy(null);
+		w.plane.createComment = spy({ id: 'c', created: true });
+		const project = pass(w, 'p-arch');
+		const item = seen(w, 'p1');
+		const link = { url: 'https://example.com/a', title: 'a' };
+		const fresh = { name: 'n', description_html: '', external_id: 'e', external_source: 's' };
+		const comment = { comment_html: '', external_id: 'e', external_source: 's' };
+		await w.rt.plane.createWorkItem(project, fresh);
+		await w.rt.plane.createLink(item, link);
+		await w.rt.plane.updateDescription(item, '<p>x</p>');
+		await w.rt.plane.findCommentByExternalId(item, 'miro', ['k']);
+		await w.rt.plane.createComment(item, comment);
+		expect(asked).toEqual([
+			['p-arch', fresh],
+			['p1', 'w1', link],
+			['p1', 'w1', '<p>x</p>'],
+			['p1', 'w1', 'miro', ['k']],
+			['p1', 'w1', comment],
+		]);
+		expect(await w.rt.plane.botUserId()).toBe(w.plane.botId);
+	});
+
+	test('a plain object is not a pass', () => {
+		const item = { id: 'w1', projectId: 'p1' };
+		const snapshot = { ...item, sequenceId: 7, name: 'n', stateId: 's', assignees: [] };
+		const fresh = { name: 'n', description_html: '', external_id: 'e', external_source: 's' };
+		const calls = (rt: TenantRuntime, project: VisibleProject) => [
+			// @ts-expect-error a project id is not a pass
+			() => rt.plane.createWorkItem({ projectId: 'p1' }, fresh),
+			// @ts-expect-error a work item nobody checked
+			() => rt.plane.createLink(item, { url: 'https://example.com/a', title: 'a' }),
+			// @ts-expect-error an event's snapshot is not a pass
+			() => cardFor(rt, snapshot),
+			// @ts-expect-error a visible project is not a visible item
+			() => rt.keyOf(project, 1),
+			// @ts-expect-error a visible project and a raw id are not a visible item
+			() => rt.keyOf({ ...project, id: 'w1' }, 1),
+			// @ts-expect-error the raw read is not there
+			() => rt.plane.getWorkItem('p1', 'w1'),
+		];
+		expect(calls).toBeFunction();
 	});
 });

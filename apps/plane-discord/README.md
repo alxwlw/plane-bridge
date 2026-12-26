@@ -17,7 +17,9 @@ Phases 1 to 3 (this version; a bound thread and its work item are synced both wa
 - **1c, Discord to Plane.** The message commands `Create Plane work item` (opens a modal, creates the
   work item with `external_source=discord`, `external_id=<message id>`, replies in the channel) and
   `Add to work item` (adds a comment to a work item by key; a message can go to several work items, a repeat on
-  the same one adds nothing). Attachments go in as links.
+  the same one adds nothing). Attachments go in as links. In a channel without a project in the channel map (a
+  thread counts as its parent channel) the `Create Plane work item` form also asks for the project: it offers the
+  projects the server sees, archived ones left out, the first 25 by identifier.
 - **2, `/plane KEY`.** A slash command that answers in the channel with a public card of the work item
   (title, state, assignees, priority, link). A malformed key, an unknown key and a key of a hidden
   project get a private (ephemeral) reply; the last two look the same.
@@ -54,8 +56,9 @@ Phases 1 to 3 (this version; a bound thread and its work item are synced both wa
   the bot may not read, stays bound and gets the comment through a new webhook. A 404 without that code fails the
   delivery and the link stays.
 
-Hidden projects (`hiddenProjects`) are hidden completely: no channel topics, no DMs, no modal, no
-forwarded mentions.
+Hidden projects (`hiddenProjects`) are hidden completely: no channel topics, no DMs, no forwarded mentions;
+`Create Plane work item` is refused in their channels and never lists them, and their keys are answered like
+unknown ones.
 
 Two Discord servers can share one Plane workspace: two tenants with their own `guildId` and the same `workspaceId`.
 Each of them then has to name `projects`, the UUIDs of the projects its server sees. No project may be in two of

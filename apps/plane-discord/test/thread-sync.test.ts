@@ -7,8 +7,7 @@ import { Database } from 'bun:sqlite';
 
 import type { Tenant } from '../src/config.ts';
 import type { GatewayMessage } from '../src/discord/gateway.ts';
-import type { TenantRuntime } from '../src/notify.ts';
-import { userMap } from '../src/text.ts';
+import { createRuntime } from '../src/runtime.ts';
 import { ThreadLinks } from '../src/thread-links.ts';
 import { createThreadSync } from '../src/thread-sync.ts';
 import { FakePlane } from './fake-plane.ts';
@@ -63,9 +62,9 @@ function setup(
 ) {
 	const plane = new FakePlane();
 	plane.projects = [
-		{ id: P_LAB, identifier: 'LAB', name: 'Lab' },
-		{ id: P_ENG, identifier: 'ENG', name: 'Eng' },
-		{ id: P_HIDDEN, identifier: 'ZEN', name: 'Hidden' },
+		{ id: P_LAB, identifier: 'LAB', name: 'Lab', archived: false },
+		{ id: P_ENG, identifier: 'ENG', name: 'Eng', archived: false },
+		{ id: P_HIDDEN, identifier: 'ZEN', name: 'Hidden', archived: false },
 	];
 	plane.items.set(ITEM, {
 		id: ITEM,
@@ -78,14 +77,7 @@ function setup(
 		descriptionHtml: null,
 	});
 	const t = { ...tenant(), locale: opts.locale ?? 'ru' };
-	const rt: TenantRuntime = {
-		tenant: t,
-		plane,
-		users: userMap(t.users),
-		projects: async () => plane.projects,
-		states: async () => [],
-		members: async () => [],
-	};
+	const rt = createRuntime(t, { planeUrl: 'https://plane.example.com', plane });
 	const db = new Database(':memory:');
 	const links = new ThreadLinks(db, { applicationId: APP, log: () => {} });
 	const projectId = opts.projectId === undefined ? P_ENG : opts.projectId;

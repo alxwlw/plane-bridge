@@ -12,9 +12,8 @@ import {
 	MiroNotConnected,
 	type Place,
 } from './miro/rest.ts';
-import type { WorkItem } from './plane/client.ts';
 import { embedBlock } from './plane/embed.ts';
-import type { TenantRuntime } from './runtime.ts';
+import type { SeenWorkItem, TenantRuntime, VisibleProject } from './runtime.ts';
 import type { Store } from './store.ts';
 
 /** Item types that carry text a work item can be made of. */
@@ -43,8 +42,8 @@ export function besidePlace(item: MiroItem): Place {
  * belongs to an item Plane hides from reads (archived, draft, triage). `not_found`: no such sticker; the bind target
  * does not exist or is in another project; or the work item vanished before the re-read after the card.
  * `miro_failed` also covers a card deleted on the board while the item was converted (the retry places a new one).
- * `unknown_project`: the sticker's recorded work item is in a project the tenant hides — the request-level answer
- * to a hidden project, given per item.
+ * `unknown_project`: the tenant hides the project of the sticker's recorded work item, or the one the request names
+ * where that one is used — the request-level answer to a hidden project, given per item.
  */
 export type ItemError =
 	| 'not_found'
@@ -258,11 +257,11 @@ async function attempt(
 
 	// 4. The link in the work item.
 	const title = await miro(() => linkTitle(rt, boardId, ctx.boardName, item.parentId));
-	await plane(() => rt.plane.createLink(projectId, workItemId, { url, title }));
+	await plane(() => rt.plane.createLink(workItem, { url, title }));
 
 	// 5. The card as of a read made after its row exists: a sync of a change that landed while the card was being
 	// made found no row to update. Every run checks it, so a retry also refreshes a card an earlier run left stale.
-	const fresh = await plane(() => rt.plane.getWorkItem(projectId, workItemId));
+	const fresh = await plane(() => rt.read(workItem, workItemId));
 	if (fresh === null) throw new ItemFailure('not_found');
 	const shown = await plane(() => cardFor(rt, fresh));
 	const hash = fieldsHash(shown);
@@ -279,18 +278,16 @@ async function attempt(
 	if (tenant.embed) {
 		const html = fresh.descriptionHtml ?? '';
 		if (!html.includes(url))
-			await plane(() => rt.plane.updateDescription(projectId, workItemId, html + embedBlock(url)));
+			await plane(() => rt.plane.updateDescription(workItem, html + embedBlock(url)));
 	}
 
 	// 7. Binding only: the sticker's text becomes a comment, once per sticker and work item.
 	if (mode.kind === 'bind' && lines.length > 0) {
 		const { externalId, known } = commentIds(workItemId, `${boardId}:${itemId}`);
-		const found = await plane(() =>
-			rt.plane.findCommentByExternalId(projectId, workItemId, SOURCE, known),
-		);
+		const found = await plane(() => rt.plane.findCommentByExternalId(workItem, SOURCE, known));
 		if (found === null)
 			await plane(() =>
-				rt.plane.createComment(projectId, workItemId, {
+				rt.plane.createComment(workItem, {
 					comment_html: `<p>${messages(tenant.locale).fromBoardByHtml(ctx.author)}</p>${paragraphs(lines)}`,
 					external_source: SOURCE,
 					external_id: externalId,
@@ -312,7 +309,7 @@ async function attempt(
 	return { key, cardId };
 }
 
-type Resolved = { workItem: WorkItem; key: string; cardId: string | null };
+type Resolved = { workItem: SeenWorkItem; key: string; cardId: string | null };
 
 /**
  * The work item of a sticker. A recorded source wins, in its own project whatever the request names. When its
@@ -320,7 +317,8 @@ type Resolved = { workItem: WorkItem; key: string; cardId: string | null };
  * link cleared) from hidden (409 on the recorded id: already_linked, source and card kept). Otherwise the item
  * is bound (bind) or created (convert): the source is recorded the moment Plane confirms the create, before any
  * read that can fail, so a retry cannot create a second item in another project. A source whose key is empty
- * gets its key computed.
+ * gets its key computed. A hidden project, recorded or named by the request, is refused before Plane is asked
+ * about it.
  */
 async function resolveWorkItem(
 	ctx: Ctx,
@@ -331,8 +329,13 @@ async function resolveWorkItem(
 ): Promise<Resolved> {
 	const { rt, store, boardId } = ctx;
 	const tenantId = rt.tenant.id;
-	const recordKey = async (workItem: WorkItem): Promise<string> => {
-		const key = await plane(() => rt.keyOf(workItem.projectId, workItem.sequenceId));
+	const open = (projectId: string): VisibleProject => {
+		const project = rt.project(projectId);
+		if (project === null) throw new ItemFailure('unknown_project');
+		return project;
+	};
+	const recordKey = async (workItem: SeenWorkItem): Promise<string> => {
+		const key = await plane(() => rt.keyOf(workItem, workItem.sequenceId));
 		store.putSource(tenantId, boardId, itemId, {
 			workItemId: workItem.id,
 			projectId: workItem.projectId,
@@ -343,32 +346,31 @@ async function resolveWorkItem(
 
 	const recorded = store.getSource(tenantId, boardId, itemId);
 	// A project hidden after the sticker was converted: its item is not read, and no card or link is made for it.
-	if (recorded !== null && rt.isHidden(recorded.projectId))
-		throw new ItemFailure('unknown_project');
-	if (recorded !== null && mode.kind === 'bind' && mode.workItemId !== recorded.workItemId)
+	const source = recorded === null ? null : { ...recorded, project: open(recorded.projectId) };
+	if (source !== null && mode.kind === 'bind' && mode.workItemId !== source.workItemId)
 		throw new ItemFailure('already_linked');
-	if (recorded !== null) {
-		const live = await plane(() => rt.plane.getWorkItem(recorded.projectId, recorded.workItemId));
+	if (source !== null) {
+		const live = await plane(() => rt.read(source.project, source.workItemId));
 		if (live !== null) {
-			if (recorded.key !== '')
-				return { workItem: live, key: recorded.key, cardId: recorded.cardId };
+			if (source.key !== '') return { workItem: live, key: source.key, cardId: source.cardId };
 			return { workItem: live, key: await recordKey(live), cardId: null };
 		}
 	}
 
 	if (mode.kind === 'bind') {
-		const target = await plane(() => rt.plane.getWorkItem(mode.projectId, mode.workItemId));
+		const named = open(mode.projectId);
+		const target = await plane(() => rt.read(named, mode.workItemId));
 		if (target === null) throw new ItemFailure('not_found');
 		return { workItem: target, key: await recordKey(target), cardId: null };
 	}
 	// A recorded source whose item reads as missing stays in its project: Plane's external-id conflict is per
 	// project, and an archived item must answer 409 there instead of getting a twin elsewhere.
-	const projectId = recorded?.projectId ?? mode.projectId;
+	const project = source?.project ?? open(mode.projectId);
 	const tags = TAGGED.includes(item.type)
 		? await miro(() => rt.miro.getItemTags(boardId, itemId))
 		: [];
 	const created = await plane(() =>
-		rt.plane.createWorkItem(projectId, {
+		rt.plane.createWorkItem(project, {
 			name: truncate(lines[0] as string, NAME_MAX),
 			description_html: descriptionOf(messages(rt.tenant.locale), lines, tags, ctx.author),
 			external_source: SOURCE,
@@ -376,12 +378,16 @@ async function resolveWorkItem(
 		}),
 	);
 	if (created.created)
-		store.putSource(tenantId, boardId, itemId, { workItemId: created.id, projectId, key: '' });
+		store.putSource(tenantId, boardId, itemId, {
+			workItemId: created.id,
+			projectId: project.projectId,
+			key: '',
+		});
 	// The 409 names the recorded item: it is hidden, not gone. Decided by the 409's id, not by a second read,
 	// which can see the item again after an un-archive in between; the source and its card stay as they are.
 	if (!created.created && created.id === recorded?.workItemId)
 		throw new ItemFailure('already_linked');
-	const workItem = await plane(() => rt.plane.getWorkItem(projectId, created.id));
+	const workItem = await plane(() => rt.read(project, created.id));
 	// null after a 409: the external id belongs to an item Plane hides from reads (archived, draft, triage); when
 	// that is the recorded item, the source and its card stay as they are
 	if (workItem === null) throw new ItemFailure('already_linked');

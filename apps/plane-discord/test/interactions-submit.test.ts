@@ -6,6 +6,7 @@ import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { CYRILLIC } from '@alxwlw/plane-kit/testing';
 import { Store } from '../src/store.ts';
 import { submitPayload } from './discord-harness.ts';
+import { CACHE_TTL_MS } from '../src/runtime.ts';
 import {
 	GUILD,
 	MAPPED,
@@ -370,6 +371,8 @@ describe('createInteractionHandler: отправка формы «создать
 		const w = await setup();
 		const { customId } = await open(w);
 		w.plane.projects = [ENG];
+		// The cached list expires while the form is open: the submit loads it anew.
+		w.advance(CACHE_TTL_MS);
 		await submitCreate(w, customId, { title: 'X' });
 		await w.settle();
 		expect(w.discord.callsOf('editOriginal')[0]?.[1]).toEqual({
@@ -599,6 +602,7 @@ describe('createInteractionHandler: create replies in English', () => {
 		const gone = await setup({ locale: 'en' });
 		const fifth = await open(gone);
 		gone.plane.projects = [];
+		gone.advance(CACHE_TTL_MS);
 		await submitCreate(gone, fifth.customId, { title: 'Fix login' });
 		await gone.settle();
 		expect(edited(gone)).toEqual(['Failed: project not found in Plane.']);

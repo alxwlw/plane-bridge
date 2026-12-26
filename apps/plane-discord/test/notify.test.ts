@@ -41,7 +41,6 @@ import {
 	VOICE,
 	boundThreads,
 } from './notify-world.ts';
-import type { TenantRuntime } from '../src/notify.ts';
 
 describe('createNotifier: workitem.created', () => {
 	test('проект вне projects: ни канала, ни DM, notify.skip hidden_project', async () => {
@@ -56,7 +55,7 @@ describe('createNotifier: workitem.created', () => {
 	});
 
 	test('created, канал-форум → пост «LAB-41 Название», тред привязан к задаче; следующее событие по задаче — в тот же пост', async () => {
-		const { notify, discord, links, plane, tenant } = setup([route(FORUM)]);
+		const { notify, discord, links } = setup([route(FORUM)]);
 		await runAll(await notify(created()));
 		expect(discord.callsOf('createForumPost')).toEqual([
 			[
@@ -68,7 +67,7 @@ describe('createNotifier: workitem.created', () => {
 		expect(boundThreads(links)).toEqual([[FORUM, 'd1']]);
 		// no project to search: the answer is what the binding recorded
 		const [link] = links.ofItem('initech', ITEM);
-		const blind = { tenant, plane, projects: async () => [] } as unknown as TenantRuntime;
+		const blind = { locate: async (): Promise<string | null> => null };
 		expect(await links.projectOf(blind, link!)).toBe(PROJECT);
 		expect(sent(discord)).toEqual([]);
 

@@ -1,7 +1,9 @@
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { CYRILLIC } from '@alxwlw/plane-kit/testing';
 import { describe, expect, test } from 'bun:test';
 
 import type { ChannelRoute, Tenant } from '../src/config.ts';
+import { CACHE_TTL_MS } from '../src/runtime.ts';
 import {
 	agentMention,
 	ALICE,
@@ -9,6 +11,7 @@ import {
 	BOB,
 	build,
 	CAROL,
+	clock,
 	comment,
 	created,
 	D_ALICE,
@@ -150,21 +153,47 @@ describe('createNotifier: agent.mention', () => {
 		]);
 	});
 
-	test('проекта нет в списке Plane → run всё равно получает ответ', async () => {
+	const NO_PROJECT = {
+		runId: ID(300),
+		body: 'Не удалось отправить в Discord: проект не найден в Plane',
+	};
+	const UNKNOWN_PROJECT = {
+		event: 'notify.skip',
+		level: 'error' as const,
+		tenant: 'initech',
+		reason: 'unknown_project',
+		eventKey: 'agent_run:r1',
+	};
+
+	for (const status of [403, 404])
+		test(`проекта нет в списке Plane → run всё равно получает ответ, задача не читается (чтение ответило бы ${status})`, async () => {
+			const { notify, plane, discord, logs } = setupMention([route(TEXT)]);
+			plane.projects = [];
+			let reads = 0;
+			plane.getWorkItem = async () => {
+				reads++;
+				throw new PlaneApiError(status, 'GET', '/work-items/');
+			};
+			await runAll(await notify(agentMention()));
+			expect(reads).toBe(0);
+			expect(discord.calls).toEqual([]);
+			expect(plane.activities).toEqual([NO_PROJECT]);
+			expect(logs).toContainEqual(UNKNOWN_PROJECT);
+		});
+
+	test('проект пропал из списка, пока читалась задача → тот же ответ run', async () => {
 		const { notify, plane, discord, logs } = setupMention([route(TEXT)]);
-		plane.projects = [];
+		const read = plane.getWorkItem.bind(plane);
+		plane.getWorkItem = async (projectId, workItemId) => {
+			plane.projects = [];
+			// The list expires during the read.
+			clock.t += CACHE_TTL_MS;
+			return read(projectId, workItemId);
+		};
 		await runAll(await notify(agentMention()));
 		expect(discord.calls).toEqual([]);
-		expect(plane.activities).toEqual([
-			{ runId: ID(300), body: 'Не удалось отправить в Discord: проект не найден в Plane' },
-		]);
-		expect(logs).toContainEqual({
-			event: 'notify.skip',
-			level: 'error',
-			tenant: 'initech',
-			reason: 'unknown_project',
-			eventKey: 'agent_run:r1',
-		});
+		expect(plane.activities).toEqual([NO_PROJECT]);
+		expect(logs).toContainEqual(UNKNOWN_PROJECT);
 	});
 });
 
