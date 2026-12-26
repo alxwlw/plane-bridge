@@ -246,6 +246,9 @@ importers:
         specifier: workspace:*
         version: link:../../packages/plane-kit
     devDependencies:
+      '@alxwlw/plane-fake':
+        specifier: workspace:*
+        version: link:../../packages/plane-fake
       '@alxwlw/tsconfig':
         specifier: catalog:dev
         version: 1.26.0
@@ -265,6 +268,9 @@ importers:
         specifier: workspace:*
         version: link:../../packages/plane-kit
     devDependencies:
+      '@alxwlw/plane-fake':
+        specifier: workspace:*
+        version: link:../../packages/plane-fake
       '@alxwlw/tsconfig':
         specifier: catalog:dev
         version: 1.26.0
@@ -284,6 +290,9 @@ importers:
         specifier: workspace:*
         version: link:../../packages/plane-kit
     devDependencies:
+      '@alxwlw/plane-fake':
+        specifier: workspace:*
+        version: link:../../packages/plane-fake
       '@alxwlw/tsconfig':
         specifier: catalog:dev
         version: 1.26.0
@@ -328,6 +337,9 @@ importers:
         specifier: workspace:*
         version: link:../../packages/plane-kit
     devDependencies:
+      '@alxwlw/plane-fake':
+        specifier: workspace:*
+        version: link:../../packages/plane-fake
       '@alxwlw/tsconfig':
         specifier: catalog:dev
         version: 1.26.0
