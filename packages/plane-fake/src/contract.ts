@@ -132,6 +132,8 @@ export function staged(given: Given | undefined): { server: PlaneServer; world: 
 		const html = item.description_html ?? NO_DESCRIPTION;
 		if (item.archived && !CLOSED.has(state))
 			throw new Error(`Plane archives a closed work item only: ${ref}`);
+		if (item.archived && item.deleted)
+			throw new Error(`a work item is archived or deleted, not both: ${ref}`);
 		const home = item.project === 'other' ? OTHER : MAIN;
 		const row = server.addItem({
 			project: home,
@@ -157,5 +159,7 @@ export function staged(given: Given | undefined): { server: PlaneServer; world: 
 		to: idOf(world, to),
 		type,
 	}));
+	for (const { ref, deleted } of given?.items ?? [])
+		if (deleted) server.items.delete(idOf(world, ref));
 	return { server, world };
 }

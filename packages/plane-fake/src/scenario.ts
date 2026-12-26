@@ -19,6 +19,8 @@ export type Given = {
 		external_id?: string;
 		/** Plane archives a closed work item only. */
 		archived?: true;
+		/** Made, and deleted when all that is given is there; `ref` still names its id and its key. Not with `archived`. */
+		deleted?: true;
 	}>;
 	modules?: Array<{ ref: string; name: string; items: string[] }>;
 	relations?: Array<{ from: string; to: string; type: 'blocks' | 'relates' }>;

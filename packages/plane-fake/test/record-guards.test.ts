@@ -2,7 +2,7 @@
 import { path, type PlaneHttp } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
-import type { Scenario } from '../src/index.ts';
+import { idOf, type Scenario } from '../src/index.ts';
 import { LivePlane } from './live-plane.ts';
 import { appOf, clock, run } from './record-run.ts';
 
@@ -25,6 +25,46 @@ describe('the guards of a run', () => {
 			'0 of 1 scenarios are recorded',
 		]);
 		expect([code, tapes.size]).toEqual([1, 0]);
+	});
+
+	test('a deleted work item is deleted in its own project, when all that is given is there', async () => {
+		const plane = new LivePlane();
+		const deleted: Record<string, string> = {};
+		const reads: Scenario<PlaneHttp> = {
+			name: 'what is deleted is not read',
+			given: {
+				items: [
+					{ ref: 'here', name: 'Deleted here', deleted: true },
+					{ ref: 'there', name: 'Deleted there', project: 'other', deleted: true },
+					{ ref: 'kept', name: 'Kept' },
+				],
+				modules: [{ ref: 'module', name: 'With one of them', items: ['here', 'kept'] }],
+			},
+			run: async (http, w) => {
+				for (const [ref, project] of [
+					['here', w.main],
+					['there', w.other],
+				] as const) {
+					deleted[ref] = idOf(w, ref);
+					const gone = path`/projects/${project}/work-items/${idOf(w, ref)}/`;
+					await http.request('GET', gone, { allowed: [403] });
+				}
+			},
+		};
+		const { code, tapes } = await run(plane, { apps: [appOf(reads)] });
+		expect(code).toBe(0);
+		const [main, other] = plane.made;
+		const writes = plane.asked.filter(({ method }) => method !== 'GET');
+		expect(writes.slice(-5).map(({ method, path: to }) => `${method} ${to}`)).toEqual([
+			`POST /projects/${main}/modules/${[...plane.server.modules.keys()].at(-1)}/module-issues/`,
+			`DELETE /projects/${main}/work-items/${deleted.here}/`,
+			`DELETE /projects/${other}/work-items/${deleted.there}/`,
+			`DELETE /projects/${main}/`,
+			`DELETE /projects/${other}/`,
+		]);
+		// A deleted one is of the scenario all the same: what was asked about it stays in the tape.
+		const [tape] = [...tapes.values()];
+		expect(tape?.exchanges.map(({ status }) => status)).toEqual([403, 403]);
 	});
 
 	test('a name read on the live side and sent back does not stay', async () => {

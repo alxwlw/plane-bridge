@@ -190,6 +190,15 @@ export class LivePlane {
 		],
 		[/^DELETE \/projects\/([^/]+)\/archive\/$/, () => ({ status: 204 })],
 		[
+			// No client deletes a work item, and PlaneServer takes no such request: only the stage does.
+			/^DELETE \/projects\/([^/]+)\/work-items\/([^/]+)\/$/,
+			([project, item = '']) => {
+				if (this.server.items.get(item)?.project !== project) return { status: 403 };
+				this.server.items.delete(item);
+				return { status: 204 };
+			},
+		],
+		[
 			/^POST \/projects\/([^/]+)\/modules\/$/,
 			([project = ''], body) => {
 				only(body, ['name']);

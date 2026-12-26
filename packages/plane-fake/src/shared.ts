@@ -133,11 +133,12 @@ const workItem: Scenario<ItemById> = {
 };
 
 const workItemGone: Scenario<ItemById> = {
-	name: 'an unknown and an archived work item are not shown by id',
+	name: 'an unknown, an archived and a deleted work item are not shown by id',
 	given: {
 		items: [
 			{ ref: 'elsewhere', name: 'By id: elsewhere', project: 'other' },
 			{ ref: 'archived', name: 'By id: archived', state: 'completed', archived: true },
+			{ ref: 'deleted', name: 'By id: deleted', deleted: true },
 		],
 	},
 	async run(client, w) {
@@ -146,6 +147,8 @@ const workItemGone: Scenario<ItemById> = {
 		expect(await refusal(read(w.missing))).toBe(403);
 		expect(await refusal(read(idOf(w, 'elsewhere')))).toBe(403);
 		expect([null, 404] as unknown[]).toContain(await unshown(read(idOf(w, 'archived'))));
+		// Not known yet: whether a deleted one is refused as an unknown one or not shown as an archived one.
+		expect([null, 403, 404] as unknown[]).toContain(await unshown(read(idOf(w, 'deleted'))));
 	},
 };
 
@@ -156,6 +159,7 @@ const workItemByKey: Scenario<ItemByKey> = {
 			{ ref: 'before', name: 'By key: the one before' },
 			{ ref: 'task', name: 'By key: open' },
 			{ ref: 'archived', name: 'By key: archived', state: 'completed', archived: true },
+			{ ref: 'deleted', name: 'By key: deleted', deleted: true },
 		],
 	},
 	async run(client, w) {
@@ -164,6 +168,7 @@ const workItemByKey: Scenario<ItemByKey> = {
 		expect(await client.getWorkItemByKey(`${w.identifier}-999999`)).toBeNull();
 		expect(await client.getWorkItemByKey('ZZNOPE-1')).toBeNull();
 		expect(await client.getWorkItemByKey(keyOf(w, 'archived'))).toBeNull();
+		expect(await client.getWorkItemByKey(keyOf(w, 'deleted'))).toBeNull();
 	},
 };
 

@@ -57,6 +57,8 @@ export class PlaneServer {
 	readonly createdItems: ItemRow[] = [];
 	readonly createdComments: CommentRow[] = [];
 	readonly #ids = new Map<string, number>();
+	/** The highest number a work item of the project ever had. */
+	readonly #numbers = new Map<string, number>();
 	#itemSeconds = 0;
 	#commentSeconds = 0;
 
@@ -104,13 +106,14 @@ export class PlaneServer {
 
 	addItem(row: Partial<ItemRow> & { project: string }): ItemRow {
 		const id = row.id ?? this.nextId('w');
-		const numbers = [...this.items.values()]
-			.filter((item) => item.project === row.project)
-			.map((item) => item.sequence_id);
+		const highest = this.#numbers.get(row.project) ?? 0;
+		// Not recorded: the number of a deleted work item is not given again (Community source, db/models/issue.py:196-199,
+		// 557-563).
+		const number = row.sequence_id ?? highest + 1;
+		this.#numbers.set(row.project, Math.max(highest, number));
 		const states = [...this.states.values()].filter((s) => s.project === row.project);
 		const at = this.itemTime();
 		return keep(this.items, {
-			sequence_id: Math.max(0, ...numbers) + 1,
 			name: `item ${id}`,
 			state: (states.find((s) => s.default) ?? states[0])?.id ?? '',
 			priority: 'none',
@@ -127,6 +130,7 @@ export class PlaneServer {
 			updated_at: at,
 			...row,
 			id,
+			sequence_id: number,
 		});
 	}
 

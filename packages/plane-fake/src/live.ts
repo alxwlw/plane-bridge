@@ -274,6 +274,11 @@ export async function liveStage(
 					work_item_ids: [object],
 				});
 		}
+		for (const { ref, project: home, deleted } of given?.items ?? [])
+			if (deleted) {
+				const { id } = home === 'other' ? other : main;
+				await asked.request('DELETE', path`/projects/${id}/work-items/${idOf(world, ref)}/`);
+			}
 		return world;
 	};
 	const relatesTo = async (): Promise<string> => {

@@ -639,6 +639,7 @@ describe('the way to Plane', () => {
 			['POST', '/projects/'],
 			['DELETE', '/projects/mine/'],
 			['PATCH', '/projects/mine/work-items/x/'],
+			['DELETE', '/projects/mine/work-items/x/'],
 			['GET', '/projects/theirs/states/'],
 			[undefined, '/members/'],
 		];
@@ -647,6 +648,7 @@ describe('the way to Plane', () => {
 		expect(sent).toEqual(open.map(([method = 'GET', to]) => `${method} ${api}${to}`));
 		for (const [method, to] of [
 			['DELETE', `${api}/projects/theirs/`],
+			['DELETE', `${api}/projects/theirs/work-items/x/`],
 			['POST', `${api}/projects/theirs/labels/`],
 			['PATCH', `${api}/projects/`],
 			['DELETE', `${api}/projects/`],

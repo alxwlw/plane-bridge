@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { path, type PlaneHttp } from '@alxwlw/plane-app/http';
+import { path, type PlaneHttp, type PlanePath } from '@alxwlw/plane-app/http';
 import { afterAll, describe, expect, test } from 'bun:test';
 
 import { overFake, overRecording } from '../src/contract.ts';
@@ -132,6 +132,29 @@ describe('staged', () => {
 		);
 	});
 
+	test('a deleted work item is named and not there, and its number is not given again', async () => {
+		const { server, world: w } = staged({
+			items: [
+				{ ref: 'first', name: 'First' },
+				{ ref: 'gone', name: 'Gone', deleted: true },
+				{ ref: 'next', name: 'Next' },
+				{ ref: 'last', name: 'Last', deleted: true },
+			],
+		});
+		expect([...server.items.values()].map((row) => row.name)).toEqual(['First', 'Next']);
+		expect(['first', 'gone', 'next', 'last'].map((ref) => numberOf(w, ref))).toEqual([1, 2, 3, 4]);
+		expect(new Set(Object.values(w.id)).size).toBe(4);
+		const http = server.http();
+		const status = async (route: PlanePath) =>
+			(await http.request('GET', route, { allowed: [403, 404] })).status;
+		expect(await status(path`/projects/${w.main}/work-items/${idOf(w, 'gone')}/`)).toBe(403);
+		expect(await status(path`/work-items/${keyOf(w, 'gone')}/`)).toBe(404);
+		// One made later does not answer to the key of the deleted one.
+		await http.upsert(path`/projects/${w.main}/work-items/`, { name: 'Later' });
+		expect(await status(path`/work-items/${keyOf(w, 'last')}/`)).toBe(404);
+		expect(server.createdItems[0]?.sequence_id).toBe(5);
+	});
+
 	test('a name given twice, a ref nothing has and an archived open item are refused', () => {
 		const refused = (given: Given, message: string) =>
 			expect(() => staged(given)).toThrow(new Error(message));
@@ -152,6 +175,10 @@ describe('staged', () => {
 			'Plane archives a closed work item only: a',
 		);
 		refused({ items: [{ ...item, archived: true }] }, 'Plane archives a closed work item only: a');
+		refused(
+			{ items: [{ ...item, state: 'completed', archived: true, deleted: true }] },
+			'a work item is archived or deleted, not both: a',
+		);
 		expect(() => keyOf(staged(undefined).world, 'x')).toThrow('the scenario is given no x');
 	});
 });
