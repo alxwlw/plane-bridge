@@ -157,7 +157,6 @@ describe('staged', () => {
 
 const labelsOf = (http: PlaneHttp) => ({
 	list: (project: string) => http.listAll(path`/projects/${project}/labels/`),
-	twice: (project: string) => http.listAll(path`/projects/${project}/labels/`),
 });
 type Labels = ReturnType<typeof labelsOf>;
 
@@ -170,9 +169,9 @@ const reads: Scenario<Labels> = {
 };
 
 /** What Plane would have answered to `reads`: other ids, one more field. */
-function tape(over: { sequence?: unknown; extra?: boolean } = {}): Tape {
+function tape(over: { extra?: boolean } = {}): Tape {
 	const { world } = staged(undefined);
-	const row = { id: 'L', name: 'red', project: 'P', color: '#fff', ...over };
+	const row = { id: 'L', name: 'red', project: 'P', color: '#fff' };
 	const list = {
 		method: 'GET',
 		path: '/projects/P/labels/',
