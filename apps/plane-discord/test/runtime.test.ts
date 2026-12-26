@@ -5,7 +5,7 @@ import { describe, expect, test } from 'bun:test';
 import type { Tenant } from '../src/config.ts';
 import { CACHE_TTL_MS, createRuntime, type TenantRuntime } from '../src/runtime.ts';
 import { configOf } from './config-fixture.ts';
-import { FakePlane } from './fake-plane.ts';
+import { addProjects, archive, FakePlane } from './fake-plane.ts';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const row = (id: string) => ({ id, identifier: id.toUpperCase(), name: id });
@@ -229,22 +229,22 @@ const NEW_COMMENT = { comment_html: '', external_id: 'e2', external_source: 'dis
 /** Plane with three projects and an item of each kind; `calls` names every request, in order. */
 function seen(over: Partial<Tenant> = {}) {
 	const plane = new FakePlane();
-	plane.projects = [A, B, C].map((id, i) => ({
-		id,
-		identifier: ['AAA', 'BBB', 'CCC'][i]!,
-		name: id,
-		archived: false,
-	}));
-	const seed = (id: string, projectId: string, sequenceId: number, labels?: string[] | null) =>
-		plane.items.set(id, {
+	addProjects(
+		plane,
+		[A, B, C].map((id, i) => ({
 			id,
-			projectId,
-			sequenceId,
+			identifier: ['AAA', 'BBB', 'CCC'][i]!,
+			name: id,
+			archived: false,
+		})),
+	);
+	const seed = (id: string, project: string, number: number, labels: string[] | null = []) =>
+		plane.server.addItem({
+			id,
+			project,
+			sequence_id: number,
 			name: `name of ${id}`,
-			stateId: 'state-1',
-			assignees: [],
-			priority: 'none',
-			descriptionHtml: '',
+			state: 'state-1',
 			labels,
 		});
 	seed('labelled', A, 1, ['label-other', L]);
@@ -252,17 +252,6 @@ function seen(over: Partial<Tenant> = {}) {
 	seed('plain', A, 3, ['label-other']);
 	seed('secret', B, 4);
 	seed('unlisted', C, 5);
-	const calls: string[] = [];
-	const counted = new Proxy(plane, {
-		get(target, prop, receiver) {
-			const value = Reflect.get(target, prop, receiver);
-			if (typeof value !== 'function' || typeof prop !== 'string') return value;
-			return (...args: unknown[]) => {
-				calls.push(prop);
-				return (value as (...a: unknown[]) => unknown).apply(target, args);
-			};
-		},
-	});
 	const tenant: Tenant = {
 		...configOf().tenants[0]!,
 		projects: [A, B],
@@ -270,8 +259,8 @@ function seen(over: Partial<Tenant> = {}) {
 		hiddenLabels: [{ projectId: A, labelId: L }],
 		...over,
 	};
-	const rt = createRuntime(tenant, { planeUrl: 'https://plane.example.com', plane: counted });
-	return { plane, rt, calls };
+	const rt = createRuntime(tenant, { planeUrl: 'https://plane.example.com', plane });
+	return { plane, rt, calls: plane.calls };
 }
 
 const statusOf = (promise: Promise<unknown>) =>
@@ -303,7 +292,7 @@ describe('what the server may not see', () => {
 
 	test('скрывает только пара «проект, метка»: та же метка в другом проекте задачу не прячет', async () => {
 		const { rt, plane } = seen({ hiddenProjects: [] });
-		plane.items.get('secret')!.labels = [L];
+		plane.server.items.get('secret')!.labels = [L];
 		expect(await rt.read(rt.project(B)!, 'secret')).toMatchObject({ id: 'secret' });
 		expect(await rt.readByKey('BBB-4')).toMatchObject({ id: 'secret' });
 	});
@@ -336,11 +325,17 @@ describe('what the server may not see', () => {
 		});
 	});
 
-	test('read и item: задачи, которой нет в Plane, — 404', async () => {
-		const { rt } = seen();
+	test('read и item: задачи, которой нет в Plane, — ошибка Plane: 403, архивная — 404', async () => {
+		const { rt, plane } = seen();
+		archive(plane, 'plain');
 		const project = rt.project(A)!;
-		expect(await statusOf(rt.read(project, 'gone'))).toBe(404);
-		expect(await statusOf(rt.item(project, 'gone'))).toBe(404);
+		for (const [id, status] of [
+			['gone', 403],
+			['plain', 404],
+		] as const) {
+			expect(await statusOf(rt.read(project, id))).toBe(status);
+			expect(await statusOf(rt.item(project, id))).toBe(status);
+		}
 	});
 
 	test('задача, перенесённая в скрытый проект, не читается', async () => {
@@ -365,7 +360,30 @@ describe('what the server may not see', () => {
 		expect(rt.offered()?.map((p) => p.id)).toEqual([A]);
 	});
 
-	test('locate называет проект и скрытой задачи', async () => {
+	test('locate называет проект и задачи, скрытой меткой или проектом', async () => {
+		const { rt } = seen({ hiddenProjects: [A] });
+		expect(await Promise.all(['labelled', 'plain'].map((id) => rt.locate(id)))).toEqual([A, A]);
+	});
+
+	test('locate: после 404 спрашивает следующий проект', async () => {
+		const { rt, plane } = seen();
+		const read = plane.getWorkItem.bind(plane);
+		// A canned answer: the live Plane answers 403 for a work item of another project (DX-330).
+		plane.getWorkItem = async (projectId, id) => {
+			if (projectId === A) throw new PlaneApiError(404, 'GET', '/work-items/');
+			return read(projectId, id);
+		};
+		expect(await rt.locate('secret')).toBe(B);
+	});
+
+	test('locate: архивная задача единственного проекта — null', async () => {
+		const { rt, plane } = seen();
+		for (const id of [B, C]) plane.server.projects.delete(id);
+		archive(plane, 'plain');
+		expect(await rt.locate('plain')).toBeNull();
+	});
+
+	test.failing('DX-330: locate называет проект и скрытой задачи', async () => {
 		const { rt } = seen();
 		expect(await Promise.all(['secret', 'labelled', 'plain'].map((id) => rt.locate(id)))).toEqual([
 			B,

@@ -9,7 +9,7 @@ import { createRuntime } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
 import type { ThreadLinks } from '../src/thread-links.ts';
 import { FakeDiscord } from './fake-discord.ts';
-import { FakePlane } from './fake-plane.ts';
+import { addProjects, FakePlane, setMembers } from './fake-plane.ts';
 
 export const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 // Plane side
@@ -97,29 +97,30 @@ export function setup(
 	urls: { planeUrl?: string; planeWebUrl?: string } = {},
 ) {
 	const plane = new SpyPlane();
-	plane.botId = BOT;
-	plane.projects = [{ id: PROJECT, identifier: 'LAB', name: 'Lab', archived: false }];
-	plane.states.set(PROJECT, [
-		{ id: S_STARTED, name: 'In Progress', group: 'started' },
-		{ id: S_DONE, name: 'Done', group: 'completed' },
-		{ id: S_DONE_2, name: 'Released', group: 'completed' },
-		{ id: S_CANCEL, name: 'Cancelled', group: 'cancelled' },
-		{ id: S_BACKLOG, name: 'Backlog', group: 'backlog' },
-	]);
-	plane.members = [
+	const { server } = plane;
+	server.botId = BOT;
+	addProjects(plane, [{ id: PROJECT, identifier: 'LAB', name: 'Lab', archived: false }]);
+	for (const [id, name, group] of [
+		[S_STARTED, 'In Progress', 'started'],
+		[S_DONE, 'Done', 'completed'],
+		[S_DONE_2, 'Released', 'completed'],
+		[S_CANCEL, 'Cancelled', 'cancelled'],
+		[S_BACKLOG, 'Backlog', 'backlog'],
+	] as const)
+		server.addState({ id, project: PROJECT, name, group });
+	setMembers(
+		plane,
 		{ id: ALICE, displayName: 'Alice', avatarUrl: null },
 		{ id: BOB, displayName: 'Bob', avatarUrl: null },
 		{ id: CAROL, displayName: 'Carol', avatarUrl: null },
-	];
-	plane.items.set(ITEM, {
+	);
+	server.addItem({
 		id: ITEM,
-		projectId: PROJECT,
-		sequenceId: 41,
+		project: PROJECT,
+		sequence_id: 41,
 		name: 'Название',
-		stateId: S_STARTED,
-		assignees: [],
-		priority: 'none',
-		descriptionHtml: null,
+		state: S_STARTED,
+		description_html: null,
 	});
 	const discord = new FakeDiscord();
 	for (const [id, type] of [

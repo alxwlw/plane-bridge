@@ -36,7 +36,7 @@ describe('createNotifier: thread links', () => {
 		const w = linked();
 		await runAll(await w.notify(agentMention(null)));
 		expect(sent(w.discord).map(([channel]) => channel)).toEqual(['t1']);
-		expect(w.plane.activities.at(-1)?.body).toBe(`→ Discord: ${FORUM}`);
+		expect(w.plane.server.activities.at(-1)?.body).toBe(`→ Discord: ${FORUM}`);
 	});
 
 	test.each([

@@ -233,7 +233,7 @@ describe('createInteractionHandler: модалка «создать задачу
 		const { customId } = await open(w, { channel: { id: THREAD, type: 11, parent_id: FORUM } });
 		await submitCreate(w, customId, { title: 'Из треда' });
 		await w.settle();
-		expect(w.plane.createdItems[0]?.projectId).toBe(P_ENG);
+		expect(w.plane.server.createdItems[0]?.project).toBe(P_ENG);
 		expect(w.discord.callsOf('sendMessage')[0]?.[0]).toBe(THREAD);
 	});
 
@@ -284,7 +284,7 @@ describe('createInteractionHandler: модалка «создать задачу
 		expect(field(body, 'description')).not.toHaveProperty('value');
 		await submitCreate(w, customId, { title: 'Скриншот', description: '' });
 		await w.settle();
-		const html = w.plane.createdItems[0]?.item.description_html ?? '';
+		const html = w.plane.server.createdItems[0]?.description_html ?? '';
 		expect(html).toContain(
 			'<ul><li><a href="https://cdn.example.com/a/shot.png">shot&lt;1&gt;.png</a></li>',
 		);

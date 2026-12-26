@@ -4,7 +4,9 @@ import { jsonLog, type LogEntry } from '@alxwlw/plane-kit/log';
 import type { Tenant } from '../src/config.ts';
 import { messages } from '../src/i18n.ts';
 import { createInteractionHandler } from '../src/discord/interactions.ts';
-import { type PlaneApi, type ProjectSummary } from '../src/plane/client.ts';
+import type { ProjectSummary } from '../src/plane/client.ts';
+import type { PlaneServer } from '@alxwlw/plane-fake';
+
 import { createRuntime } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
 import type { ThreadLink } from '../src/thread-links.ts';
@@ -15,7 +17,7 @@ import {
 	submitPayload,
 } from './discord-harness.ts';
 import { FakeDiscord } from './fake-discord.ts';
-import { FakePlane } from './fake-plane.ts';
+import { addProjects, FakePlane } from './fake-plane.ts';
 
 export const GUILD = '111111111111111111';
 export const OTHER_GUILD = '111111111111111112';
@@ -95,31 +97,27 @@ export async function setup(
 		locale?: Locale;
 		/** The Plane web address links use; the API host `PLANE_URL` when left out. */
 		planeWebUrl?: string;
+		/** A Plane another world seeded: the same data behind a client of its own, nothing is seeded again. */
+		server?: PlaneServer;
 	} = {},
 ) {
 	const signer = await makeSigner();
-	const plane = new FakePlane();
+	const plane = new FakePlane(opts.server);
 	// What Plane lists is what the runtimes are warmed with; `cached: null` leaves them cold.
-	plane.projects = opts.cached ?? [LAB, ENG, HIDDEN];
-	const planeCalls: string[] = [];
-	// Every PlaneApi method is counted, so "no Plane call" is a claim about the real call surface.
-	const countedPlane = new Proxy(plane, {
-		get(target, prop, receiver) {
-			const value = Reflect.get(target, prop, receiver);
-			if (typeof value !== 'function' || typeof prop !== 'string') return value;
-			return (...args: unknown[]) => {
-				planeCalls.push(prop);
-				return (value as (...a: unknown[]) => unknown).apply(target, args);
-			};
-		},
-	}) as PlaneApi;
+	if (opts.server === undefined) {
+		const projects = opts.cached ?? [LAB, ENG, HIDDEN];
+		addProjects(plane, projects);
+		// Every work item has a state: one made or seeded without one lands in this.
+		for (const { id } of projects)
+			plane.server.addState({ id: `todo-${id}`, project: id, name: 'Todo', group: 'unstarted' });
+	}
 	const discord = new FakeDiscord();
 	const store = opts.store ?? new Store(':memory:');
 	const logs: LogEntry[] = [];
 	const t = { ...tenant(), locale: opts.locale ?? 'ru' };
 	let clock = 1_000_000;
 	const runtimeOf = (of: Tenant) =>
-		createRuntime(of, { planeUrl: PLANE_URL, plane: countedPlane, now: () => clock });
+		createRuntime(of, { planeUrl: PLANE_URL, plane, now: () => clock });
 	const rt = runtimeOf(t);
 	const rt2 = runtimeOf({
 		...tenant(),
@@ -129,7 +127,7 @@ export async function setup(
 		users: [],
 	});
 	if (opts.cached !== null) await Promise.all([rt.warm(), rt2.warm()]);
-	planeCalls.length = 0;
+	plane.calls.length = 0;
 	const pending: Promise<void>[] = [];
 	const log = opts.throwingLog
 		? jsonLog((line) => {
@@ -183,7 +181,7 @@ export async function setup(
 	return {
 		signer,
 		plane,
-		planeCalls,
+		planeCalls: plane.calls,
 		discord,
 		store,
 		links,

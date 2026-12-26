@@ -35,7 +35,7 @@ const world = () =>
 	});
 type World = ReturnType<typeof world>;
 const label = (w: World, labels: string[]) => {
-	w.plane.items.get(ITEM)!.labels = labels;
+	w.plane.server.items.get(ITEM)!.labels = labels;
 };
 const skipEntry = (eventKey: string) => ({
 	event: 'notify.skip',
@@ -106,7 +106,7 @@ describe('hiddenLabels: задача с меткой для сервера не 
 			expect((error as PlaneApiError | null)?.status).toBe(500);
 		}
 		expect(w.discord.calls).toEqual([]);
-		expect(w.plane.activities).toEqual([]);
+		expect(w.plane.server.activities).toEqual([]);
 	});
 
 	/** The label is put on after the first read: the second answer of Plane carries it. */
@@ -124,7 +124,7 @@ describe('hiddenLabels: задача с меткой для сервера не 
 		labelAfterFirstRead(w);
 		await runAll(await w.notify(agentMention(null)));
 		expect(w.discord.calls).toEqual([]);
-		expect(w.plane.activities).toEqual([{ runId: ID(300), body: NEUTRAL }]);
+		expect(w.plane.server.activities).toEqual([{ run: ID(300), body: NEUTRAL }]);
 		expect(w.logs).toEqual([skipEntry('agent_run:r1')]);
 	});
 
@@ -149,7 +149,7 @@ describe('hiddenLabels: задача с меткой для сервера не 
 			refuseRead(w, new PlaneApiError(status, 'GET', '/work-items/'));
 			await runAll(await w.notify(agentMention()));
 			expect(w.discord.calls).toEqual([]);
-			expect(w.plane.activities).toEqual([{ runId: ID(300), body: NEUTRAL }]);
+			expect(w.plane.server.activities).toEqual([{ run: ID(300), body: NEUTRAL }]);
 			expect(w.logs).toEqual([
 				{ ...skipEntry('agent_run:r1'), level: 'error', reason: 'label_unread', status },
 			]);
@@ -169,7 +169,7 @@ describe('hiddenLabels: задача с меткой для сервера не 
 				(err: unknown) => err,
 			);
 			expect(error).toBe(thrown);
-			expect(w.plane.activities).toEqual([]);
+			expect(w.plane.server.activities).toEqual([]);
 		}
 	});
 });

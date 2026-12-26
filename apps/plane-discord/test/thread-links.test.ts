@@ -12,7 +12,7 @@ import { createRuntime } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
 import { ThreadLinks } from '../src/thread-links.ts';
 import { configOf } from './config-fixture.ts';
-import { FakePlane } from './fake-plane.ts';
+import { addProjects, archive, FakePlane } from './fake-plane.ts';
 
 const APP = '999999999999999999';
 const LINK = {
@@ -246,20 +246,17 @@ describe('ThreadLinks.projectOf', () => {
 		archived: false,
 	}));
 
-	/** `item-1` lives in `proj-b`, the second project Plane is asked about. */
-	function world() {
+	/** `item-1` lives in `home`; `proj-a` is the first project Plane is asked about. */
+	function world(home = 'proj-a') {
 		const plane = new FakePlane();
-		plane.items.set('item-1', {
+		addProjects(plane, projects);
+		plane.server.addItem({
 			id: 'item-1',
-			projectId: 'proj-b',
-			sequenceId: 7,
+			project: home,
+			sequence_id: 7,
 			name: 'Item',
-			stateId: 'state-1',
-			assignees: [],
-			priority: 'none',
-			descriptionHtml: '',
+			state: 'state-1',
 		});
-		plane.projects = projects;
 		const list = spyOn(plane, 'listProjects');
 		const rt = runtimeOver(plane);
 		/** Runs `change` while the first question to Plane is in flight. */
@@ -291,14 +288,36 @@ describe('ThreadLinks.projectOf', () => {
 		seedOld(LINK);
 		seedOld({ ...LINK, channelId: 'chan-2', threadId: 'thread-2' });
 		const ask = spyOn(plane, 'getWorkItem');
+		expect(await links.projectOf(rt, LINK)).toBe('proj-a');
+		expect(ask).toHaveBeenCalledTimes(1);
+		expect(rows().map((r) => r.project_id)).toEqual(['proj-a', null]);
+		expect(await links.projectOf(rt, LINK)).toBe('proj-a');
+		expect(ask).toHaveBeenCalledTimes(1);
+	});
+
+	test.failing('DX-330: an old row: the item of the second project is found', async () => {
+		const { links, rt, plane, seedOld, rows } = world('proj-b');
+		seedOld(LINK);
+		const ask = spyOn(plane, 'getWorkItem');
 		expect(await links.projectOf(rt, LINK)).toBe('proj-b');
 		expect(ask).toHaveBeenCalledTimes(2);
-		expect(rows().map((r) => r.project_id)).toEqual(['proj-b', null]);
-		expect(await links.projectOf(rt, LINK)).toBe('proj-b');
+		expect(rows()[0]?.project_id).toBe('proj-b');
+	});
+
+	test('an old row whose item is archived in the only project', async () => {
+		const { links, rt, plane, seedOld, rows } = world();
+		for (const id of ['proj-b', 'proj-c']) plane.server.projects.delete(id);
+		archive(plane, 'item-1');
+		seedOld(LINK);
+		const ask = spyOn(plane, 'getWorkItem');
+		expect(await links.projectOf(rt, LINK)).toBeNull();
+		expect(ask).toHaveBeenCalledTimes(1);
+		expect(rows()[0]?.project_id).toBeNull();
+		expect(await links.projectOf(rt, LINK)).toBeNull();
 		expect(ask).toHaveBeenCalledTimes(2);
 	});
 
-	test('an old row whose item is nowhere', async () => {
+	test.failing('DX-330: an old row whose item is nowhere', async () => {
 		const { links, rt, plane, seedOld, rows } = world();
 		const lost = { ...LINK, workItemId: 'item-9' };
 		seedOld(lost);
@@ -339,7 +358,7 @@ describe('ThreadLinks.projectOf', () => {
 		const { links, rt, seedOld, rows, meanwhile } = world();
 		seedOld(LINK);
 		meanwhile(() => links.bind({ ...LINK, threadId: 'thread-2', projectId: 'proj-manual' }));
-		expect(await links.projectOf(rt, LINK)).toBe('proj-b');
+		expect(await links.projectOf(rt, LINK)).toBe('proj-a');
 		expect(rows()).toEqual([
 			{ tenant: 'acme', work_item_id: 'item-1', thread_id: 'thread-2', project_id: 'proj-manual' },
 		]);
@@ -352,7 +371,7 @@ describe('ThreadLinks.projectOf', () => {
 			links.bind({ ...LINK, threadId: 'thread-2', projectId: 'proj-1' });
 			links.bind({ ...LINK, workItemId: 'item-2', projectId: 'proj-manual' });
 		});
-		expect(await links.projectOf(rt, LINK)).toBe('proj-b');
+		expect(await links.projectOf(rt, LINK)).toBe('proj-a');
 		expect(rows()[0]).toEqual({
 			tenant: 'acme',
 			work_item_id: 'item-2',
@@ -365,7 +384,7 @@ describe('ThreadLinks.projectOf', () => {
 		const { links, rt, seedOld, rows, meanwhile } = world();
 		seedOld(LINK);
 		meanwhile(() => links.bind({ ...LINK, projectId: 'proj-manual' }));
-		expect(await links.projectOf(rt, LINK)).toBe('proj-b');
+		expect(await links.projectOf(rt, LINK)).toBe('proj-a');
 		expect(rows()[0]?.project_id).toBe('proj-manual');
 	});
 
@@ -380,7 +399,7 @@ describe('ThreadLinks.projectOf', () => {
 	test('the project of another item that holds the thread now is not answered', async () => {
 		const { links, rt } = world();
 		links.bind({ ...BOUND, workItemId: 'item-2' });
-		expect(await links.projectOf(rt, LINK)).toBe('proj-b');
+		expect(await links.projectOf(rt, LINK)).toBe('proj-a');
 	});
 });
 

@@ -48,15 +48,11 @@ const link = (w: World, key: unknown, channel: Record<string, unknown> = threadC
 	);
 
 function seed(w: World, over: { id: string; projectId?: string; seq: number; name?: string }) {
-	w.plane.items.set(over.id, {
+	w.plane.server.addItem({
 		id: over.id,
-		projectId: over.projectId ?? P_LAB,
-		sequenceId: over.seq,
+		project: over.projectId ?? P_LAB,
+		sequence_id: over.seq,
 		name: over.name ?? 'Починить вход',
-		stateId: '',
-		assignees: [],
-		priority: 'none',
-		descriptionHtml: null,
 	});
 }
 
@@ -70,7 +66,7 @@ describe('тред из ответа бота (1c)', () => {
 		expect(w.discord.callsOf('startThreadFromMessage')).toEqual([
 			[MAPPED, reply, 'LAB-1 Починить вход'],
 		]);
-		const itemId = w.plane.createdItems[0]!.id;
+		const itemId = w.plane.server.createdItems[0]!.id;
 		expect(w.links.ofItem('initech', itemId)).toEqual([
 			{ tenant: 'initech', workItemId: itemId, channelId: MAPPED, threadId: 'd2' },
 		]);

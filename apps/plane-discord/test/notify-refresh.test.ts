@@ -12,7 +12,7 @@ import { createRuntime, type TenantRuntime } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
 import { userMap } from '../src/text.ts';
 import { FakeDiscord } from './fake-discord.ts';
-import { FakePlane } from './fake-plane.ts';
+import { addProjects, FakePlane, setMembers } from './fake-plane.ts';
 
 const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const PROJECT = ID(1);
@@ -49,22 +49,21 @@ const tenant: Tenant = {
 	users: [],
 };
 
-/** `plane.projects` and `plane.states` are what Plane answers; change them after a first read to age the cache. */
+/** `plane.server` is what Plane answers; change it after a first read to age the cache. */
 function world(opts: { projects: ProjectSummary[]; states?: StateSummary[] }) {
 	const plane = new FakePlane();
-	plane.items.set(ITEM, {
+	plane.server.addItem({
 		id: ITEM,
-		projectId: PROJECT,
-		sequenceId: 41,
+		project: PROJECT,
+		sequence_id: 41,
 		name: 'Название',
-		stateId: S_STARTED,
-		assignees: [],
-		priority: 'none',
-		descriptionHtml: null,
+		state: S_STARTED,
+		description_html: null,
 	});
-	plane.members = [{ id: ID(12), displayName: 'Carol', avatarUrl: null }];
-	plane.projects = opts.projects;
-	plane.states.set(PROJECT, opts.states ?? [started, done]);
+	setMembers(plane, { id: ID(12), displayName: 'Carol', avatarUrl: null });
+	addProjects(plane, opts.projects);
+	for (const state of opts.states ?? [started, done])
+		plane.server.addState({ ...state, project: PROJECT });
 	const asked = { projects: 0, states: 0 };
 	const listProjects = plane.listProjects.bind(plane);
 	plane.listProjects = () => {
@@ -163,7 +162,7 @@ describe('кэш проектов и состояний: обновление п
 	test('проекта нет в кэше, но он появился в Plane → второй запрос в обход кэша, доставка есть', async () => {
 		const { notify, discord, plane, runtime, asked } = world({ projects: [other] });
 		await runtime.lists(runtime.project(other.id)!);
-		plane.projects = [project];
+		addProjects(plane, [project]);
 		await runAll(await notify(created));
 		expect(asked.projects).toBe(2);
 		expect(texts(discord)[0]).toContain('**LAB-41** Название');
@@ -186,10 +185,10 @@ describe('кэш проектов и состояний: обновление п
 	test('упоминание бота: проект появился после загрузки кэша → ответ про Discord, а не «проект не найден»', async () => {
 		const { notify, plane, runtime, asked } = world({ projects: [other] });
 		await runtime.lists(runtime.project(other.id)!);
-		plane.projects = [project];
+		addProjects(plane, [project]);
 		await runAll(await notify(mention));
 		expect(asked.projects).toBe(2);
-		expect(plane.activities).toEqual([{ runId: ID(300), body: `→ Discord: ${TEXT}` }]);
+		expect(plane.server.activities).toEqual([{ run: ID(300), body: `→ Discord: ${TEXT}` }]);
 	});
 
 	test('состояние создано после загрузки → закрытие замечено после обновления', async () => {
@@ -198,7 +197,7 @@ describe('кэш проектов и состояний: обновление п
 			states: [started],
 		});
 		await runtime.state(await pass(runtime), S_STARTED);
-		plane.states.set(PROJECT, [started, done]);
+		plane.server.addState({ ...done, project: PROJECT });
 		await runAll(await notify(closed));
 		expect(asked.states).toBe(2);
 		expect(texts(discord)[0]).toContain('Задача закрыта');

@@ -33,6 +33,7 @@ import {
 	bindThread,
 	boundThreads,
 } from './notify-world.ts';
+import { listNameless, setMembers } from './fake-plane.ts';
 
 const THREAD = '140000000000000001';
 const THREAD_2 = '140000000000000002';
@@ -41,11 +42,12 @@ const AVATAR = 'https://cdn.example.com/carol.png';
 const bound = (channels = [route(FORUM)]) => {
 	const w = setup(channels);
 	bindThread(w.links, FORUM, THREAD);
-	w.plane.members = [
+	setMembers(
+		w.plane,
 		{ id: ALICE, displayName: 'Alice', avatarUrl: null },
 		{ id: BOB, displayName: 'Bob', avatarUrl: null },
 		{ id: CAROL, displayName: 'Carol', avatarUrl: AVATAR },
-	];
+	);
 	return w;
 };
 const webhookCalls = (w: ReturnType<typeof bound>) => w.discord.callsOf('executeWebhook');
@@ -79,7 +81,7 @@ describe('createNotifier: two hosts', () => {
 		]);
 		const w = setup([route(FORUM)], undefined, urls);
 		bindThread(w.links, FORUM, THREAD);
-		w.plane.members = [{ id: CAROL, displayName: 'Carol', avatarUrl: '/api/assets/v2/static/1/' }];
+		setMembers(w.plane, { id: CAROL, displayName: 'Carol', avatarUrl: '/api/assets/v2/static/1/' });
 		await runAll(await w.notify(comment('<p>x</p>')));
 		expect(webhookCalls(w)[0]![3]).toEqual({
 			content: 'x',
@@ -118,7 +120,7 @@ describe('createNotifier: comment.created → тред', () => {
 
 	test('упоминание человека без имени в Plane → «@кто-то»', async () => {
 		const w = bound();
-		w.plane.members = [{ id: ID(98), displayName: '', avatarUrl: null }];
+		listNameless(w.plane, ID(98));
 		await runAll(await w.notify(comment(`<p>${mentionTag(ID(98))}</p>`, BOB)));
 		expect((webhookCalls(w)[0]![3] as { content: string }).content).toBe('@кто-то');
 	});
@@ -126,7 +128,7 @@ describe('createNotifier: comment.created → тред', () => {
 	test('an unmapped mention in a relayed comment is @someone in English', async () => {
 		const w = setup([route(FORUM)], english(tenantOf([route(FORUM)])));
 		bindThread(w.links, FORUM, THREAD);
-		w.plane.members = [{ id: ID(98), displayName: '', avatarUrl: null }];
+		listNameless(w.plane, ID(98));
 		await runAll(await w.notify(comment(`<p>${mentionTag(ID(98))}</p>`, BOB)));
 		expect((webhookCalls(w)[0]![3] as { content: string }).content).toBe('@someone');
 	});
@@ -134,7 +136,7 @@ describe('createNotifier: comment.created → тред', () => {
 	test('комментарий задачи со скрытой меткой в тред не уходит', async () => {
 		const w = bound();
 		w.tenant.hiddenLabels = [{ projectId: PROJECT, labelId: ID(40) }];
-		w.plane.items.get(ITEM)!.labels = [ID(40)];
+		w.plane.server.items.get(ITEM)!.labels = [ID(40)];
 		expect(await w.notify(comment('<p>текст</p>'))).toEqual([]);
 		expect(w.discord.calls).toEqual([]);
 		expect(w.logs.map((l) => l.reason)).toEqual(['hidden_label']);
@@ -149,11 +151,12 @@ describe('createNotifier: comment.created → тред', () => {
 
 	test('имя с «Discord» или «clyde» вычищено; пустое → «Plane»', async () => {
 		const w = bound();
-		w.plane.members = [
+		setMembers(
+			w.plane,
 			{ id: ALICE, displayName: 'Discord Алиса', avatarUrl: null },
 			{ id: BOB, displayName: 'CLYDE', avatarUrl: null },
 			{ id: CAROL, displayName: 'Bo DiScOrD clyde  Bo', avatarUrl: null },
-		];
+		);
 		for (const actor of [ALICE, BOB, CAROL, ID(77)])
 			await runAll(await w.notify(comment('<p>текст</p>', actor)));
 		expect(webhookCalls(w).map((c) => (c[3] as { username: string }).username)).toEqual([
@@ -196,7 +199,7 @@ describe('createNotifier: comment.created → тред', () => {
 
 	test('относительный avatar_url Plane → в webhook уходит абсолютный https', async () => {
 		const w = bound();
-		w.plane.members = [{ id: CAROL, displayName: 'Carol', avatarUrl: '/api/assets/v2/static/c/' }];
+		setMembers(w.plane, { id: CAROL, displayName: 'Carol', avatarUrl: '/api/assets/v2/static/c/' });
 		await runAll(await w.notify(comment('<p>x</p>')));
 		expect(webhookCalls(w)[0]![3]).toEqual({
 			content: 'x',
@@ -207,7 +210,7 @@ describe('createNotifier: comment.created → тред', () => {
 
 	test('аватар не https → в webhook нет avatarUrl', async () => {
 		const w = bound();
-		w.plane.members = [{ id: CAROL, displayName: 'Carol', avatarUrl: 'media/c.png' }];
+		setMembers(w.plane, { id: CAROL, displayName: 'Carol', avatarUrl: 'media/c.png' });
 		await runAll(await w.notify(comment('<p>x</p>')));
 		expect(webhookCalls(w)[0]![3]).toEqual({ content: 'x', username: 'Carol' });
 	});
@@ -261,7 +264,7 @@ describe('createNotifier: comment.created → тред', () => {
 			log: () => {},
 		});
 		await sync(webhookMessage(made.id));
-		expect(w.plane.createdComments).toEqual([]);
+		expect(w.plane.server.createdComments).toEqual([]);
 
 		// the same after the webhook was recreated: the new one is recorded too
 		w.discord.failOnce.set('executeWebhook', new DiscordApiError(404, 'POST', '/x', 10015));
@@ -271,10 +274,10 @@ describe('createNotifier: comment.created → тред', () => {
 		const fresh = w.links.webhookOf(FORUM)!;
 		expect(fresh.id).not.toBe(made.id);
 		await sync(webhookMessage(fresh.id));
-		expect(w.plane.createdComments).toEqual([]);
+		expect(w.plane.server.createdComments).toEqual([]);
 		// positive control: a foreign webhook's message does become a comment
 		await sync(webhookMessage('foreign-hook'));
-		expect(w.plane.createdComments).toHaveLength(1);
+		expect(w.plane.server.createdComments).toHaveLength(1);
 	});
 });
 
@@ -283,15 +286,12 @@ describe('createNotifier: удалённый тред', () => {
 		const w = setup([route(TEXT)]);
 		bindThread(w.links, TEXT, THREAD);
 		w.links.rememberWebhook(TEXT, OLD_HOOK);
-		w.plane.members = [{ id: CAROL, displayName: 'Carol', avatarUrl: null }];
-		w.plane.comments.push({
+		setMembers(w.plane, { id: CAROL, displayName: 'Carol', avatarUrl: null });
+		w.plane.server.addComment({
 			id: ID(200),
-			html: '<p>привет</p>',
-			actorId: ALICE,
-			externalSource: null,
-			externalId: null,
-			projectId: PROJECT,
-			workItemId: ITEM,
+			issue: ITEM,
+			actor: ALICE,
+			comment_html: '<p>привет</p>',
 		});
 		return w;
 	};
@@ -302,7 +302,7 @@ describe('createNotifier: удалённый тред', () => {
 		const before = await w.notify(agentMention());
 		await runAll(before);
 		expect(sent(w.discord)).toEqual([]);
-		expect(w.plane.activities.at(-1)?.body).toBe('→ Discord: в тред задачи');
+		expect(w.plane.server.activities.at(-1)?.body).toBe('→ Discord: в тред задачи');
 
 		w.discord.failures.set(
 			'executeWebhook',
@@ -324,20 +324,17 @@ describe('createNotifier: удалённый тред', () => {
 
 		await runAll(await w.notify(agentMention()));
 		expect(sent(w.discord).map(([channel]) => channel)).toEqual([TEXT]);
-		expect(w.plane.activities.at(-1)?.body).toBe(`→ Discord: ${TEXT}`);
+		expect(w.plane.server.activities.at(-1)?.body).toBe(`→ Discord: ${TEXT}`);
 	});
 });
 
 describe('createNotifier: agent.mention и треды', () => {
 	const withComment = (w: ReturnType<typeof setup>) =>
-		w.plane.comments.push({
+		w.plane.server.addComment({
 			id: ID(200),
-			html: '<p>привет</p>',
-			actorId: ALICE,
-			externalSource: null,
-			externalId: null,
-			projectId: PROJECT,
-			workItemId: ITEM,
+			issue: ITEM,
+			actor: ALICE,
+			comment_html: '<p>привет</p>',
 		});
 
 	test('упоминание бота по задаче с привязанным тредом → сообщения 1a в этот канал нет', async () => {
@@ -348,7 +345,7 @@ describe('createNotifier: agent.mention и треды', () => {
 		await runAll(deliveries);
 		expect(sent(w.discord).map(([channel]) => channel)).toEqual([TEXT]);
 		expect(w.discord.callsOf('createForumPost')).toEqual([]);
-		expect(w.plane.activities.map((a) => a.body)).toEqual([`→ Discord: ${TEXT}`]);
+		expect(w.plane.server.activities.map((a) => a.body)).toEqual([`→ Discord: ${TEXT}`]);
 	});
 
 	test('все каналы упоминания с тредом → только ответ в Agent Run', async () => {
@@ -359,7 +356,7 @@ describe('createNotifier: agent.mention и треды', () => {
 		expect(deliveries.map((d) => d.label)).toEqual(['agent_run:r1→run:' + ID(300)]);
 		await runAll(deliveries);
 		expect(w.discord.calls).toEqual([]);
-		expect(w.plane.activities.map((a) => a.body)).toEqual(['→ Discord: в тред задачи']);
+		expect(w.plane.server.activities.map((a) => a.body)).toEqual(['→ Discord: в тред задачи']);
 	});
 
 	test('тред другой задачи канал не закрывает', async () => {

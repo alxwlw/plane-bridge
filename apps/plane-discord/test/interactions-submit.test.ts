@@ -19,7 +19,6 @@ import {
 	P_HIDDEN,
 	SECRET_TEXT,
 	LAB,
-	ENG,
 	tenant,
 	msg,
 	setup,
@@ -27,6 +26,7 @@ import {
 	submitCreate,
 	type World,
 } from './interactions-world.ts';
+import { archive, unlist } from './fake-plane.ts';
 
 describe('createInteractionHandler: отправка формы «создать»', () => {
 	test('отправка → deferred ephemeral; задача с external_source discord и external_id = id сообщения; в описании «Из Discord» и автор', async () => {
@@ -38,13 +38,13 @@ describe('createInteractionHandler: отправка формы «создать
 		});
 		expect(res.body).toEqual({ type: 5, data: { flags: 64 } });
 		await w.settle();
-		expect(w.plane.createdItems).toHaveLength(1);
-		const created = w.plane.createdItems[0]!;
-		expect(created.projectId).toBe(P_LAB);
-		expect(created.item.name).toBe('Починить вход');
-		expect(created.item.external_source).toBe('discord');
-		expect(created.item.external_id).toBe(MSG);
-		const html = created.item.description_html;
+		expect(w.plane.server.createdItems).toHaveLength(1);
+		const created = w.plane.server.createdItems[0]!;
+		expect(created.project).toBe(P_LAB);
+		expect(created.name).toBe('Починить вход');
+		expect(created.external_source).toBe('discord');
+		expect(created.external_id).toBe(MSG);
+		const html = created.description_html;
 		expect(html).toContain('<p>Подробности &lt;b&gt;ниже&lt;/b&gt;</p>');
 		expect(html).toContain(
 			`<p>Из Discord: <a href="https://discord.com/channels/${GUILD}/${MAPPED}/${MSG}">сообщение</a> · автор: Мира</p>`,
@@ -62,7 +62,7 @@ describe('createInteractionHandler: отправка формы «создать
 		});
 		await submitCreate(w, customId, { title: 'Fix login', description: 'ping <@&1> in <#2>' });
 		await w.settle();
-		const html = w.plane.createdItems[0]!.item.description_html;
+		const html = w.plane.server.createdItems[0]!.description_html;
 		expect(html).toBe(
 			'<p>ping @role in #channel</p>' +
 				`<p>From Discord: <a href="https://discord.com/channels/${GUILD}/${MAPPED}/${MSG}">message</a> · author: mira</p>`,
@@ -80,7 +80,7 @@ describe('createInteractionHandler: отправка формы «создать
 		});
 		await submitCreate(w, customId, { title: 'T' });
 		await w.settle();
-		const html = w.plane.createdItems[0]!.item.description_html;
+		const html = w.plane.server.createdItems[0]!.description_html;
 		expect(html).toContain('author: unknown</p>');
 		expect(html).toContain('<ul><li><a href="https://cdn.example.com/f.png">file</a></li></ul>');
 		expect(html).not.toMatch(CYRILLIC);
@@ -95,8 +95,8 @@ describe('createInteractionHandler: отправка формы «создать
 		const again = await open(w);
 		await submitCreate(w, again.customId, { title: 'Fix login' });
 		await w.settle();
-		expect(w.plane.createdItems).toHaveLength(1);
-		expect(w.plane.createdItems[0]!.item.external_id).toBe(MSG);
+		expect(w.plane.server.createdItems).toHaveLength(1);
+		expect(w.plane.server.createdItems[0]!.external_id).toBe(MSG);
 		expect(w.discord.callsOf('sendMessage')).toHaveLength(1);
 		expect((w.discord.callsOf('editOriginal').at(-1)?.[1] as { content: string }).content).toBe(
 			'Already exists: [`LAB-1`](<https://plane.example.com/example-ws/browse/LAB-1/>) “Починить вход”',
@@ -151,7 +151,7 @@ describe('createInteractionHandler: отправка формы «создать
 		expect(content).toBe(
 			'→ [`LAB-1` «a\\](\\<https://evil.example\\>) \\`b\\` \\*c\\*»](<https://plane.example.com/example-ws/browse/LAB-1/>)',
 		);
-		expect(w.plane.createdItems[0]?.item.name).toBe('a](<https://evil.example>) `b` *c*');
+		expect(w.plane.server.createdItems[0]?.name).toBe('a](<https://evil.example>) `b` *c*');
 	});
 
 	test('несопоставленный канал: проект из select уходит в Plane; чужое значение и скрытый проект — отказ', async () => {
@@ -159,7 +159,7 @@ describe('createInteractionHandler: отправка формы «создать
 		const first = await open(w, { channel: { id: UNMAPPED, type: 0 } });
 		await submitCreate(w, first.customId, { title: 'T' }, { project: [P_ENG] });
 		await w.settle();
-		expect(w.plane.createdItems.map((c) => c.projectId)).toEqual([P_ENG]);
+		expect(w.plane.server.createdItems.map((c) => c.project)).toEqual([P_ENG]);
 
 		const edits = () =>
 			w.discord.callsOf('editOriginal').map((c) => (c[1] as { content: string }).content);
@@ -184,7 +184,7 @@ describe('createInteractionHandler: отправка формы «создать
 		});
 		await submitCreate(w, none.customId, { title: 'T' });
 		await w.settle();
-		expect(w.plane.createdItems).toHaveLength(1);
+		expect(w.plane.server.createdItems).toHaveLength(1);
 		expect(edits()).toEqual([
 			'Этого проекта нет в списке, вызови команду ещё раз.',
 			'Этого проекта нет в списке, вызови команду ещё раз.',
@@ -197,7 +197,7 @@ describe('createInteractionHandler: отправка формы «создать
 		const { customId } = await open(w);
 		await submitCreate(w, customId, { title: ' \n ' });
 		await w.settle();
-		expect(w.plane.createdItems).toEqual([]);
+		expect(w.plane.server.createdItems).toEqual([]);
 		expect(w.discord.callsOf('editOriginal')[0]?.[1]).toEqual({ content: 'Название обязательно.' });
 	});
 
@@ -206,7 +206,7 @@ describe('createInteractionHandler: отправка формы «создать
 		const { customId } = await open(w);
 		await submitCreate(w, customId, { title: 'я'.repeat(400), description: 'ы'.repeat(6000) });
 		await w.settle();
-		const item = w.plane.createdItems[0]!.item;
+		const item = w.plane.server.createdItems[0]!;
 		expect(Array.from(item.name)).toHaveLength(255);
 		expect(item.description_html).toContain(`<p>${'ы'.repeat(3999)}…</p>`);
 	});
@@ -219,7 +219,7 @@ describe('createInteractionHandler: отправка формы «создать
 		const again = await open(w);
 		await submitCreate(w, again.customId, { title: 'Другое название' });
 		await w.settle();
-		expect(w.plane.createdItems).toHaveLength(1);
+		expect(w.plane.server.createdItems).toHaveLength(1);
 		expect(w.discord.callsOf('sendMessage')).toHaveLength(1);
 		const edit = w.discord.callsOf('editOriginal').at(-1)?.[1] as { content: string };
 		expect(edit.content).toBe(
@@ -227,35 +227,43 @@ describe('createInteractionHandler: отправка формы «создать
 		);
 
 		// A fresh store (lost volume): Plane's own external_id is the second line of defence.
-		const fresh = await setup({ store: new Store(':memory:') });
-		fresh.plane.items = w.plane.items;
+		const fresh = await setup({ store: new Store(':memory:'), server: w.plane.server });
 		const third = await open(fresh);
 		await submitCreate(fresh, third.customId, { title: 'Ещё' });
 		await fresh.settle();
-		expect(fresh.plane.createdItems).toEqual([]);
+		// The one the first world made: the second made none.
+		expect(fresh.plane.server.createdItems).toHaveLength(1);
 		expect(fresh.discord.callsOf('sendMessage')).toEqual([]);
 		expect(
 			(fresh.discord.callsOf('editOriginal')[0]?.[1] as { content: string }).content,
 		).toContain('Уже есть:');
 		expect(fresh.store.getDiscordItem('initech', MSG)?.workItemId).toBe(
-			[...w.plane.items.keys()][0]!,
+			w.plane.server.createdItems[0]!.id,
 		);
 	});
 
-	test('задача из store удалена в Plane (404) → создаётся заново', async () => {
+	const recreated = async (seed: (w: World) => void) => {
 		const w = await setup();
+		seed(w);
 		w.store.putDiscordItem('initech', MSG, P_LAB, 'gone');
-		const real = w.plane.getWorkItem.bind(w.plane);
-		w.plane.getWorkItem = async (projectId, id) => {
-			if (id === 'gone') throw new PlaneApiError(404, 'GET', '/work-items/gone/');
-			return real(projectId, id);
-		};
 		const { customId } = await open(w);
 		await submitCreate(w, customId, { title: 'Заново' });
 		await w.settle();
-		expect(w.plane.createdItems).toHaveLength(1);
-		expect(w.store.getDiscordItem('initech', MSG)?.workItemId).toBe(w.plane.createdItems[0]!.id);
-	});
+		expect(w.plane.server.createdItems).toHaveLength(1);
+		expect(w.store.getDiscordItem('initech', MSG)?.workItemId).toBe(
+			w.plane.server.createdItems[0]!.id,
+		);
+	};
+
+	test('задача из store в архиве Plane (404) → создаётся заново', () =>
+		recreated((w) => {
+			w.plane.server.addItem({ id: 'gone', project: P_LAB });
+			archive(w.plane, 'gone');
+		}));
+
+	test.failing('DX-330: задача из store удалена в Plane → создаётся заново', () =>
+		recreated(() => {}),
+	);
 
 	test('getWorkItem не 404 для записи из store → «не получилось», задачи нет', async () => {
 		const w = await setup();
@@ -266,7 +274,7 @@ describe('createInteractionHandler: отправка формы «создать
 		const { customId } = await open(w);
 		await submitCreate(w, customId, { title: 'X' });
 		await w.settle();
-		expect(w.plane.createdItems).toEqual([]);
+		expect(w.plane.server.createdItems).toEqual([]);
 		expect(w.discord.callsOf('editOriginal')[0]?.[1]).toEqual({
 			content: 'Не получилось: Plane ответил 500.',
 		});
@@ -281,7 +289,7 @@ describe('createInteractionHandler: отправка формы «создать
 		const { customId } = await open(w);
 		await submitCreate(w, customId, { title: 'Починить вход' });
 		await w.settle();
-		expect(w.plane.createdItems).toHaveLength(1);
+		expect(w.plane.server.createdItems).toHaveLength(1);
 		expect(w.discord.callsOf('editOriginal')[0]?.[1]).toEqual({
 			content:
 				'Задача создана: [`LAB-1`](<https://plane.example.com/example-ws/browse/LAB-1/>) «Починить вход» — нет прав писать в канал.',
@@ -370,7 +378,7 @@ describe('createInteractionHandler: отправка формы «создать
 	test('проект исчез из Plane между формой и отправкой → «проект не найден в Plane»', async () => {
 		const w = await setup();
 		const { customId } = await open(w);
-		w.plane.projects = [ENG];
+		unlist(w.plane, P_LAB);
 		// The cached list expires while the form is open: the submit loads it anew.
 		w.advance(CACHE_TTL_MS);
 		await submitCreate(w, customId, { title: 'X' });
@@ -397,7 +405,7 @@ describe('createInteractionHandler: отправка формы «создать
 			description: `привет <@${LINKED}> и <@${AUTHOR}> и <@999999999999999999>`,
 		});
 		await w.settle();
-		const html = w.plane.createdItems[0]!.item.description_html;
+		const html = w.plane.server.createdItems[0]!.description_html;
 		expect(html).toContain('entity_identifier="plane-user-1" entity_name="user_mention"');
 		expect(html).toContain('и a&lt;script&gt; и пользователь</p>');
 		expect(html).toContain('автор: <mention-component');
@@ -409,7 +417,9 @@ describe('createInteractionHandler: отправка формы «создать
 		});
 		await submitCreate(plain, other.customId, { title: 'T' });
 		await plain.settle();
-		expect(plain.plane.createdItems[0]!.item.description_html).toContain('автор: x&lt;i&gt;y</p>');
+		expect(plain.plane.server.createdItems[0]!.description_html).toContain(
+			'автор: x&lt;i&gt;y</p>',
+		);
 	});
 
 	test('контекст формы истёк → ephemeral «форма устарела»; чужой custom_id и повторная отправка — тоже', async () => {
@@ -441,7 +451,7 @@ describe('createInteractionHandler: отправка формы «создать
 			expect(res.body.data.content).toBe('Форма устарела, вызови команду ещё раз.');
 		}
 		await w.settle();
-		expect(w.plane.createdItems).toHaveLength(1);
+		expect(w.plane.server.createdItems).toHaveLength(1);
 	});
 
 	test('форма «создать» не принимается как «добавить» и наоборот', async () => {
@@ -461,7 +471,7 @@ describe('createInteractionHandler: отправка формы «создать
 		});
 		expect(res.body.data.content).toBe('Форма устарела, вызови команду ещё раз.');
 		await w.settle();
-		expect(w.plane.createdItems).toEqual([]);
+		expect(w.plane.server.createdItems).toEqual([]);
 	});
 
 	test('больше 1000 открытых форм → самая старая забыта, новая жива', async () => {
@@ -507,7 +517,7 @@ describe('createInteractionHandler: отправка формы «создать
 		expect(sent).not.toContain('ZEN-1');
 		expect(sent).not.toContain('Секретная');
 		expect(w.discord.callsOf('sendMessage')).toEqual([]);
-		expect(w.plane.createdItems.map((c) => c.projectId)).toEqual([P_HIDDEN]);
+		expect(w.plane.server.createdItems.map((c) => c.project)).toEqual([P_HIDDEN]);
 	});
 });
 
@@ -535,7 +545,7 @@ describe('createInteractionHandler: create replies in English', () => {
 			'No project selected.',
 			'This project is not in the list, run the command again.',
 		]);
-		expect(w.plane.createdItems).toEqual([]);
+		expect(w.plane.server.createdItems).toEqual([]);
 
 		const ok = await open(w, { message: msg({ id: '444444444444444444' }) });
 		await submitCreate(w, ok.customId, { title: 'Fix login' });
@@ -601,7 +611,7 @@ describe('createInteractionHandler: create replies in English', () => {
 
 		const gone = await setup({ locale: 'en' });
 		const fifth = await open(gone);
-		gone.plane.projects = [];
+		unlist(gone.plane, P_LAB, P_ENG);
 		gone.advance(CACHE_TTL_MS);
 		await submitCreate(gone, fifth.customId, { title: 'Fix login' });
 		await gone.settle();

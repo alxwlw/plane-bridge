@@ -125,7 +125,7 @@ describe('createInteractionHandler: враждебный ввод', () => {
 		const { customId } = { customId: res.body.data.custom_id as string };
 		await submitCreate(w, customId, { title: 'T' });
 		await w.settle();
-		const html = w.plane.createdItems[0]!.item.description_html;
+		const html = w.plane.server.createdItems[0]!.description_html!;
 		expect(html.match(/<li>/g)).toHaveLength(10);
 		expect(html).toContain(`автор: неизвестный</p>`);
 		expect(html.includes('f'.repeat(201))).toBe(false);
@@ -155,7 +155,7 @@ describe('createInteractionHandler: враждебный ввод', () => {
 		const res = await w.ask(payload);
 		expect(res.body.type).toBe(5);
 		await w.settle();
-		expect(w.plane.createdItems[0]?.item.name).toBe('из ActionRow');
+		expect(w.plane.server.createdItems[0]?.name).toBe('из ActionRow');
 	});
 
 	test('select без значений и с не-строкой → «Проект не выбран»', async () => {
@@ -177,7 +177,7 @@ describe('createInteractionHandler: враждебный ввод', () => {
 			});
 		}
 		await w.settle();
-		expect(w.plane.createdItems).toEqual([]);
+		expect(w.plane.server.createdItems).toEqual([]);
 		expect(
 			w.discord.callsOf('editOriginal').map((c) => (c[1] as { content: string }).content),
 		).toEqual(['Проект не выбран.', 'Проект не выбран.', 'Проект не выбран.']);
@@ -195,7 +195,7 @@ describe('createInteractionHandler: враждебный ввод', () => {
 			});
 			await submitCreate(w, customId, { title: 'T' });
 			await w.settle();
-			const html = w.plane.createdItems[0]!.item.description_html;
+			const html = w.plane.server.createdItems[0]!.description_html!;
 			expect(html, locale).toContain('a&lt;b&amp;&quot;c</a>');
 			expect(html, locale).toContain('a&lt;b&amp;&quot;c</p>');
 			expect(html, locale).not.toContain(name);
@@ -208,7 +208,7 @@ describe('createInteractionHandler: враждебный ввод', () => {
 		expect(body.type).toBe(9);
 		await submitCreate(w, customId, { title: SECRET_TEXT, description: SECRET_TEXT });
 		await w.settle();
-		expect(w.plane.createdItems).toHaveLength(1);
+		expect(w.plane.server.createdItems).toHaveLength(1);
 		expect(JSON.stringify(w.logs)).not.toContain(SECRET_TEXT);
 		const bad = await w.handler(await (await makeSigner()).request('{}'));
 		expect(bad.status).toBe(401);

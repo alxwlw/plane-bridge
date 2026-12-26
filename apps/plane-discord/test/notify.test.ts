@@ -41,6 +41,7 @@ import {
 	VOICE,
 	boundThreads,
 } from './notify-world.ts';
+import { listNameless } from './fake-plane.ts';
 
 describe('createNotifier: workitem.created', () => {
 	test('проект вне projects: ни канала, ни DM, notify.skip hidden_project', async () => {
@@ -103,7 +104,7 @@ describe('createNotifier: workitem.created', () => {
 
 	test('проекта нет в списке Plane → доставок нет, notify.skip unknown_project', async () => {
 		const { notify, plane, discord, logs } = setup([route(TEXT)]);
-		plane.projects = [];
+		plane.server.projects.clear();
 		expect(await notify(created())).toEqual([]);
 		expect(discord.calls).toEqual([]);
 		expect(logs).toContainEqual({
@@ -131,7 +132,7 @@ describe('createNotifier: workitem.created', () => {
 
 	test('автор с пустым именем в members → «кто-то»', async () => {
 		const { notify, plane, discord } = setup([route(TEXT)]);
-		plane.members.push({ id: ID(98), displayName: '', avatarUrl: null });
+		listNameless(plane, ID(98));
 		await runAll(await notify(created({}, ID(98))));
 		expect(sent(discord)[0]?.[1].content.split('\n')[1]).toBe('Задача создана · кто-то');
 	});
@@ -160,9 +161,9 @@ describe('routesFor и модули', () => {
 			route(FORUM_2, { moduleId: ID(23) }),
 		];
 		const { notify, plane, discord } = setup(channels);
-		plane.modules.set(MOD_A, new Set([ITEM]));
-		plane.modules.set(MOD_B, new Set([ITEM]));
-		plane.modules.set(ID(23), new Set());
+		plane.server.addModule({ id: MOD_A, project: PROJECT, name: 'm', items: [ITEM] });
+		plane.server.addModule({ id: MOD_B, project: PROJECT, name: 'm', items: [ITEM] });
+		plane.server.addModule({ id: ID(23), project: PROJECT, name: 'm' });
 		await runAll(await notify(created()));
 		expect(plane.moduleCalls).toEqual([[MOD_A, MOD_B, ID(23)]]);
 		expect(sent(discord).map(([channel]) => channel)).toEqual([TEXT, ANNOUNCE]);
@@ -172,7 +173,7 @@ describe('routesFor и модули', () => {
 	test('задача вне модулей карты → запись проекта; модули в карте проекта запрашиваются один раз', async () => {
 		const channels = [route(FORUM), route(TEXT, { moduleId: MOD_A })];
 		const { notify, plane, discord } = setup(channels);
-		plane.modules.set(MOD_A, new Set());
+		plane.server.addModule({ id: MOD_A, project: PROJECT, name: 'm' });
 		await runAll(await notify(created()));
 		expect(plane.moduleCalls).toEqual([[MOD_A]]);
 		expect(discord.callsOf('createForumPost').map(([channel]) => channel)).toEqual([FORUM]);
@@ -276,7 +277,7 @@ describe('createNotifier: workitem.updated', () => {
 			route(FORUM),
 			route(TEXT, { moduleId: MOD_A, events: ['created'] }),
 		]);
-		plane.modules.set(MOD_A, new Set([ITEM]));
+		plane.server.addModule({ id: MOD_A, project: PROJECT, name: 'm', items: [ITEM] });
 		await runAll(await notify(updated({ stateId: S_STARTED }, { stateId: S_DONE })));
 		expect(discord.calls).toEqual([]);
 	});
@@ -338,7 +339,7 @@ describe('createNotifier: workitem.updated', () => {
 
 	test('бот тенанта — свой: app_bot другого тенанта не считается своим', async () => {
 		const { notify, plane } = setup([route(TEXT)]);
-		plane.botId = ID(15);
+		plane.server.botId = ID(15);
 		const deliveries = await notify(created({}, BOT));
 		expect(deliveries).toHaveLength(1);
 	});
@@ -421,14 +422,11 @@ describe('createNotifier: comment.created', () => {
 
 	test('HTML из события нет → comment берётся через getComment', async () => {
 		const { notify, plane, discord } = setup([route(TEXT)]);
-		plane.comments.push({
+		plane.server.addComment({
 			id: ID(200),
-			html: mentionHtml(BOB),
-			actorId: CAROL,
-			externalSource: null,
-			externalId: null,
-			projectId: PROJECT,
-			workItemId: ITEM,
+			issue: ITEM,
+			actor: CAROL,
+			comment_html: mentionHtml(BOB),
 		});
 		await runAll(await notify(comment(null)));
 		expect(discord.callsOf('openDm')).toEqual([[D_BOB]]);
@@ -436,7 +434,7 @@ describe('createNotifier: comment.created', () => {
 
 	test('комментарий без упоминаний → доставок нет, запросов Plane к задаче нет', async () => {
 		const { notify, plane, logs } = setup([route(TEXT)]);
-		plane.items.clear();
+		plane.server.items.clear();
 		expect(await notify(comment('<p>просто текст</p>'))).toEqual([]);
 		expect(logs).toContainEqual({
 			event: 'notify.skip',

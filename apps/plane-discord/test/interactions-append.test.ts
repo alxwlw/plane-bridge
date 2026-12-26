@@ -28,36 +28,10 @@ import {
 
 describe('createInteractionHandler: «добавить в задачу»', () => {
 	function seed(w: World) {
-		w.plane.items.set('w40', {
-			id: 'w40',
-			projectId: P_LAB,
-			sequenceId: 40,
-			name: 'Старая задача',
-			stateId: '',
-			assignees: [],
-			priority: 'none',
-			descriptionHtml: null,
-		});
-		w.plane.items.set('w41', {
-			id: 'w41',
-			projectId: P_LAB,
-			sequenceId: 41,
-			name: 'Вторая задача',
-			stateId: '',
-			assignees: [],
-			priority: 'none',
-			descriptionHtml: null,
-		});
-		w.plane.items.set('w7', {
-			id: 'w7',
-			projectId: P_HIDDEN,
-			sequenceId: 7,
-			name: 'Скрытая',
-			stateId: '',
-			assignees: [],
-			priority: 'none',
-			descriptionHtml: null,
-		});
+		const { server } = w.plane;
+		server.addItem({ id: 'w40', project: P_LAB, sequence_id: 40, name: 'Старая задача' });
+		server.addItem({ id: 'w41', project: P_LAB, sequence_id: 41, name: 'Вторая задача' });
+		server.addItem({ id: 'w7', project: P_HIDDEN, sequence_id: 7, name: 'Скрытая' });
 	}
 	const edits = (w: World) =>
 		w.discord.callsOf('editOriginal').map((c) => (c[1] as { content: string }).content);
@@ -114,12 +88,12 @@ describe('createInteractionHandler: «добавить в задачу»', () =>
 		});
 		expect(res.body).toEqual({ type: 5, data: { flags: 64 } });
 		await w.settle();
-		expect(w.plane.createdComments).toHaveLength(1);
-		const created = w.plane.createdComments[0]!;
-		expect(created).toMatchObject({ projectId: P_LAB, workItemId: 'w40' });
-		expect(created.comment.external_source).toBe('discord');
-		expect(created.comment.external_id).toBe(`w40:${MSG}`);
-		expect(created.comment.comment_html).toBe(
+		expect(w.plane.server.createdComments).toHaveLength(1);
+		const created = w.plane.server.createdComments[0]!;
+		expect(created).toMatchObject({ project: P_LAB, issue: 'w40' });
+		expect(created.external_source).toBe('discord');
+		expect(created.external_id).toBe(`w40:${MSG}`);
+		expect(created.comment_html).toBe(
 			'<blockquote><p>Цитата &lt;i&gt;1&lt;/i&gt;</p><p>Второй абзац</p></blockquote>' +
 				`<p>— Мира, <a href="https://discord.com/channels/${GUILD}/${MAPPED}/${MSG}">сообщение в Discord</a></p>` +
 				'<ul><li><a href="https://cdn.example.com/f.png">f.png</a></li></ul>',
@@ -131,7 +105,7 @@ describe('createInteractionHandler: «добавить в задачу»', () =>
 		const again = await open(w, { name: messages('ru').appendCommand });
 		await submitCreate(w, again.customId, { key: 'LAB-40', text: 'ещё раз' });
 		await w.settle();
-		expect(w.plane.createdComments).toHaveLength(1);
+		expect(w.plane.server.createdComments).toHaveLength(1);
 		expect(edits(w).at(-1)).toBe(
 			'Уже добавлено: [`LAB-40`](<https://plane.example.com/example-ws/browse/LAB-40/>)',
 		);
@@ -151,7 +125,7 @@ describe('createInteractionHandler: «добавить в задачу»', () =>
 			await append(w, key);
 			await w.settle();
 		}
-		expect(w.plane.createdComments.map((c) => c.workItemId)).toEqual(['w40', 'w41']);
+		expect(w.plane.server.createdComments.map((c) => c.issue)).toEqual(['w40', 'w41']);
 		expect(edits(w)).toEqual([
 			`→ комментарий в ${reply('LAB-40')}`,
 			`→ комментарий в ${reply('LAB-41')}`,
@@ -162,20 +136,19 @@ describe('createInteractionHandler: «добавить в задачу»', () =>
 	test('комментарий с прежним external_id (id сообщения без задачи): своя задача его узнаёт, другой он не мешает', async () => {
 		const w = await setup();
 		seed(w);
-		w.plane.comments.push({
+		w.plane.server.addComment({
 			id: 'c-old',
-			html: '<p>x</p>',
-			actorId: 'bot-1',
-			externalSource: 'discord',
-			externalId: MSG,
-			projectId: P_LAB,
-			workItemId: 'w40',
+			issue: 'w40',
+			actor: 'bot-1',
+			comment_html: '<p>x</p>',
+			external_source: 'discord',
+			external_id: MSG,
 		});
 		for (const key of ['LAB-40', 'LAB-41']) {
 			await append(w, key);
 			await w.settle();
 		}
-		expect(w.plane.createdComments.map((c) => c.workItemId)).toEqual(['w41']);
+		expect(w.plane.server.createdComments.map((c) => c.issue)).toEqual(['w41']);
 		expect(edits(w)).toEqual([
 			`Уже добавлено: ${reply('LAB-40')}`,
 			`→ комментарий в ${reply('LAB-41')}`,
@@ -190,7 +163,7 @@ describe('createInteractionHandler: «добавить в задачу»', () =>
 		w.plane.findCommentByExternalId = async () => null;
 		await append(w, 'LAB-40');
 		await w.settle();
-		expect(w.plane.createdComments).toHaveLength(1);
+		expect(w.plane.server.createdComments).toHaveLength(1);
 		expect(edits(w)).toEqual([
 			`→ комментарий в ${reply('LAB-40')}`,
 			`Уже добавлено: ${reply('LAB-40')}`,
@@ -206,7 +179,7 @@ describe('createInteractionHandler: «добавить в задачу»', () =>
 		});
 		await submitCreate(w, form.customId, { key: 'LAB-40', text: 'quote' });
 		await w.settle();
-		const html = w.plane.createdComments[0]!.comment.comment_html;
+		const html = w.plane.server.createdComments[0]!.comment_html;
 		expect(html).toBe(
 			'<blockquote><p>quote</p></blockquote>' +
 				`<p>— mira, <a href="https://discord.com/channels/${GUILD}/${MAPPED}/${MSG}">message in Discord</a></p>`,
@@ -223,7 +196,7 @@ describe('createInteractionHandler: «добавить в задачу»', () =>
 		});
 		await submitCreate(w, form.customId, { key: 'LAB-40', text: 'hi <@777777777777777777>' });
 		await w.settle();
-		const html = w.plane.createdComments[0]!.comment.comment_html;
+		const html = w.plane.server.createdComments[0]!.comment_html;
 		expect(html).toContain('<p>hi user</p>');
 		expect(html).not.toMatch(CYRILLIC);
 	});
@@ -238,8 +211,8 @@ describe('createInteractionHandler: «добавить в задачу»', () =>
 		const again = await open(w, { name: messages('ru').appendCommand });
 		await submitCreate(w, again.customId, { key: 'LAB-40', text: 'again' });
 		await w.settle();
-		expect(w.plane.createdComments).toHaveLength(1);
-		expect(w.plane.createdComments[0]!.comment.external_id).toBe(`w40:${MSG}`);
+		expect(w.plane.server.createdComments).toHaveLength(1);
+		expect(w.plane.server.createdComments[0]!.external_id).toBe(`w40:${MSG}`);
 		expect(edits(w).at(-1)).toBe(
 			'Already added: [`LAB-40`](<https://plane.example.com/example-ws/browse/LAB-40/>)',
 		);
@@ -254,7 +227,7 @@ describe('createInteractionHandler: «добавить в задачу»', () =>
 		});
 		await submitCreate(w, form.customId, { key: 'LAB-40', text: '   ' });
 		await w.settle();
-		expect(w.plane.createdComments[0]!.comment.comment_html).toBe(
+		expect(w.plane.server.createdComments[0]!.comment_html).toBe(
 			`<p>— Мира, <a href="https://discord.com/channels/${GUILD}/${MAPPED}/${MSG}">сообщение в Discord</a></p>`,
 		);
 	});
@@ -287,7 +260,7 @@ describe('createInteractionHandler: «добавить в задачу»', () =>
 		await submitCreate(w, missing.customId, { key: 'LAB-999', text: 'x' });
 		await w.settle();
 		expect(edits(w).at(-1)).toBe('Задача LAB-999 не найдена.');
-		expect(w.plane.createdComments).toEqual([]);
+		expect(w.plane.server.createdComments).toEqual([]);
 	});
 
 	test('задача скрытого проекта отвечает как несуществующая, комментария нет', async () => {
@@ -297,7 +270,7 @@ describe('createInteractionHandler: «добавить в задачу»', () =>
 		await submitCreate(w, form.customId, { key: 'ZEN-7', text: 'x' });
 		await w.settle();
 		expect(edits(w)).toEqual(['Задача ZEN-7 не найдена.']);
-		expect(w.plane.createdComments).toEqual([]);
+		expect(w.plane.server.createdComments).toEqual([]);
 		expect(w.planeCalls).not.toContain('findCommentByExternalId');
 		expect(w.planeCalls).not.toContain('createComment');
 	});
@@ -307,7 +280,7 @@ describe('createInteractionHandler: «добавить в задачу»', () =>
 		seed(w);
 		const labelId = '00000000-0000-4000-8000-0000000000f1';
 		w.rt.tenant = { ...w.rt.tenant, hiddenLabels: [{ projectId: P_LAB, labelId }] };
-		w.plane.items.get('w40')!.labels = [labelId];
+		w.plane.server.items.get('w40')!.labels = [labelId];
 		const { customId } = await open(w, { name: messages('ru').appendCommand });
 		await w.ask(
 			submitPayload({
@@ -319,7 +292,7 @@ describe('createInteractionHandler: «добавить в задачу»', () =>
 		);
 		await w.settle();
 		expect(edits(w)).toEqual(['Задача LAB-40 не найдена.']);
-		expect(w.plane.createdComments).toEqual([]);
+		expect(w.plane.server.createdComments).toEqual([]);
 	});
 
 	test('Plane упал на комментарии → «Не получилось: Plane ответил 500»', async () => {
@@ -343,16 +316,7 @@ describe('createInteractionHandler: «добавить в задачу»', () =>
 
 describe('createInteractionHandler: append replies in English', () => {
 	const seedItem = (w: World) =>
-		w.plane.items.set('w40', {
-			id: 'w40',
-			projectId: P_LAB,
-			sequenceId: 40,
-			name: 'Old',
-			stateId: '',
-			assignees: [],
-			priority: 'none',
-			descriptionHtml: null,
-		});
+		w.plane.server.addItem({ id: 'w40', project: P_LAB, sequence_id: 40, name: 'Old' });
 	const url = '[`LAB-40`](<https://plane.example.com/example-ws/browse/LAB-40/>)';
 
 	test('append replies in English', async () => {
