@@ -57,8 +57,10 @@ export function fenced(inner: Fetch, mine: ReadonlySet<string>): Fetch {
 	return (input, init) => {
 		const method = init.method ?? 'GET';
 		// The path as it is sent: a dot segment is already gone from it.
-		const [, root, project = ''] = apiPath(new URL(input).pathname).path.split('/');
-		const inside = root === 'projects' && (project === '' ? method === 'POST' : mine.has(project));
+		const { path: to } = apiPath(new URL(input).pathname);
+		const [, root, project = ''] = to.split('/');
+		const creation = method === 'POST' && to === '/projects/';
+		const inside = creation || (root === 'projects' && mine.has(project));
 		return method === 'GET' || inside
 			? inner(input, init)
 			: Promise.reject(saying('a write outside the projects of this run'));

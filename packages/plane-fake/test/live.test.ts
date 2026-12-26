@@ -603,6 +603,8 @@ describe('the way to Plane', () => {
 			['PATCH', `${api}/projects/`],
 			['DELETE', `${api}/projects/`],
 			['POST', `${api}/releases/`],
+			['POST', `${api}/projects//labels/`],
+			['DELETE', `${api}/projects//theirs/`],
 			['DELETE', `${api}/projects/mine/../theirs/`],
 			['POST', `${ADDRESS}/api/v1/users/me/`],
 		] as const) {
