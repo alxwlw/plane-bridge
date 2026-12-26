@@ -146,6 +146,8 @@ describe('handlePreview', () => {
 		expect(text(w, id)[0]).not.toContain('<a ');
 	});
 
+	// The 404 is canned: live Plane keeps it for an archived work item, yet lists the comments of one all the same
+	// (scripts/probe-plane.ts, row 14). A deleted one is 403 (DX-330).
 	test('задача недоступна (404) — пропускается с предупреждением, остальные получают комментарий', async () => {
 		let gone = '';
 		const w = deliveryWorld({
@@ -175,6 +177,23 @@ describe('handlePreview', () => {
 		expect(w.commentIds(ok)).toHaveLength(1);
 		expect(w.warns).toEqual([{ reason: 'plane_not_found:ENG', entry: { project: 'ENG' } }]);
 	});
+
+	// DX-330: the live Plane answers 403 for a deleted work item, which reads as «the bot is not in the project».
+	test.failing(
+		'DX-330: задача удалена после чтения по ключу — предупреждение, что её нет',
+		async () => {
+			const w = deliveryWorld();
+			const id = w.item('ENG-1', 'In Progress');
+			const read = w.plane.getWorkItemByKey.bind(w.plane);
+			w.plane.getWorkItemByKey = async (key) => {
+				const item = await read(key);
+				w.plane.server.items.delete(id);
+				return item;
+			};
+			expect(await w.delivery.preview(PREVIEW)).toEqual([]);
+			expect(w.warns).toEqual([{ reason: 'plane_not_found:ENG', entry: { project: 'ENG' } }]);
+		},
+	);
 
 	test('текст экранируется: имя проекта и ветка с разметкой', async () => {
 		const w = deliveryWorld();

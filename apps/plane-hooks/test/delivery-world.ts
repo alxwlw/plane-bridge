@@ -81,9 +81,9 @@ export function deliveryWorld(
 	/** A work item in `state`, linked to each `[repo, number]`; returns its id. */
 	const item = (key: string, state: string, pulls: Array<[string, number]> = []) => {
 		const id = plane.addWorkItem(key, state);
-		for (const [repo, number] of pulls) {
+		// Plane lists the newest link first: seeded from the last, they are listed in the order written here.
+		for (const [repo, number] of pulls.toReversed()) {
 			plane.server.addLink({
-				id: `l-${id}-${repo}-${number}`,
 				issue: id,
 				url: `https://github.com/${repo}/pull/${number}`,
 				title: `GitHub: ${repo}#${number}`,

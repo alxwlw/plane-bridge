@@ -230,6 +230,8 @@ describe('handleDeploy: ignored, релиз, сбои', () => {
 		expect(w.cursor.get(REPO, 'staging')).toBe('a2');
 	});
 
+	// The 404 is canned: live Plane keeps it for an archived work item, yet takes a comment on one all the same
+	// (scripts/probe-plane.ts, row 14). A deleted one is 403 (DX-330).
 	test('задача исчезла между чтением и комментарием (404) — пропущена, остальные доставлены', async () => {
 		const w = deliveryWorld();
 		w.gh.commit('a0', [], 'init');

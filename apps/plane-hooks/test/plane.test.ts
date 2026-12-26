@@ -17,7 +17,7 @@ const staticKeyAuth = (key: string): PlaneAuth => ({
 });
 
 type Reply = { status: number; body?: unknown; raw?: string };
-type Call = { url: string; method: string; headers: Record<string, string>; body: unknown };
+type Call = { url: string; method: string; body: unknown };
 
 const ROOT = 'https://plane.test/api/v1/workspaces/example-ws';
 
@@ -27,7 +27,6 @@ function stub(replies: Reply[]) {
 		calls.push({
 			url,
 			method: init.method ?? 'GET',
-			headers: init.headers as Record<string, string>,
 			body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined,
 		});
 		const reply = replies.shift();
@@ -57,17 +56,23 @@ async function failure(promise: Promise<unknown>): Promise<unknown> {
 }
 
 // Most of the client is held by test/plane-contract.test.ts: the shared scenarios and those of this application. What
-// they leave loose:
+// they leave loose, and who holds it:
 // - the identifier of a project against its name, which are equal on the tape: the runtime test of the real clients;
-// - the sequence and the default of a state: the delivery tests (sequence), this file (default);
+// - the sequence of a state: the delivery tests;
+// - the default of a state: this file;
 // - the id of a link, which no scenario reads: this file;
-// - the priority and the labels of a new work item, one value each on the tape: the incident tests;
+// - of a new work item, its description, priority, labels and external source, one value each on the tape: the
+//   incident tests;
+// - the external source a work item is looked up by, one value too: the incident tests;
+// - the name of a new label, one value: the incident and runtime tests;
+// - the HTML of an edited comment, one value: the preview tests;
+// - which of several links of a work item createLink finds: the delivery tests;
 // - releases, which no recording has: this file;
 // - a 400 for a link that is not on the work item, and an archive list that does not hold the id: this file.
-// The rest of this file holds these, and rows no recording has.
+// The tests below hold what names this file, and rows no recording has.
 describe('PlaneClient: чего нет в записях', () => {
 	test('listStates: default берётся из строки', async () => {
-		const row = (id: string, isDefault: boolean) => ({
+		const row = (id: string, isDefault?: boolean) => ({
 			id,
 			name: id,
 			group: 'backlog',
@@ -75,7 +80,7 @@ describe('PlaneClient: чего нет в записях', () => {
 			default: isDefault,
 		});
 		const { client } = stub([
-			{ status: 200, body: [row('s1', false), row('s2', true), row('s3', false)] },
+			{ status: 200, body: [row('s1', false), row('s2', true), row('s3')] },
 		]);
 		expect((await client.listStates('p1')).map((s) => s.default)).toEqual([false, true, false]);
 	});
