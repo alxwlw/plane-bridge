@@ -183,8 +183,8 @@ export function createRuntime(
 			const list = await allProjects.get((all) =>
 				hits.every((h) => all.some((p) => p.id === h.projectId)),
 			);
-			const visible = new Set(list.filter(offered).map((p) => p.id));
-			return hits.filter((h) => visible.has(h.projectId));
+			const offeredIds = new Set(list.filter(offered).map((p) => p.id));
+			return hits.filter((h) => offeredIds.has(h.projectId));
 		},
 		async keyOf(item, sequenceId) {
 			const listed = (list: ProjectSummary[]) => list.find((p) => p.id === item.projectId);
