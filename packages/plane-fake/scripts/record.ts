@@ -64,6 +64,7 @@ export function takesOf(apps: readonly App[]): Take[] {
  * project there, no name and no external id may be in two. The requests seen here say what may stay in its tape.
  */
 async function rehearse(takes: readonly Take[]): Promise<Array<Take & { allow: Allowed }>> {
+	if (takes.length === 0) throw new Told('there are no scenarios');
 	const owner = new Map<string, string>();
 	const ready: Array<Take & { allow: Allowed }> = [];
 	for (const take of takes) {

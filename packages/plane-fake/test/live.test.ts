@@ -434,6 +434,7 @@ describe('before the first project', () => {
 				thing('two', { given: { modules: [{ ref: 'n', name: 'M', items: [] }] } }),
 			],
 		],
+		['there are no scenarios', []],
 		['two scenarios have one tape: One, one', [thing('One', {}), thing('one', {})]],
 		[
 			'over the fake: one: Plane answered 404 to GET /work-items/:key/',
