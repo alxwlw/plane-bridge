@@ -30,7 +30,6 @@ const deleted: Extract<PlaneEvent, { kind: 'workitem.deleted' }> = {
 	workItemId: 'w1',
 };
 
-/** Work item w1 with a card on each of two boards; the card ids are 900 (BOARD) and 901 (BOARD2). */
 /** The pass for the item of the events, as the sync takes it. */
 function seen(w: ReturnType<typeof world>) {
 	const pass = w.rt.visible(item);
@@ -45,6 +44,7 @@ const OLD_CARD: AppCardInput = {
 	fields: [{ value: 'Backlog', fillColor: '#e6e6e6', textColor: '#1a1a1a' }, { value: '—' }],
 };
 
+/** Work item w1 with a card on each of two boards; the card ids are 900 (BOARD) and 901 (BOARD2). */
 async function setup(projectId = 'p1') {
 	const w = world();
 	w.miro.addBoard(BOARD2, 'Вторая');
