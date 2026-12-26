@@ -88,34 +88,62 @@ describe('the guards of a run', () => {
 	});
 });
 
-describe('what is not known of Plane yet', () => {
-	test('fails no scenario, whichever way Plane turns out to answer', async () => {
-		// A deleted work item, the edit of an unknown comment, two links on one work item.
-		const ways = [
-			{ deleted: 403, edit: 400, oldestFirst: true },
-			{ deleted: 404, edit: 403, oldestFirst: false },
-		];
-		for (const { deleted, edit, oldestFirst } of ways)
-			// A client reads a 404 as null or as a refusal: the first application of a run is the one that asks.
-			for (const ordered of [apps, apps.toReversed()]) {
-				const plane = new LivePlane();
+describe('what the first recordings left open', () => {
+	const unknownComment = `/comments/${MISSING}/`;
+	const otherwise: [string, (plane: LivePlane) => void, string][] = [
+		[
+			'a deleted work item not shown, as an archived one is not',
+			(plane) => {
 				const gone = new Set<string>();
 				plane.instead = ({ method, path: to }) => {
 					if (method === 'DELETE' && /\/work-items\/[^/]+\/$/.test(to)) gone.add(to);
-					if (method === 'GET' && gone.has(to)) return Response.json({}, { status: deleted });
-					const unknown = method === 'PATCH' && to.endsWith(`/comments/${MISSING}/`);
-					return unknown ? Response.json({}, { status: edit }) : undefined;
+					return method === 'GET' && gone.has(to) ? Response.json({}, { status: 404 }) : undefined;
 				};
+			},
+			'an unknown, an archived and a deleted work item are not shown by id',
+		],
+		[
+			'another refusal of the edit of an unknown comment',
+			(plane) => {
+				plane.instead = ({ method, path: to }) =>
+					method === 'PATCH' && to.endsWith(unknownComment)
+						? Response.json({}, { status: 400 })
+						: undefined;
+			},
+			'comments are listed newest first and edited',
+		],
+		[
+			'links listed oldest first',
+			(plane) => {
 				const { links } = plane.server;
-				plane.server.linksOf = (id) => {
-					const rows = [...links.values()].filter((link) => link.issue === id);
-					return oldestFirst ? rows.toReversed() : rows;
-				};
-				const { code, lines } = await run(plane, { apps: ordered });
-				expect(lines.filter((line) => line.startsWith('failed'))).toEqual([]);
-				expect([code, gone.size]).toEqual([0, 2]);
-			}
-	}, 30_000);
+				// The route turns round what this gives.
+				plane.server.linksOf = (id) =>
+					[...links.values()].filter((link) => link.issue === id).toReversed();
+			},
+			'a link is listed',
+		],
+		[
+			'the labels of a list row newest first',
+			(plane) => {
+				const add = plane.server.addItem.bind(plane.server);
+				plane.server.addItem = (row) => add({ ...row, labels: row.labels?.toReversed() ?? [] });
+			},
+			'work items are listed newest first',
+		],
+	];
+
+	test.each(otherwise)(
+		'fails its scenario: %s',
+		async (_way, answers, scenario) => {
+			const plane = new LivePlane();
+			answers(plane);
+			const { code, lines } = await run(plane, { apps });
+			const failed = lines.filter((line) => line.startsWith('failed'));
+			expect(failed.map((line) => line.split(':')[1]?.trim())).toEqual([scenario]);
+			expect(code).toBe(1);
+		},
+		30_000,
+	);
 });
 
 describe('a stop while Plane says to wait', () => {

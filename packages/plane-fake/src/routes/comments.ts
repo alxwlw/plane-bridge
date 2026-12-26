@@ -29,7 +29,7 @@ export const commentRoutes: Route[] = [
 		method: 'GET',
 		path: COMMENTS,
 		query: PAGE_QUERY,
-		// Newest first: callers must not rely on the order of a list.
+		// Newest first, recorded in 'comments are listed newest first and edited': callers must not rely on it.
 		handle: (context) =>
 			page(context.query, context.server.commentsOf(itemOf(context).id).toReversed()),
 	},
@@ -68,7 +68,7 @@ export const commentRoutes: Route[] = [
 	{
 		method: 'GET',
 		path: `${COMMENTS}:comment/`,
-		// Read: an unknown comment is 404.
+		// An unknown comment is 404: recorded in 'one comment is read'.
 		handle: (context) => ok(commentOf(context, 404)),
 	},
 	{
@@ -76,8 +76,8 @@ export const commentRoutes: Route[] = [
 		path: `${COMMENTS}:comment/`,
 		fields: ['comment_html'],
 		handle: (context) => {
-			// Not recorded: 403 for an unknown comment. The live Plane refuses the edit, and not with the 404 of the read; 403
-			// is how it refuses the edit of an unknown work item.
+			// The edit of an unknown comment is 403, not the 404 of its read: recorded in 'comments are listed newest first
+			// and edited'.
 			const comment = commentOf(context, 403);
 			comment.comment_html = text(context.body.comment_html);
 			return ok(comment);
@@ -87,7 +87,7 @@ export const commentRoutes: Route[] = [
 		method: 'GET',
 		path: LINKS,
 		query: PAGE_QUERY,
-		// Not recorded: newest first (Community source, db/models/issue.py:381).
+		// Newest first: recorded in 'a link is listed'.
 		handle: (context) =>
 			page(context.query, context.server.linksOf(itemOf(context).id).toReversed()),
 	},

@@ -113,8 +113,8 @@ export const itemRoutes: Route[] = [
 		path: '/projects/:project/work-items/:item/',
 		fields: ['state', 'description_html'],
 		handle: (context) => {
-			// An archived work item takes a state: accepted by the live Commercial v4.1.0, 2026-12-26. Not recorded: that it
-			// takes a description too, taken from that.
+			// An archived work item takes a state: recorded in 'the state of an archived work item is set'. Not recorded: that
+			// it takes a description too, taken from that.
 			const item = itemOf(context);
 			const state = text(context.body.state);
 			if (state !== null) item.state = state;

@@ -93,9 +93,9 @@ const comments: Scenario<PlaneClient> = {
 		expect(await plane.listComments(w.main, task)).toEqual(
 			rows.map((row) => (row.id === first ? { ...row, comment_html: '<p>edited</p>' } : row)),
 		);
-		// Not known yet: the status. The live Plane refuses the edit of an unknown comment, and not with the 404 of a read.
+		// Refused, and not with the 404 of a read.
 		const missing = plane.updateComment(w.main, task, w.missing, '<p>edited</p>');
-		expect(await refusal(missing)).toBeGreaterThanOrEqual(400);
+		expect(await refusal(missing)).toBe(403);
 	},
 };
 
@@ -114,9 +114,9 @@ const links: Scenario<PlaneClient> = {
 		expect(await plane.listLinks(w.main, task)).toEqual([]);
 		const urls = ['https://example.com/listed-link', 'https://example.com/listed-link-later'];
 		for (const url of urls) await plane.createLink(w.main, task, { url, title: 'Listed link' });
-		// Not known yet: the order of two links.
+		// The newest first.
 		const listed = (await plane.listLinks(w.main, task)).map((link) => link.url);
-		expect(listed.toSorted()).toEqual(urls);
+		expect(listed).toEqual(urls.toReversed());
 	},
 };
 

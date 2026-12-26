@@ -83,8 +83,10 @@ export const person = (row: MemberRow) => ({ ...row, avatar: '' });
 export const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 
 /**
- * The work item of the path. One the project does not have is 403, whether another project has it, open or archived, or
- * none does. Read: of the work item, of its comments, and an edit of it.
+ * The work item of the path. One the project does not have is 403, whether another project has it, it is deleted or none
+ * does (recorded in 'an unknown, an archived and a deleted work item are not shown by id'), and so are its comments
+ * (recorded in 'an unknown work item has no list of comments') and an edit of it (recorded in 'the description of a work
+ * item is replaced'). Read: the same for an archived one of another project.
  * Not recorded: the same on the other routes under a work item, taken from those three.
  */
 export function itemOf({ server, params }: Context): ItemRow {

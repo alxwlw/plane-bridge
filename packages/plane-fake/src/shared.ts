@@ -143,12 +143,11 @@ const workItemGone: Scenario<ItemById> = {
 	},
 	async run(client, w) {
 		const read = (id: string) => client.getWorkItem(w.main, id);
-		// Refused for every client: none of them allows a 403.
+		// Refused for every client: none of them allows a 403. A deleted one is refused as an unknown one is.
 		expect(await refusal(read(w.missing))).toBe(403);
 		expect(await refusal(read(idOf(w, 'elsewhere')))).toBe(403);
 		expect([null, 404] as unknown[]).toContain(await unshown(read(idOf(w, 'archived'))));
-		// Not known yet: whether a deleted one is refused as an unknown one or not shown as an archived one.
-		expect([null, 403, 404] as unknown[]).toContain(await unshown(read(idOf(w, 'deleted'))));
+		expect(await refusal(read(idOf(w, 'deleted')))).toBe(403);
 	},
 };
 
