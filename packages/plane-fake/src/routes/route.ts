@@ -45,7 +45,10 @@ export const created = (body: unknown): Reply => ({ status: 201, body });
 
 export const PAGE_QUERY = ['per_page', 'cursor'] as const;
 
-/** Plane's page of a list; the cursor is `<per_page>:<page>:<is_prev>` (`Cursor` of Community source, utils/paginator.py:24-32). */
+/**
+ * Plane's page of a list; the cursor is `<per_page>:<page>:<is_prev>` (`Cursor` of Community source,
+ * utils/paginator.py:24-32).
+ */
 export function page(query: URLSearchParams, rows: readonly unknown[]): Reply {
 	const size = Number(query.get('per_page') ?? 1000);
 	const index = Number(query.get('cursor')?.split(':')[1] ?? 0);
