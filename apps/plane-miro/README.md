@@ -11,14 +11,14 @@ What it does:
 - **Stickers become work items.** In the Miro panel the user picks a Plane project and presses "To Plane": each
   selected sticker (also a card, a shape or a text) becomes a work item with `external_source=miro` and
   `external_id=<board>:<item>`, and a card of the work item appears next to it. A second press on the same
-  sticker creates nothing new, and a conversion cut short is finished by the repeat.
+  sticker creates nothing new, but it brings the card up to date and replaces one deleted on the board; a conversion cut short is finished by the repeat.
 - **A work item points to its place on the board.** The work item gets a link
   `https://miro.com/app/board/<board>/?moveToWidget=<card>`; a tenant with `embed: true` also gets an Embed block
   of that place in its description.
 - **Status on the cards.** A change of state, title or assignees in Plane updates the cards of the work item on
-  every board; a deleted work item turns its cards `disabled`. A card deleted by hand on the board is forgotten.
+  every board; a deleted work item turns its cards `disabled`. A card deleted by hand on the board is forgotten: "To Plane" on its sticker again, or a new link to the board in the work item, puts a new one. The link to the deleted card stays in the work item and still opens the board.
 - **A Miro link in a comment or in "Links"** puts the work item's card on that board, if the board belongs to the
-  tenant's Miro team; a board of another team gets nothing (`link.board_other_team` in the log).
+  tenant's Miro team; a board of another team gets nothing (`link.board_other_team` in the log). If the work item already has a card there, that card is brought up to date and no second one is put.
 
 A sticker can also be bound to an existing work item (search by key or text) instead of creating one.
 Everything that changes the board is done by the service through the Miro REST API with the token of one
