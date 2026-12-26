@@ -261,12 +261,14 @@ describe('convertItems', () => {
 	});
 
 	test('MiroNotConnected не превращается в ошибку элемента', async () => {
-		const w = world();
-		w.miro.failNext('getItem', new MiroNotConnected());
-		await expect(convertItems(w.rt, w.store, req(['101']), w.log)).rejects.toBeInstanceOf(
-			MiroNotConnected,
-		);
-		expect(w.logs).toEqual([]);
+		for (const method of ['getItem', 'createAppCard'] as const) {
+			const w = world();
+			w.miro.failNext(method, new MiroNotConnected());
+			await expect(convertItems(w.rt, w.store, req(['101']), w.log)).rejects.toBeInstanceOf(
+				MiroNotConnected,
+			);
+			expect(w.logs).toEqual([]);
+		}
 	});
 
 	test('ссылка в задаче — moveToWidget карточки с названием места; повтор не ломается на дубле', async () => {

@@ -46,8 +46,11 @@ const stateOn = (w: World, cardId: string) =>
 	w.miro.cardsOn(BOARD).find((c) => c.id === cardId)?.card.fields[0]?.value;
 const owner = (w: World, cardId: string) => w.store.cards.owner('acme', BOARD, cardId);
 const mine = { workItemId: 'w1', projectId: 'p1' };
+/** A new object: FakePlane hands out the stored one, so a change in place would reach what was read before. */
 const start = (w: World) => {
-	Object.assign(w.plane.items.get('w1') as object, { stateId: 's-started' });
+	const stored = w.plane.items.get('w1');
+	if (stored === undefined) throw new Error('no w1');
+	w.plane.items.set('w1', { ...stored, stateId: 's-started' });
 };
 
 describe('put: a new card', () => {
