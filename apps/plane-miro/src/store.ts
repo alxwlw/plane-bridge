@@ -2,6 +2,8 @@
 import { Deliveries } from '@alxwlw/plane-app/webhook';
 import { Database } from 'bun:sqlite';
 
+import { Cards } from './cards.ts';
+
 export type CardRow = {
 	tenant: string;
 	boardId: string;
@@ -41,6 +43,7 @@ const toCard = (r: CardDbRow): CardRow => ({
 export class Store {
 	readonly #db: Database;
 	readonly deliveries: Deliveries;
+	readonly cards: Cards;
 
 	/** ':memory:' in tests. Creates the schema if missing. */
 	constructor(path: string) {
@@ -59,18 +62,7 @@ export class Store {
 				PRIMARY KEY (tenant, board_id, item_id)
 			)`,
 		);
-		this.#db.run(
-			`CREATE TABLE IF NOT EXISTS cards (
-				board_id TEXT NOT NULL,
-				card_id TEXT NOT NULL,
-				tenant TEXT NOT NULL,
-				work_item_id TEXT NOT NULL,
-				project_id TEXT NOT NULL,
-				fields_hash TEXT,
-				PRIMARY KEY (board_id, card_id)
-			)`,
-		);
-		this.#db.run('CREATE INDEX IF NOT EXISTS cards_by_item ON cards (tenant, work_item_id)');
+		this.cards = new Cards(this.#db);
 		this.#db.run(
 			`CREATE TABLE IF NOT EXISTS miro_tokens (
 				team_id TEXT PRIMARY KEY,

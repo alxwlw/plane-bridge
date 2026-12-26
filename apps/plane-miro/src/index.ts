@@ -26,7 +26,6 @@ import { parsePlaneDelivery, type PlaneEvent } from './plane/webhook.ts';
 import { createRuntime, type TenantRuntime } from './runtime.ts';
 import { createHandler } from './server.ts';
 import { Store } from './store.ts';
-import { disableWorkItem, syncWorkItem } from './sync.ts';
 import { checkHealth } from './watchdog.ts';
 import { buildWeb, createWeb } from './web.ts';
 
@@ -95,9 +94,12 @@ export function createApp(
 	const job = (event: PlaneEvent, runtime: TenantRuntime): (() => Promise<void>) => {
 		switch (event.kind) {
 			case 'workitem.changed':
-				return () => syncWorkItem(runtime, store, event, log);
+				return async () => {
+					const item = runtime.visible(event.item);
+					if (item !== null) await store.cards.refresh(runtime, item, log);
+				};
 			case 'workitem.deleted':
-				return () => disableWorkItem(runtime, store, event, log);
+				return () => store.cards.retire(runtime, event.workItemId, log);
 			case 'comment.created':
 				return () => handleCommentLinks(runtime, store, event, log);
 			case 'link.created':

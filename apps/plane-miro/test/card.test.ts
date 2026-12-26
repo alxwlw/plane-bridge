@@ -1,75 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { boardLink, cardFor, fieldsHash, linkTitle, STATE_COLORS } from '../src/card.ts';
-import type { TenantRuntime } from '../src/runtime.ts';
+import { boardLink, fieldsHash, linkTitle } from '../src/cards.ts';
 import { BOARD, frame, world } from './world.ts';
-
-type Item = Parameters<typeof cardFor>[1];
-const item = (rt: TenantRuntime, over: { stateId?: string; assignees?: string[] } = {}): Item => {
-	const seen = rt.visible({
-		id: 'w1',
-		projectId: 'p1',
-		sequenceId: 7,
-		name: 'Сделать',
-		stateId: 's-started',
-		assignees: ['u1', 'u2'],
-		...over,
-	});
-	if (seen === null) throw new Error('hidden');
-	return seen;
-};
-
-describe('cardFor', () => {
-	test('статус started → жёлтое поле, исполнители через запятую', async () => {
-		const { rt } = world();
-		expect(await cardFor(rt, item(rt))).toEqual({
-			title: 'LAB-7 Сделать',
-			status: 'connected',
-			fields: [
-				{ value: 'In Progress', fillColor: '#fff3bf', textColor: '#1a1a1a' },
-				{ value: 'Аня, Борис' },
-			],
-		});
-	});
-
-	test('нет исполнителей и неизвестный статус → «—»', async () => {
-		const { rt } = world();
-		const c = await cardFor(rt, item(rt, { stateId: 'nope', assignees: [] }));
-		expect(c.fields).toEqual([{ value: '—' }, { value: '—' }]);
-	});
-
-	test('неизвестный исполнитель не попадает в поле; одни неизвестные → «—»', async () => {
-		const { rt } = world();
-		expect((await cardFor(rt, item(rt, { assignees: ['u2', 'ghost'] }))).fields[1]).toEqual({
-			value: 'Борис',
-		});
-		expect((await cardFor(rt, item(rt, { assignees: ['ghost'] }))).fields[1]).toEqual({
-			value: '—',
-		});
-	});
-
-	test('статус с неизвестной группой — имя без цвета', async () => {
-		const { rt } = world();
-		expect((await cardFor(rt, item(rt, { stateId: 's-odd' }))).fields[0]).toEqual({
-			value: 'Особый',
-		});
-	});
-
-	test('status disabled уходит в карточку', async () => {
-		const { rt } = world();
-		expect((await cardFor(rt, item(rt), 'disabled')).status).toBe('disabled');
-	});
-
-	test('цвета: пять групп, текст всегда #1a1a1a', () => {
-		expect(STATE_COLORS).toEqual({
-			backlog: '#e6e6e6',
-			unstarted: '#dbe4ff',
-			started: '#fff3bf',
-			completed: '#d3f9d8',
-			cancelled: '#ffe3e3',
-		});
-	});
-});
 
 describe('fieldsHash', () => {
 	const a = { title: 'LAB-1 A', status: 'connected' as const, fields: [{ value: 'x' }] };

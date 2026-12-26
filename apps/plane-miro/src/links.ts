@@ -1,7 +1,7 @@
 import type { Log } from '@alxwlw/plane-kit/log';
 import { isRetryable } from '@alxwlw/plane-kit/queue';
 
-import { boardLink, cardFor, fieldsHash, linkTitle } from './card.ts';
+import { boardLink, cardFor, fieldsHash, linkTitle } from './cards.ts';
 import { besidePlace } from './convert.ts';
 import { findMiroLinks, type MiroLink } from './miro/link.ts';
 import { MiroApiError, MiroNotConnected } from './miro/rest.ts';

@@ -3,7 +3,7 @@ import { esc, plainText, truncate } from '@alxwlw/plane-kit/html';
 import type { Log } from '@alxwlw/plane-kit/log';
 import { ttl } from '@alxwlw/plane-kit/ttl';
 
-import { boardLink, cardFor, fieldsHash, linkTitle } from './card.ts';
+import { boardLink, cardFor, fieldsHash, linkTitle } from './cards.ts';
 import { type Messages, messages } from './i18n.ts';
 import {
 	type Connector,

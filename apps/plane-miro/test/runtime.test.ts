@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { cardFor } from '../src/card.ts';
+import { faceOf } from '../src/cards.ts';
 import { loadConfig } from '../src/config.ts';
 import {
 	CACHE_TTL_MS,
@@ -421,7 +421,7 @@ describe('what the board may not see', () => {
 			// @ts-expect-error a work item nobody checked
 			() => rt.plane.createLink(item, { url: 'https://example.com/a', title: 'a' }),
 			// @ts-expect-error an event's snapshot is not a pass
-			() => cardFor(rt, snapshot),
+			() => faceOf(rt, snapshot),
 			// @ts-expect-error a visible project is not a visible item
 			() => rt.keyOf(project, 1),
 			// @ts-expect-error a visible project and a raw id are not a visible item

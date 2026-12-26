@@ -7,7 +7,6 @@ import { createApp } from '../src/index.ts';
 import { placeCardForLink } from '../src/links.ts';
 import type { TenantRuntime } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
-import { syncWorkItem } from '../src/sync.ts';
 import { configOf } from './config-fixture.ts';
 import { type FakeBoard, FakeMiro } from './fake-miro.ts';
 import { FakePlane } from './fake-plane.ts';
@@ -126,7 +125,20 @@ export function world(over: Partial<Tenant> = {}, shared: Shared = {}) {
 			}),
 		);
 	};
-	return { tenant, config, plane, miro, board, store, logs, log, rt, fetch: app.fetch, call };
+	return {
+		tenant,
+		config,
+		plane,
+		miro,
+		board,
+		store,
+		logs,
+		log,
+		rt,
+		fetch: app.fetch,
+		idle: app.idle as () => Promise<void>,
+		call,
+	};
 }
 
 /** Puts the card of a work item of FakePlane on the board through the service's own code; its id. Leaves no calls and no logs behind. */
@@ -159,17 +171,8 @@ export async function synced(w: World, workItemId: string): Promise<void> {
 	const stored = w.plane.items.get(workItemId);
 	if (stored === undefined) throw new Error(`synced: no work item ${workItemId}`);
 	const { id, projectId, sequenceId, name, stateId, assignees } = stored;
-	await syncWorkItem(
-		w.rt,
-		w.store,
-		{
-			kind: 'workitem.changed',
-			tenant: w.tenant.id,
-			eventKey: 'e1',
-			item: { id, projectId, sequenceId, name, stateId, assignees },
-		},
-		w.log,
-	);
+	const item = w.rt.visible({ id, projectId, sequenceId, name, stateId, assignees });
+	if (item !== null) await w.store.cards.refresh(w.rt, item, w.log);
 }
 
 export function sticky(
