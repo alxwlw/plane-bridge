@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import { Database } from 'bun:sqlite';
 
-import type { Spot } from '../src/cards.ts';
+import { Cards, type Spot } from '../src/cards.ts';
 import { MiroApiError } from '../src/miro/rest.ts';
 import {
 	BOARD,
@@ -274,5 +275,69 @@ describe('put: the item meanwhile', () => {
 		const next = await cardIdOf(w, ofSticker(w));
 		expect(next).not.toBe(first);
 		expect(cardIds(w)).toEqual([next]);
+	});
+
+	/** Holds the second `memberNames`, the one of the card as of the fresh read, until `open()`. */
+	function gateSecondCard(w: World) {
+		const entered = Promise.withResolvers<void>();
+		const gate = Promise.withResolvers<void>();
+		const names = w.rt.memberNames.bind(w.rt);
+		let asked = 0;
+		w.rt.memberNames = async (ids) => {
+			if (++asked === 2) {
+				entered.resolve();
+				await gate.promise;
+			}
+			return names(ids);
+		};
+		return { entered: entered.promise, open: () => gate.resolve() };
+	}
+	const gone = { name: 'MiroApiError', status: 404, method: 'PATCH' };
+
+	test('the card was retired before the second write: it stays disabled', async () => {
+		const w = setup();
+		const gate = gateSecondCard(w);
+		const pending = put(w, ofSticker(w));
+		await gate.entered;
+		w.plane.items.delete('w1');
+		await w.store.cards.retire(w.rt, 'w1', w.log);
+		gate.open();
+		await expect(pending).rejects.toMatchObject(gone);
+		expect(w.miro.cardsOn(BOARD).map((c) => c.card.status)).toEqual(['disabled']);
+		// the one of retire
+		expect(calls(w, 'updateAppCard')).toBe(1);
+	});
+
+	test('a sync found the card gone before the second write: it is not written again', async () => {
+		const w = setup();
+		const gate = gateSecondCard(w);
+		const pending = put(w, ofSticker(w));
+		await gate.entered;
+		const [cardId] = cardIds(w) as [string];
+		w.miro.boards.get(BOARD)?.cards.delete(cardId);
+		start(w);
+		await synced(w, 'w1');
+		gate.open();
+		await expect(pending).rejects.toMatchObject(gone);
+		// the one of the sync
+		expect(calls(w, 'updateAppCard')).toBe(1);
+		expect(w.logs.filter((l) => l.event === 'card.gone')).toHaveLength(1);
+	});
+
+	test('a row without a hash is a row: the card is written', async () => {
+		const w = setup();
+		const db = new Database(':memory:');
+		// what `Cards` reads of the store's table when it opens
+		db.run('CREATE TABLE sources (tenant, board_id, item_id, work_item_id, card_id)');
+		const cards = new Cards(db);
+		const createLink = w.plane.createLink.bind(w.plane);
+		w.plane.createLink = async (projectId, workItemId, link) => {
+			db.run('UPDATE cards SET fields_hash = NULL');
+			return createLink(projectId, workItemId, link);
+		};
+		const item = await w.rt.read(w.rt.project('p1')!, 'w1');
+		const done = await cards.put(w.rt, item!, ofSticker(w), w.log);
+		expect(done?.cardId).toBe(cardIds(w)[0] as string);
+		expect(calls(w, 'updateAppCard')).toBe(1);
 	});
 });

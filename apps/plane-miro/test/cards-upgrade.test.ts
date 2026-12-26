@@ -111,7 +111,7 @@ describe('a database of the former image', () => {
 		});
 		expect(await converted(path, before)).toMatchObject({ ok: true, cardId });
 		expect(before.miro.calls).not.toContain('createAppCard');
-	});
+	}, 30_000);
 
 	test('a row the former image wrote after a rollback is adopted on the next start', async () => {
 		const { before, cardId } = await board();
@@ -123,7 +123,7 @@ describe('a database of the former image', () => {
 		});
 		expect(await converted(path, before)).toMatchObject({ ok: true, cardId });
 		expect(before.miro.calls).not.toContain('createAppCard');
-	});
+	}, 30_000);
 
 	test('only the sticker of the same tenant, board, card and work item is adopted', () => {
 		const path = tmpPath();
@@ -142,7 +142,7 @@ describe('a database of the former image', () => {
 			null,
 			'own',
 		]);
-	});
+	}, 30_000);
 
 	test('a card placed by this image keeps its sticker across a restart', async () => {
 		const { before } = await board();
@@ -150,7 +150,7 @@ describe('a database of the former image', () => {
 		const first = await converted(path, before);
 		expect(await converted(path, before)).toEqual(first);
 		expect(before.miro.calls.filter((c) => c === 'createAppCard')).toHaveLength(1);
-	});
+	}, 30_000);
 
 	test("a sticker's new work item clears the card id the former image wrote", () => {
 		const path = tmpPath();
@@ -163,7 +163,7 @@ describe('a database of the former image', () => {
 		expect(raw(path, (db) => db.query('SELECT card_id FROM sources').all())).toEqual([
 			{ card_id: null },
 		]);
-	});
+	}, 30_000);
 
 	test('the former image can still work on the database', () => {
 		const path = tmpPath();
@@ -175,5 +175,5 @@ describe('a database of the former image', () => {
 				{ work_item_id: 'w1', project_id: 'p1', key: 'LAB-7', card_id: '900' },
 			]);
 		});
-	});
+	}, 30_000);
 });

@@ -203,13 +203,18 @@ export class Cards {
 		const shown = await cardFor(rt, fresh);
 		const hash = fieldsHash(shown);
 		// compared with the row, not with what was written above: a sync may have written the card since
-		const written = this.#db
+		const row = this.#db
 			.query<{ fields_hash: string | null }, [string, string]>(
 				'SELECT fields_hash FROM cards WHERE board_id = ? AND card_id = ?',
 			)
-			.get(boardId, cardId)?.fields_hash;
-		if (written !== hash && !(await this.#write(rt, boardId, cardId, shown, hash, log)))
-			// deleted on the board in the meantime: the next put places a new card
+			.get(boardId, cardId);
+		// No row: the card was forgotten meanwhile (retired, or found gone by a sync), and a write would bring a
+		// retired one back. Otherwise the write tells whether it was deleted on the board in the meantime.
+		if (
+			row === null ||
+			(row.fields_hash !== hash && !(await this.#write(rt, boardId, cardId, shown, hash, log)))
+		)
+			// the next put places a new card
 			throw new MiroApiError(404, 'PATCH', `/v2/boards/{board}/app_cards/${cardId}`);
 		return { cardId, url, item: fresh };
 	}
