@@ -24,8 +24,7 @@ export const moduleRoutes: Route[] = [
 		handle: ({ server, query, params }) => {
 			// Not recorded: a module nobody has, or one of another project, is an empty page, not a refusal (Community source,
 			// api/views/module.py:661-725: the list is filtered by the ids, the module is never looked up).
-			const module = server.modules.get(params.module);
-			const items = module?.project === params.project ? module.items : [];
+			const items = server.modules.get(params.module)?.items ?? [];
 			// Oldest first: recorded in 'the modules of a work item are found', where the module got the younger one first.
 			return page(
 				query,
