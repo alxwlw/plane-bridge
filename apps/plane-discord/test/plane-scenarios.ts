@@ -1,4 +1,4 @@
-// What plane-discord asks of Plane, for plane-contract.test.ts and for the script that records the answers of a live one.
+// What plane-discord asks of Plane. The module loads outside `bun test` too: it registers no test itself.
 import { join } from 'node:path';
 
 import type { PlaneHttp } from '@alxwlw/plane-app/http';
@@ -45,7 +45,7 @@ const whole: Scenario<PlaneClient> = {
 			priority: 'none',
 			descriptionHtml: '<p>Discord reads the whole of it</p>',
 		});
-		// Plane promises no order of them.
+		// Their order is not a part of the scenario.
 		const given = [idOf(w, 'discord-one'), idOf(w, 'discord-two')];
 		expect(labels?.toSorted()).toEqual(given.toSorted());
 	},

@@ -1,4 +1,4 @@
-// What plane-miro asks of Plane, for plane-contract.test.ts and for the script that records the answers of a live one.
+// What plane-miro asks of Plane. The module loads outside `bun test` too: it registers no test itself.
 import { join } from 'node:path';
 
 import type { PlaneHttp } from '@alxwlw/plane-app/http';

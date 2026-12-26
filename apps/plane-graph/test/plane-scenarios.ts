@@ -1,4 +1,4 @@
-// What plane-graph asks of Plane, for plane-contract.test.ts and for the script that records the answers of a live one.
+// What plane-graph asks of Plane. The module loads outside `bun test` too: it registers no test itself.
 import { join } from 'node:path';
 
 import type { PlaneHttp } from '@alxwlw/plane-app/http';
@@ -70,7 +70,7 @@ const items: Scenario<PlaneClient> = {
 const whole: Scenario<PlaneClient> = {
 	name: 'plane-graph reads one work item as the list has it',
 	given: {
-		labels: ['graph-whole'],
+		labels: ['graph-whole-one', 'graph-whole-two'],
 		items: [
 			{ ref: 'above', name: 'Graph: above the whole' },
 			{
@@ -78,7 +78,7 @@ const whole: Scenario<PlaneClient> = {
 				name: 'Graph: whole',
 				state: 'unstarted',
 				assigned: true,
-				labels: ['graph-whole'],
+				labels: ['graph-whole-one', 'graph-whole-two'],
 				parent: 'above',
 				start_date: '2026-03-04',
 				description_html: '<p>Graph reads the whole of it</p>',
@@ -89,7 +89,7 @@ const whole: Scenario<PlaneClient> = {
 		const id = idOf(w, 'task');
 		const listed = (await plane.listWorkItems(w.main)).find((row) => row.id === id);
 		const read = await plane.getWorkItem(w.main, id);
-		expect(read).toEqual({
+		expect({ ...read, labelIds: read?.labelIds.toSorted() }).toEqual({
 			id,
 			projectId: w.main,
 			sequenceId: numberOf(w, 'task'),
@@ -97,7 +97,7 @@ const whole: Scenario<PlaneClient> = {
 			description: 'Graph reads the whole of it',
 			stateId: w.state.unstarted,
 			parentId: idOf(w, 'above'),
-			labelIds: [idOf(w, 'graph-whole')],
+			labelIds: [idOf(w, 'graph-whole-one'), idOf(w, 'graph-whole-two')].toSorted(),
 			startDate: '2026-03-04',
 			createdAt: listed?.createdAt ?? 'not listed',
 			updatedAt: listed?.updatedAt ?? 'not listed',

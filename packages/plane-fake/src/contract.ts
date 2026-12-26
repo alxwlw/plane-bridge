@@ -59,7 +59,7 @@ export async function overRecording<C>(
 const MAIN = 'p-main';
 const OTHER = 'p-other';
 const ME = 'u-me';
-/** In the order and with the numbers of a new project of Plane. */
+// Not recorded: the states of a new project (Community source, db/models/state.py:24-55).
 const NEW_STATES = [
 	{ name: 'Backlog', group: 'backlog', sequence: 15_000, default: true },
 	{ name: 'Todo', group: 'unstarted', sequence: 25_000 },
@@ -105,7 +105,8 @@ export function staged(given: Given | undefined): { server: PlaneServer; world: 
 		name(label, server.addLabel({ project: MAIN, name: label }));
 	for (const item of given?.items ?? []) {
 		const { ref, state = 'backlog' } = item;
-		const html = item.description_html ?? null;
+		// Not recorded: a work item made without a description has this one (Community source, db/models/issue.py:138).
+		const html = item.description_html ?? '<p></p>';
 		if (item.archived && !CLOSED.has(state))
 			throw new Error(`Plane archives a closed work item only: ${ref}`);
 		const home = item.project === 'other' ? OTHER : MAIN;
