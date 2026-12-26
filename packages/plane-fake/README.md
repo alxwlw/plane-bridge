@@ -42,8 +42,9 @@ server.addComment({ issue: item.id, comment_html: '<p>hello</p>' });
 - `addProject`, `addState`, `addLabel`, `addMember`, `addItem`, `addComment`, `addLink` and `addModule` add a row and
   return it; relations are pushed to `server.relations`. The maps `projects`, `states`, `labels`, `members`, `items`,
   `comments`, `links`, `modules` and `releases` hold the rows by id. A change of a row is a change in Plane.
-- Seed a project before what is in it, and its states before its work items: a work item made without a state has an
-  empty one, and a client refuses an empty field that it reads.
+- Seed a project before what is in it, and its states before its work items. `addItem` without `state` takes the
+  default state of the project, else its first one; a work item made before them has an empty one, and a client refuses
+  an empty field that it reads.
 - `createdItems` and `createdComments` are copies of what came through POST, in order; `commentsOf(id)` and
   `linksOf(id)` give the rows of one work item; `activities` holds the answers of agent runs.
 - A project id in `forbidden` stands for one the bot is not a member of: every route under it, and a read by the key
@@ -79,23 +80,28 @@ helpers as functions outside the class, or as fields.
   `jest` count it until Bun collects the signal, so no assertion may count timers while it can be pending: spy on
   `setTimeout` and compare the delays, or read `getTimerCount` only after 10 000 ms have run out.
 - An answer takes several microtask turns: wait for the app to be idle, never for a number of turns.
-- The POST of a work item or of a comment also waits for a `setTimeout` of 0 ms, so under `jest.useFakeTimers()` it
-  does not answer until the clock is moved: call `jest.advanceTimersByTime(0)` once the request has reached the server, which
+- The POST of a work item or of a comment also waits for a `setTimeout` of 0 ms, so under `jest.useFakeTimers()` it does
+  not answer until the clock is moved: call `jest.advanceTimersByTime(0)` once the request has reached the server, which
   is some turns after the call, not right after it.
 
 ## Add an operation
 
 1. **Route.** Add it to the file of its topic in `src/routes/` (a new file is also added to `ROUTES` in
-   `src/server.ts`): method, path, the query names and body fields it takes, and the handler. A new `:name` segment is added
-   to `Params` (`src/routes/route.ts`), and the route to the list of routes in `test/server.test.ts`. A new kind of row goes to `src/rows.ts` with a map in `PlaneServer`. A rule of
-   the handler says where it comes from: "recorded in '<scenario>'", or a `Not recorded:` comment with its source.
+   `src/server.ts`): method, path, the query names and body fields it takes, and the handler. A new `:name` segment is
+   added to `Params` (`src/routes/route.ts`), and the route to the list of routes in `test/server.test.ts`; one under
+   `/work-items/:item/` also gets a row in the table of «an unknown work item is 403 on every route under it» there. A
+   new kind of row goes to `src/rows.ts` with a map in `PlaneServer`. A rule of the handler says where it comes from:
+   "recorded in '<scenario>'", or a `Not recorded:` comment with its source.
 2. **Scenario.** A scenario is a name, what Plane holds before it (`given`) and the steps of a client with their
    assertions (`run`). One for an operation several clients have goes into `shared` in `src/shared.ts` and into the
    `sets` of the `test/plane-scenarios.ts` of each of those apps; one of a single app goes into that app's file. The
    names of work items, labels, modules and external ids are unique across all scenarios: on a live Plane they share a
-   project. Seeding a new kind of thing needs `Given` (`src/scenario.ts`), `staged` (`src/contract.ts`), the
-   recorder's `liveStage` (`src/live.ts`) and, for the request it sends, the stand-in for a live Plane that the tests
-   of the recorder run over (`test/live-plane.ts`).
+   project. Seeding a new kind of thing needs `Given` (`src/scenario.ts`), `staged` (`src/contract.ts`), the recorder's
+   `liveStage` (`src/live.ts`) and, for the request it sends, the stand-in for a live Plane that the tests of the
+   recorder run over (`test/live-plane.ts`). A recording keeps only [what is allowed](#what-goes-into-a-recording): an
+   assertion on a number of an answer other than a sequence number, or on a text the scenario neither is given nor
+   sends, fails over the recording until `src/clean.ts` allows it. `test/live.test.ts` holds the number of scenarios the
+   apps list, a shared one counted once for each app that has it: raise it.
 3. **Record** it, as below.
 
 `contract(client, sets)` in the app's `test/plane-contract.test.ts` makes two tests of every scenario. Over the fake it
