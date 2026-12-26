@@ -3,8 +3,9 @@ import { path, type PlaneHttp } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
 import { idOf, type Scenario } from '../src/index.ts';
+import { MISSING } from '../src/scenario.ts';
 import { LivePlane } from './live-plane.ts';
-import { appOf, clock, run } from './record-run.ts';
+import { appOf, apps, clock, run } from './record-run.ts';
 
 describe('the guards of a run', () => {
 	test('a scenario that writes into a project of others on the live side only is stopped', async () => {
@@ -85,6 +86,36 @@ describe('the guards of a run', () => {
 		expect(tape?.exchanges[1]?.query).toEqual({ search: 'text' });
 		expect(JSON.stringify(tape)).not.toContain('Jane');
 	});
+});
+
+describe('what is not known of Plane yet', () => {
+	test('fails no scenario, whichever way Plane turns out to answer', async () => {
+		// A deleted work item, the edit of an unknown comment, two links on one work item.
+		const ways = [
+			{ deleted: 403, edit: 400, oldestFirst: true },
+			{ deleted: 404, edit: 403, oldestFirst: false },
+		];
+		for (const { deleted, edit, oldestFirst } of ways)
+			// A client reads a 404 as null or as a refusal: the first application of a run is the one that asks.
+			for (const ordered of [apps, apps.toReversed()]) {
+				const plane = new LivePlane();
+				const gone = new Set<string>();
+				plane.instead = ({ method, path: to }) => {
+					if (method === 'DELETE' && /\/work-items\/[^/]+\/$/.test(to)) gone.add(to);
+					if (method === 'GET' && gone.has(to)) return Response.json({}, { status: deleted });
+					const unknown = method === 'PATCH' && to.endsWith(`/comments/${MISSING}/`);
+					return unknown ? Response.json({}, { status: edit }) : undefined;
+				};
+				const { links } = plane.server;
+				plane.server.linksOf = (id) => {
+					const rows = [...links.values()].filter((link) => link.issue === id);
+					return oldestFirst ? rows.toReversed() : rows;
+				};
+				const { code, lines } = await run(plane, { apps: ordered });
+				expect(lines.filter((line) => line.startsWith('failed'))).toEqual([]);
+				expect([code, gone.size]).toEqual([0, 2]);
+			}
+	}, 30_000);
 });
 
 describe('a stop while Plane says to wait', () => {
