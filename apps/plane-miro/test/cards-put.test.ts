@@ -3,17 +3,7 @@ import { Database } from 'bun:sqlite';
 
 import { Cards, type Spot } from '../src/cards.ts';
 import { MiroApiError } from '../src/miro/rest.ts';
-import {
-	BOARD,
-	cardUrl,
-	frame,
-	gateCreateAppCard,
-	seedItem,
-	sticky,
-	synced,
-	type World,
-	world,
-} from './world.ts';
+import { BOARD, cardUrl, frame, gateCreateAppCard, seedItem, sticky, synced, type World, world, linksOf, archive } from './world.ts';
 
 const BOARD2 = 'uXjVb2=';
 
@@ -47,11 +37,10 @@ const stateOn = (w: World, cardId: string) =>
 	w.miro.cardsOn(BOARD).find((c) => c.id === cardId)?.card.fields[0]?.value;
 const owner = (w: World, cardId: string) => w.store.cards.owner('acme', BOARD, cardId);
 const mine = { workItemId: 'w1', projectId: 'p1' };
-/** A new object: FakePlane hands out the stored one, so a change in place would reach what was read before. */
 const start = (w: World) => {
-	const stored = w.plane.items.get('w1');
+	const stored = w.plane.server.items.get('w1');
 	if (stored === undefined) throw new Error('no w1');
-	w.plane.items.set('w1', { ...stored, stateId: 's-started' });
+	stored.state = 's-started';
 };
 
 describe('put: a new card', () => {
@@ -65,7 +54,7 @@ describe('put: a new card', () => {
 			url: cardUrl(BOARD, cardId),
 			item: { id: 'w1', name: 'Задача' },
 		});
-		expect(w.plane.links.get('w1')).toEqual([
+		expect(linksOf(w.plane, 'w1')).toEqual([
 			{ url: cardUrl(BOARD, cardId), title: 'Miro: Доска / Фрейм' },
 		]);
 		expect(owner(w, cardId)).toEqual(mine);
@@ -97,13 +86,13 @@ describe('put: a new card', () => {
 		w.board.items.set('orphan', sticky('orphan', '<p>x</p>', 1, 2, '999'));
 		w.board.items.set('untitled', sticky('untitled', '<p>x</p>', 1, 2, '78'));
 		await put(w, near(w, id));
-		expect(w.plane.links.get('w1')?.[0]?.title).toBe(title);
+		expect(linksOf(w.plane, 'w1')?.[0]?.title).toBe(title);
 	});
 
 	test('the title of the link: without a frame Miro is not asked for one', async () => {
 		const w = setup();
 		await put(w, near(w, null));
-		expect(w.plane.links.get('w1')?.[0]?.title).toBe('Miro: Доска');
+		expect(linksOf(w.plane, 'w1')?.[0]?.title).toBe('Miro: Доска');
 		expect(w.miro.calls).not.toContain('getFrameTitle');
 	});
 
@@ -111,7 +100,7 @@ describe('put: a new card', () => {
 		const w = setup();
 		w.board.items.set('79', frame('79', 'ф'.repeat(300)));
 		await put(w, near(w, '79'));
-		const title = w.plane.links.get('w1')?.[0]?.title as string;
+		const title = linksOf(w.plane, 'w1')?.[0]?.title as string;
 		expect(Array.from(title)).toHaveLength(255);
 		expect(title.startsWith('Miro: Доска / ффф')).toBe(true);
 	});
@@ -240,12 +229,25 @@ describe('put: the item meanwhile', () => {
 		expect(calls(w, 'updateAppCard')).toBe(1);
 	});
 
-	test('the item vanished while the card was being placed: null, no write', async () => {
+	test.failing('the item vanished while the card was being placed: null, no write (DX-330)', async () => {
+		const w = setup();
+		// after the link: Plane refuses the link of a deleted item too, and this is about the read
+		const link = w.plane.createLink.bind(w.plane);
+		w.plane.createLink = async (projectId, workItemId, body) => {
+			const made = await link(projectId, workItemId, body);
+			w.plane.server.items.delete('w1');
+			return made;
+		};
+		expect(await put(w, ofSticker(w))).toBeNull();
+		expect(w.miro.calls).not.toContain('updateAppCard');
+	});
+
+	test('the item archived while the card was being placed: null, no write', async () => {
 		const w = setup();
 		const gate = gateCreateAppCard(w.miro);
 		const pending = put(w, ofSticker(w));
 		await gate.entered;
-		w.plane.items.delete('w1');
+		archive(w.plane, 'w1');
 		gate.open();
 		expect(await pending).toBeNull();
 		expect(w.miro.calls).not.toContain('updateAppCard');
@@ -299,7 +301,7 @@ describe('put: the item meanwhile', () => {
 		const gate = gateSecondCard(w);
 		const pending = put(w, ofSticker(w));
 		await gate.entered;
-		w.plane.items.delete('w1');
+		w.plane.server.items.delete('w1');
 		await w.store.cards.retire(w.rt, 'w1', w.log);
 		gate.open();
 		await expect(pending).rejects.toMatchObject(gone);

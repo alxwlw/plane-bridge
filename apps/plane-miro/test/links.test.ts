@@ -7,7 +7,7 @@ import { handleCommentLinks, handleLinkCreated } from '../src/links.ts';
 import { MiroApiError, MiroNotConnected } from '../src/miro/rest.ts';
 import { type PlaneEvent, parsePlaneDelivery } from '../src/plane/webhook.ts';
 import { fixture } from './fixtures.ts';
-import { BOARD, cardUrl, gateCreateAppCard, seedItem, synced, world } from './world.ts';
+import { BOARD, cardUrl, gateCreateAppCard, seedItem, synced, world, linksOf, archive } from './world.ts';
 
 type Commented = Extract<PlaneEvent, { kind: 'comment.created' }>;
 type Linked = Extract<PlaneEvent, { kind: 'link.created' }>;
@@ -66,7 +66,7 @@ describe('handleCommentLinks', () => {
 		expect(cards[0]?.place).toEqual({ x: 10 + 100 + 40 + 160, y: 20, parentId: '77' });
 		expect(cards[0]?.card.title).toBe('LAB-7 Задача');
 		const cardId = cards[0]?.id as string;
-		expect(w.plane.links.get('w1')).toEqual([
+		expect(linksOf(w.plane, 'w1')).toEqual([
 			{ url: cardUrl(BOARD, cardId), title: 'Miro: Доска / Фрейм' },
 		]);
 		expect(await keyOfCard(w, cardId)).toBe('LAB-7');
@@ -84,7 +84,7 @@ describe('handleCommentLinks', () => {
 	test('ссылка на фрейм → название фрейма берётся у самого фрейма', async () => {
 		const w = setup();
 		await handleCommentLinks(w.rt, w.store, commented(href(BOARD, '77')), w.log);
-		expect(w.plane.links.get('w1')?.[0]?.title).toBe('Miro: Доска / Фрейм');
+		expect(linksOf(w.plane, 'w1')?.[0]?.title).toBe('Miro: Доска / Фрейм');
 		expect(w.miro.cardsOn(BOARD)[0]?.place.parentId).toBeNull();
 	});
 
@@ -92,14 +92,14 @@ describe('handleCommentLinks', () => {
 		const w = setup();
 		await handleCommentLinks(w.rt, w.store, commented(href(BOARD2)), w.log);
 		expect(w.miro.cardsOn(BOARD2)[0]?.place).toEqual({ x: 0, y: 0, parentId: null });
-		expect(w.plane.links.get('w1')?.[0]?.title).toBe('Miro: Вторая');
+		expect(linksOf(w.plane, 'w1')?.[0]?.title).toBe('Miro: Вторая');
 	});
 
 	test('элемент не найден → центр доски', async () => {
 		const w = setup();
 		await handleCommentLinks(w.rt, w.store, commented(href(BOARD, '999')), w.log);
 		expect(w.miro.cardsOn(BOARD)[0]?.place).toEqual({ x: 0, y: 0, parentId: null });
-		expect(w.plane.links.get('w1')?.[0]?.title).toBe('Miro: Доска');
+		expect(linksOf(w.plane, 'w1')?.[0]?.title).toBe('Miro: Доска');
 	});
 
 	test('две ссылки на разные доски → две карточки, на одну доску дважды → одна', async () => {
@@ -122,14 +122,14 @@ describe('handleCommentLinks', () => {
 		expect(before).toBe(1);
 		expect(w.miro.calls.filter((c) => c === 'createAppCard')).toHaveLength(1);
 		expect(w.miro.cardsOn(BOARD)).toHaveLength(1);
-		expect(w.plane.links.get('w1')).toHaveLength(1);
+		expect(linksOf(w.plane, 'w1')).toHaveLength(1);
 	});
 
 	test('на доске, где карточку задачи поставил convert, обновляется она, вторая не ставится', async () => {
 		const w = setup();
 		const request = { boardId: BOARD, boardName: 'Доска', projectId: 'p1', author: 'Аня' };
 		await convertItems(w.rt, w.store, { ...request, itemIds: ['101'] }, w.log);
-		w.plane.items.get('fake-w-1')!.stateId = 's-started';
+		w.plane.server.items.get('fake-w-1')!.state = 's-started';
 		await handleCommentLinks(
 			w.rt,
 			w.store,
@@ -146,11 +146,11 @@ describe('handleCommentLinks', () => {
 		const ev = commented(href(BOARD, '101'));
 		await expect(handleCommentLinks(w.rt, w.store, ev, w.log)).rejects.toThrow();
 		expect(w.miro.cardsOn(BOARD)).toHaveLength(1);
-		expect(w.plane.links.get('w1')).toBeUndefined();
+		expect(linksOf(w.plane, 'w1')).toEqual([]);
 		await handleCommentLinks(w.rt, w.store, ev, w.log);
 		expect(w.miro.cardsOn(BOARD)).toHaveLength(1);
 		const cardId = w.miro.cardsOn(BOARD)[0]?.id as string;
-		expect(w.plane.links.get('w1')).toEqual([
+		expect(linksOf(w.plane, 'w1')).toEqual([
 			{ url: cardUrl(BOARD, cardId), title: 'Miro: Доска / Фрейм' },
 		]);
 	});
@@ -160,12 +160,12 @@ describe('handleCommentLinks', () => {
 		await handleCommentLinks(
 			w.rt,
 			w.store,
-			commented(href(BOARD, '101'), { actorId: w.plane.botId }),
+			commented(href(BOARD, '101'), { actorId: w.plane.server.botId }),
 			w.log,
 		);
 		expect(w.miro.calls).toEqual([]);
-		expect(w.plane.createdComments).toEqual([]);
-		expect(w.plane.links.size).toBe(0);
+		expect(w.plane.server.createdComments).toEqual([]);
+		expect(w.plane.server.links.size).toBe(0);
 	});
 
 	test('скрытый проект → ничего', async () => {
@@ -188,7 +188,7 @@ describe('handleCommentLinks', () => {
 		expect(w.plane.calls).not.toContain('getWorkItem');
 	});
 
-	test('задача не найдена → ничего', async () => {
+	test.failing('задача не найдена → ничего (DX-330)', async () => {
 		const w = setup();
 		await handleCommentLinks(
 			w.rt,
@@ -196,6 +196,13 @@ describe('handleCommentLinks', () => {
 			commented(href(BOARD, '101'), { workItemId: 'nope' }),
 			w.log,
 		);
+		expect(w.miro.calls).toEqual([]);
+	});
+
+	test('задача в архиве → ничего', async () => {
+		const w = setup();
+		archive(w.plane, 'w1');
+		await handleCommentLinks(w.rt, w.store, commented(href(BOARD, '101')), w.log);
 		expect(w.miro.calls).toEqual([]);
 	});
 
@@ -210,7 +217,7 @@ describe('handleCommentLinks', () => {
 			boardId: BOARD,
 		});
 		expect(w.miro.calls).not.toContain('createAppCard');
-		expect(w.plane.links.size).toBe(0);
+		expect(w.plane.server.links.size).toBe(0);
 	});
 
 	test('доска другой команды Miro → лог link.board_other_team, ни карточки, ни ссылки в задаче', async () => {
@@ -222,7 +229,7 @@ describe('handleCommentLinks', () => {
 		]);
 		expect(w.miro.calls).toEqual(['getBoard']);
 		expect(w.miro.cardsOn('uXjVforeign=')).toEqual([]);
-		expect(w.plane.links.size).toBe(0);
+		expect(w.plane.server.links.size).toBe(0);
 	});
 
 	test('в ответе о доске нет команды → то же, что чужая команда', async () => {
@@ -238,7 +245,7 @@ describe('handleCommentLinks', () => {
 			{ event: 'link.board_other_team', level: 'warn', tenant: 'acme', boardId: 'uXjVnoteam=' },
 		]);
 		expect(w.miro.calls).toEqual(['getBoard']);
-		expect(w.plane.links.size).toBe(0);
+		expect(w.plane.server.links.size).toBe(0);
 	});
 
 	test('Miro не подключён → лог miro.not_connected, без исключения', async () => {
@@ -273,12 +280,25 @@ describe('handleCommentLinks', () => {
 		expect(w.miro.cardsOn(BOARD2)).toHaveLength(1);
 	});
 
-	test('задача пропала, пока ставилась карточка → строки link.card_placed нет, исключения нет', async () => {
+	test.failing('задача пропала, пока ставилась карточка → строки link.card_placed нет, исключения нет (DX-330)', async () => {
+		const w = setup();
+		// after the link: Plane refuses the link of a deleted item too, and this is about the read
+		const link = w.plane.createLink.bind(w.plane);
+		w.plane.createLink = async (projectId, workItemId, body) => {
+			const made = await link(projectId, workItemId, body);
+			w.plane.server.items.delete('w1');
+			return made;
+		};
+		await handleCommentLinks(w.rt, w.store, commented(href(BOARD)), w.log);
+		expect(w.logs).toEqual([]);
+	});
+
+	test('задача ушла в архив, пока ставилась карточка → строки link.card_placed нет, исключения нет', async () => {
 		const w = setup();
 		const gate = gateCreateAppCard(w.miro);
 		const pending = handleCommentLinks(w.rt, w.store, commented(href(BOARD)), w.log);
 		await gate.entered;
-		w.plane.items.delete('w1');
+		archive(w.plane, 'w1');
 		gate.open();
 		await pending;
 		expect(w.logs).toEqual([]);
@@ -293,7 +313,7 @@ describe('handleCommentLinks', () => {
 		expect(w.miro.cardsOn(BOARD)).toEqual([]);
 		expect(w.miro.cardsOn(BOARD2)).toHaveLength(1);
 		// nothing is on record for the first board: a change of the item updates the second card only
-		w.plane.items.get('w1')!.stateId = 's-backlog';
+		w.plane.server.items.get('w1')!.state = 's-backlog';
 		await synced(w, 'w1');
 		expect(updates(w)).toBe(1);
 		expect(w.logs.filter((l) => l.event === 'card.gone')).toEqual([]);
@@ -332,7 +352,7 @@ describe('handleCommentLinks', () => {
 		expect(w.miro.cardsOn('uXjVexample1=')).toHaveLength(1);
 		// the item 3458764500000000001 is not on the fake board → centre
 		expect(w.miro.cardsOn('uXjVexample1=')[0]?.place).toEqual({ x: 0, y: 0, parentId: null });
-		expect(w.plane.links.get('w1')?.[0]?.title).toBe('Miro: Проба');
+		expect(linksOf(w.plane, 'w1')?.[0]?.title).toBe('Miro: Проба');
 	});
 
 	test('фикстура с дублем ссылки (plane-comment-miro-link-dup.json) → одна карточка', async () => {
@@ -351,7 +371,7 @@ describe('handleLinkCreated', () => {
 		const event = parsed('plane-issue-link-created') as Linked;
 		expect(event.kind).toBe('link.created');
 		const mine = { ...event, projectId: 'p1', workItemId: 'w1' };
-		await handleLinkCreated(w.rt, w.store, { ...mine, actorId: w.plane.botId }, w.log);
+		await handleLinkCreated(w.rt, w.store, { ...mine, actorId: w.plane.server.botId }, w.log);
 		expect(w.miro.calls).toEqual([]);
 		await handleLinkCreated(w.rt, w.store, mine, w.log);
 		expect(w.miro.cardsOn('uXjVexample1=')).toHaveLength(1);

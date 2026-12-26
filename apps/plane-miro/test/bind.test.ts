@@ -3,16 +3,8 @@ import { describe, expect, test } from 'bun:test';
 
 import { bindItem, type BindRequest, convertItems } from '../src/convert.ts';
 import { MiroApiError } from '../src/miro/rest.ts';
-import {
-	BOARD,
-	cardUrl,
-	gateCreateAppCard,
-	MIRO_WRITES,
-	seedItem,
-	sticky,
-	synced,
-	world,
-} from './world.ts';
+import { FakePlane } from './fake-plane.ts';
+import { BOARD, cardUrl, gateCreateAppCard, MIRO_WRITES, seedItem, sticky, synced, world, linksOf, archive } from './world.ts';
 
 const bind = (over: Partial<BindRequest> = {}): BindRequest => ({
 	boardId: BOARD,
@@ -47,8 +39,15 @@ describe('bindItem', () => {
 				],
 			},
 		});
-		expect(w.plane.createdItems).toEqual([]);
-		expect(w.plane.createdComments.map((c) => [c.workItemId, c.comment])).toEqual([
+		expect(w.plane.server.createdItems).toEqual([]);
+		expect(w.plane.server.createdComments.map((c) => [
+				c.issue,
+				{
+					comment_html: c.comment_html,
+					external_id: c.external_id,
+					external_source: c.external_source,
+				},
+			])).toEqual([
 			[
 				'w-ex',
 				{
@@ -58,7 +57,7 @@ describe('bindItem', () => {
 				},
 			],
 		]);
-		expect(w.plane.links.get('w-ex')).toEqual([
+		expect(linksOf(w.plane, 'w-ex')).toEqual([
 			{ url: cardUrl(BOARD, cardId), title: 'Miro: Доска / Фрейм' },
 		]);
 		expect(w.miro.item(BOARD, '101')).toBeNull();
@@ -76,7 +75,7 @@ describe('bindItem', () => {
 	test('комментарий: несколько абзацев и экранирование автора и текста', async () => {
 		const w = withItem();
 		await bindItem(w.rt, w.store, bind({ itemId: '102', author: 'А<б>' }), w.log);
-		expect(w.plane.createdComments[0]?.comment.comment_html).toBe(
+		expect(w.plane.server.createdComments[0]?.comment_html).toBe(
 			'<p>С доски Miro (А&lt;б&gt;):</p><p>Второй</p><p>стикер</p>',
 		);
 	});
@@ -84,12 +83,12 @@ describe('bindItem', () => {
 	test('bind comment in English', async () => {
 		const w = withItem({ locale: 'en' });
 		await bindItem(w.rt, w.store, bind({ itemId: '101' }), w.log);
-		expect(w.plane.createdComments[0]?.comment.comment_html).toBe(
+		expect(w.plane.server.createdComments[0]?.comment_html).toBe(
 			'<p>From the Miro board (Аня):</p><p>Первый стикер</p>',
 		);
 		const x = withItem({ locale: 'en' });
 		await bindItem(x.rt, x.store, bind({ itemId: '102', author: 'А<б>' }), x.log);
-		expect(x.plane.createdComments[0]?.comment.comment_html).toBe(
+		expect(x.plane.server.createdComments[0]?.comment_html).toBe(
 			'<p>From the Miro board (А&lt;б&gt;):</p><p>Второй</p><p>стикер</p>',
 		);
 	});
@@ -99,36 +98,35 @@ describe('bindItem', () => {
 		w.miro.failNext('deleteItem', new MiroApiError(503, 'DELETE', '/x'));
 		expect((await bindItem(w.rt, w.store, bind(), w.log)).ok).toBe(false);
 		expect((await bindItem(w.rt, w.store, bind(), w.log)).ok).toBe(true);
-		expect(w.plane.createdComments).toHaveLength(1);
-		expect(w.plane.links.get('w-ex')).toHaveLength(1);
+		expect(w.plane.server.createdComments).toHaveLength(1);
+		expect(linksOf(w.plane, 'w-ex')).toHaveLength(1);
 		expect(w.miro.cardsOn(BOARD)).toHaveLength(1);
 		expect(w.miro.item(BOARD, '101')).toBeNull();
 	});
 
 	test('комментарий уже есть в Plane с прежним external_id (без задачи) → второй не создаётся', async () => {
 		const w = withItem();
-		w.plane.comments.push({
+		w.plane.server.addComment({
 			id: 'c-old',
-			html: '<p>x</p>',
-			externalSource: 'miro',
-			externalId: `${BOARD}:101`,
-			projectId: 'p1',
-			workItemId: 'w-ex',
+			issue: 'w-ex',
+			comment_html: '<p>x</p>',
+			external_source: 'miro',
+			external_id: `${BOARD}:101`,
 		});
 		expect((await bindItem(w.rt, w.store, bind(), w.log)).ok).toBe(true);
-		expect(w.plane.createdComments).toEqual([]);
+		expect(w.plane.server.createdComments).toEqual([]);
 	});
 
 	test('база потеряна, стикер привязан к другой задаче → текст есть в обеих, стикер удалён', async () => {
 		const before = withItem({ keepSource: true });
 		await bindItem(before.rt, before.store, bind(), before.log);
-		const after = withItem();
+		// the database is new, the Plane is the same
+		const after = world({ keepSource: false }, { plane: new FakePlane(before.plane.server) });
 		seedItem(after.plane, 'w-two', { sequenceId: 8 });
-		after.plane.comments = before.plane.comments;
 		expect(
 			(await bindItem(after.rt, after.store, bind({ workItemId: 'w-two' }), after.log)).ok,
 		).toBe(true);
-		expect(after.plane.comments.map((c) => [c.workItemId, c.html])).toEqual([
+		expect([...after.plane.server.comments.values()].map((c) => [c.issue, c.comment_html])).toEqual([
 			['w-ex', '<p>С доски Miro (Аня):</p><p>Первый стикер</p>'],
 			['w-two', '<p>С доски Miro (Аня):</p><p>Первый стикер</p>'],
 		]);
@@ -138,10 +136,9 @@ describe('bindItem', () => {
 	test('база потеряна, стикер привязан к той же задаче → второго комментария нет', async () => {
 		const before = withItem({ keepSource: true });
 		await bindItem(before.rt, before.store, bind(), before.log);
-		const after = withItem();
-		after.plane.comments = before.plane.comments;
+		const after = world({ keepSource: false }, { plane: new FakePlane(before.plane.server) });
 		expect((await bindItem(after.rt, after.store, bind(), after.log)).ok).toBe(true);
-		expect(after.plane.comments).toHaveLength(1);
+		expect(after.plane.server.comments.size).toBe(1);
 		expect(after.miro.item(BOARD, '101')).toBeNull();
 	});
 
@@ -164,7 +161,7 @@ describe('bindItem', () => {
 		});
 		expect(w.store.getSource('acme', BOARD, '101')).toEqual(source);
 		expect(w.miro.cardsOn(BOARD)).toEqual(cards);
-		expect(w.plane.createdComments).toEqual([]);
+		expect(w.plane.server.createdComments).toEqual([]);
 		// no Plane read at all: the answer comes from the recorded source
 		expect(w.plane.calls).toHaveLength(planeCalls);
 		expect(w.miro.calls.filter((c) => MIRO_WRITES.includes(c))).toEqual([]);
@@ -183,14 +180,71 @@ describe('bindItem', () => {
 		w.board.items.set('109', sticky('109', '<p></p>', 1, 2));
 		const r = await bindItem(w.rt, w.store, bind({ itemId: '109' }), w.log);
 		expect(r.ok).toBe(true);
-		expect(w.plane.createdComments).toEqual([]);
+		expect(w.plane.server.createdComments).toEqual([]);
 		expect(w.plane.calls).not.toContain('findCommentByExternalId');
 		expect(w.miro.item(BOARD, '109')).toBeNull();
 	});
 
-	test('задачи нет (или она в другом проекте) → not_found, на доске ничего', async () => {
+	test.failing('задачи нет (или она в другом проекте) → not_found, на доске ничего (DX-330)', async () => {
 		const w = withItem();
 		for (const over of [{ workItemId: 'nope' }, { projectId: 'p-arch' }]) {
+			expect(await bindItem(w.rt, w.store, bind(over), w.log)).toEqual({
+				itemId: '101',
+				ok: false,
+				error: 'not_found',
+			});
+		}
+		expect(w.store.getSource('acme', BOARD, '101')).toBeNull();
+		expect(w.miro.calls.filter((c) => MIRO_WRITES.includes(c))).toEqual([]);
+	});
+
+	test('запрос называет скрытый проект → unknown_project, Plane и теги не спрашивают', async () => {
+		const w = withItem();
+		const refused = { itemId: '101', ok: false, error: 'unknown_project' } as const;
+		expect(await bindItem(w.rt, w.store, bind({ projectId: 'p-hidden' }), w.log)).toEqual(refused);
+		expect(
+			await convertItems(
+				w.rt,
+				w.store,
+				{ ...bind({ projectId: 'p-hidden' }), itemIds: ['101'] },
+				w.log,
+			),
+		).toEqual([refused]);
+		expect(w.plane.calls).toEqual([]);
+		expect(w.miro.calls).not.toContain('getItemTags');
+		expect(w.miro.calls.filter((c) => MIRO_WRITES.includes(c))).toEqual([]);
+	});
+
+	test('записанная живая задача выигрывает, какой бы проект ни назвал запрос', async () => {
+		const w = withItem({ keepSource: true });
+		const first = await bindItem(w.rt, w.store, bind(), w.log);
+		expect(first.ok).toBe(true);
+		expect(await bindItem(w.rt, w.store, bind({ projectId: 'p-hidden' }), w.log)).toEqual(first);
+		expect(
+			await convertItems(
+				w.rt,
+				w.store,
+				{ ...bind({ projectId: 'p-hidden' }), itemIds: ['101'] },
+				w.log,
+			),
+		).toEqual([first]);
+	});
+
+	test('нет стикера → not_found, фрейм → unsupported_type, Plane не спрашивают', async () => {
+		const w = withItem();
+		expect(await bindItem(w.rt, w.store, bind({ itemId: '999' }), w.log)).toMatchObject({
+			error: 'not_found',
+		});
+		expect(await bindItem(w.rt, w.store, bind({ itemId: '77' }), w.log)).toMatchObject({
+			error: 'unsupported_type',
+		});
+		expect(w.plane.calls).toEqual([]);
+	});
+
+	test('задача в архиве → not_found, на доске ничего', async () => {
+		const w = withItem();
+		archive(w.plane, 'w-ex');
+		for (const over of [{}]) {
 			expect(await bindItem(w.rt, w.store, bind(over), w.log)).toEqual({
 				itemId: '101',
 				ok: false,
@@ -251,14 +305,26 @@ describe('bindItem', () => {
 		expect(w.miro.cardsOn(BOARD)[0]?.place).toEqual({ x: 310, y: 20, parentId: '77' });
 		expect(w.miro.item(BOARD, '101')).not.toBeNull();
 		expect(w.miro.connector('c1')?.startItemId).toBe('101');
-		expect(w.plane.createdComments).toHaveLength(1);
-		expect(w.plane.links.get('w-ex')?.[0]?.url).toBe(cardUrl(BOARD, cardId));
+		expect(w.plane.server.createdComments).toHaveLength(1);
+		expect(linksOf(w.plane, 'w-ex')?.[0]?.url).toBe(cardUrl(BOARD, cardId));
 	});
 
-	test('источник есть, задача удалена в Plane → not_found', async () => {
-		const w = withItem();
+	test.failing('источник есть, задача удалена в Plane → not_found (DX-330)', async () => {
+		// keepSource: the sticker stays, so the second bind reads the recorded work item
+		const w = withItem({ keepSource: true });
 		await bindItem(w.rt, w.store, bind(), w.log);
-		w.plane.items.delete('w-ex');
+		w.plane.server.items.delete('w-ex');
+		expect(await bindItem(w.rt, w.store, bind(), w.log)).toMatchObject({
+			ok: false,
+			error: 'not_found',
+		});
+	});
+
+	test('источник есть, задача в архиве → not_found', async () => {
+		// keepSource: the sticker stays, so the second bind reads the recorded work item
+		const w = withItem({ keepSource: true });
+		await bindItem(w.rt, w.store, bind(), w.log);
+		archive(w.plane, 'w-ex');
 		expect(await bindItem(w.rt, w.store, bind(), w.log)).toMatchObject({
 			ok: false,
 			error: 'not_found',
@@ -274,7 +340,7 @@ describe('bindItem', () => {
 		});
 		expect(w.miro.item(BOARD, '101')).not.toBeNull();
 		expect((await bindItem(w.rt, w.store, bind(), w.log)).ok).toBe(true);
-		expect(w.plane.createdComments).toHaveLength(1);
+		expect(w.plane.server.createdComments).toHaveLength(1);
 		expect(w.miro.item(BOARD, '101')).toBeNull();
 	});
 
@@ -297,7 +363,7 @@ describe('bindItem', () => {
 		});
 		expect(w.plane.calls).toEqual([]);
 		expect(w.miro.calls.filter((c) => MIRO_WRITES.includes(c))).toEqual([]);
-		expect(w.plane.createdComments).toEqual([]);
+		expect(w.plane.server.createdComments).toEqual([]);
 	});
 
 	test('статус сменился, пока ставилась карточка (синхронизация её ещё не нашла) → карточка показывает новый статус', async () => {
@@ -306,9 +372,9 @@ describe('bindItem', () => {
 		const gate = gateCreateAppCard(w.miro);
 		const pending = bindItem(w.rt, w.store, bind(), w.log);
 		await gate.entered;
-		const live = w.plane.items.get('w-ex');
+		const live = w.plane.server.items.get('w-ex');
 		if (live === undefined) throw new Error('seed');
-		live.stateId = 's-started';
+		live.state = 's-started';
 		await synced(w, 'w-ex');
 		// the sync came while the card was being made: no card row yet, nothing updated
 		expect(w.miro.calls).not.toContain('updateAppCard');

@@ -39,20 +39,20 @@ type Shared = { store?: Store; plane?: FakePlane; miro?: FakeMiro };
 
 function seededPlane(): FakePlane {
 	const plane = new FakePlane();
-	plane.projects = [
-		{ id: 'p1', identifier: 'LAB', name: 'Лаборатория', archived: false },
-		{ id: 'p-hidden', identifier: 'HID', name: 'Скрытый', archived: false },
-		{ id: 'p-arch', identifier: 'OLD', name: 'Архив', archived: true },
-	];
-	plane.states.set('p1', [
-		{ id: 's-backlog', name: 'Backlog', group: 'backlog' },
-		{ id: 's-started', name: 'In Progress', group: 'started' },
-		{ id: 's-odd', name: 'Особый', group: 'weird' },
-	]);
-	plane.members = [
-		{ id: 'u1', displayName: 'Аня', avatarUrl: null },
-		{ id: 'u2', displayName: 'Борис', avatarUrl: null },
-	];
+	const { server } = plane;
+	server.addProject({ id: 'p1', identifier: 'LAB', name: 'Лаборатория' });
+	server.addProject({ id: 'p-hidden', identifier: 'HID', name: 'Скрытый' });
+	server.addProject({
+		id: 'p-arch',
+		identifier: 'OLD',
+		name: 'Архив',
+		archived_at: '2026-10-01T00:00:00Z',
+	});
+	server.addState({ id: 's-backlog', project: 'p1', name: 'Backlog', group: 'backlog' });
+	server.addState({ id: 's-started', project: 'p1', name: 'In Progress', group: 'started' });
+	server.addState({ id: 's-odd', project: 'p1', name: 'Особый', group: 'weird' });
+	server.addMember({ id: 'u1', display_name: 'Аня' });
+	server.addMember({ id: 'u2', display_name: 'Борис' });
 	return plane;
 }
 
@@ -149,9 +149,10 @@ export async function placed(
 	const traces = [w.miro.calls, w.plane.calls, w.logs].map(
 		(list: unknown[]) => [list, list.length] as const,
 	);
-	const links = w.plane.links.get(workItemId);
-	const stored = w.plane.items.get(workItemId);
-	const project = stored === undefined ? null : w.rt.project(stored.projectId);
+	const { server } = w.plane;
+	const links = new Set(server.linksOf(workItemId).map((link) => link.id));
+	const stored = server.items.get(workItemId);
+	const project = stored === undefined ? null : w.rt.project(stored.project);
 	const item = project === null ? null : await w.rt.read(project, workItemId);
 	if (item === null) throw new Error(`placed: ${workItemId} cannot be read`);
 	const boardName = w.miro.boards.get(boardId)?.name ?? '';
@@ -159,17 +160,23 @@ export async function placed(
 	if (done === null) throw new Error(`placed: no card for ${workItemId}`);
 	// cut in place: a test may hold these arrays
 	for (const [list, length] of traces) list.length = length;
-	if (links === undefined) w.plane.links.delete(workItemId);
-	else w.plane.links.set(workItemId, links);
+	for (const link of server.linksOf(workItemId))
+		if (!links.has(link.id)) server.links.delete(link.id);
 	return done.cardId;
 }
 
 /** The webhook of a change of the work item, as FakePlane has it now. */
 export async function synced(w: World, workItemId: string): Promise<void> {
-	const stored = w.plane.items.get(workItemId);
-	if (stored === undefined) throw new Error(`synced: no work item ${workItemId}`);
-	const { id, projectId, sequenceId, name, stateId, assignees } = stored;
-	const item = w.rt.visible({ id, projectId, sequenceId, name, stateId, assignees });
+	const row = w.plane.server.items.get(workItemId);
+	if (row === undefined) throw new Error(`synced: no work item ${workItemId}`);
+	const item = w.rt.visible({
+		id: row.id,
+		projectId: row.project,
+		sequenceId: row.sequence_id,
+		name: row.name,
+		stateId: row.state,
+		assignees: [...row.assignees],
+	});
 	if (item !== null) await w.store.cards.refresh(w.rt, item, w.log);
 }
 
@@ -213,14 +220,32 @@ export function seedItem(
 		descriptionHtml: string | null;
 	}> = {},
 ): void {
-	plane.items.set(id, {
+	const {
+		projectId = 'p1',
+		sequenceId = 7,
+		name = 'Существующая',
+		stateId = 's-backlog',
+		assignees = [],
+		descriptionHtml = '<p>Было</p>',
+	} = over;
+	plane.server.addItem({
 		id,
-		projectId: 'p1',
-		sequenceId: 7,
-		name: 'Существующая',
-		stateId: 's-backlog',
-		assignees: [],
-		descriptionHtml: '<p>Было</p>',
-		...over,
+		project: projectId,
+		sequence_id: sequenceId,
+		name,
+		state: stateId,
+		assignees: [...assignees],
+		description_html: descriptionHtml,
 	});
+}
+
+/** The links of a work item as they were posted, oldest first. */
+export const linksOf = ({ server }: FakePlane, workItemId: string) =>
+	server.linksOf(workItemId).map(({ url, title }) => ({ url, title }));
+
+/** Archives a work item: reads do not show it, a create still names it. */
+export function archive({ server }: FakePlane, workItemId: string, at = true): void {
+	const item = server.items.get(workItemId);
+	if (item === undefined) throw new Error(`archive: no work item ${workItemId}`);
+	item.archived_at = at ? '2026-10-07T00:00:00Z' : null;
 }

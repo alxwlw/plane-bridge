@@ -73,7 +73,7 @@ describe('texts written to Plane follow the tenant locale', () => {
 	test('an empty author is the Miro user in English', async () => {
 		const w = world({ locale: 'en' });
 		await w.call('POST', '/miro/api/convert', { body: convertBody({ author: '   ' }) });
-		expect(w.plane.createdItems[0]?.item.description_html).toBe(
+		expect(w.plane.server.createdItems[0]?.description_html).toBe(
 			'<p>Первый стикер</p><p>From the Miro board: Miro user</p>',
 		);
 	});
@@ -89,10 +89,10 @@ describe('texts written to Plane follow the tenant locale', () => {
 			);
 			expect(res.status).toBe(200);
 		}
-		expect(en.plane.createdItems[0]?.item.description_html).toBe(
+		expect(en.plane.server.createdItems[0]?.description_html).toBe(
 			'<p>Первый стикер</p><p>From the Miro board: Miro user</p>',
 		);
-		expect(ru.plane.createdItems[0]?.item.description_html).toBe(
+		expect(ru.plane.server.createdItems[0]?.description_html).toBe(
 			'<p>Первый стикер</p><p>С доски Miro: участник Miro</p>',
 		);
 	});
@@ -101,7 +101,7 @@ describe('texts written to Plane follow the tenant locale', () => {
 		const w = world({ locale: 'en' });
 		seedItem(w.plane, 'w-ex');
 		await w.call('POST', '/miro/api/bind', { body: bindBody({ author: '   ' }) });
-		expect(w.plane.createdComments[0]?.comment.comment_html).toBe(
+		expect(w.plane.server.createdComments[0]?.comment_html).toBe(
 			'<p>From the Miro board (Miro user):</p><p>Первый стикер</p>',
 		);
 	});
@@ -114,10 +114,10 @@ describe('texts written to Plane follow the tenant locale', () => {
 			const res = await call('POST', '/miro/api/bind', jwt({ team }), bindBody({ author: '   ' }));
 			expect(res.status).toBe(200);
 		}
-		expect(en.plane.createdComments[0]?.comment.comment_html).toBe(
+		expect(en.plane.server.createdComments[0]?.comment_html).toBe(
 			'<p>From the Miro board (Miro user):</p><p>Первый стикер</p>',
 		);
-		expect(ru.plane.createdComments[0]?.comment.comment_html).toBe(
+		expect(ru.plane.server.createdComments[0]?.comment_html).toBe(
 			'<p>С доски Miro (участник Miro):</p><p>Первый стикер</p>',
 		);
 	});

@@ -9,7 +9,7 @@ import { miroOauthCallback, miroSetupRedirect, signState } from '../src/miro/oau
 import { createWeb } from '../src/web.ts';
 import { configOf } from './config-fixture.ts';
 import { Store } from '../src/store.ts';
-import { BOARD, frame, sticky, world } from './world.ts';
+import { BOARD, frame, seedItem, sticky, world } from './world.ts';
 
 /** A world of a tenant without `locale` (the loader fills DEFAULT_LOCALE) whose board, items and members are ASCII. */
 function englishWorld() {
@@ -18,17 +18,20 @@ function englishWorld() {
 	w.board.items.set('77', frame('77', 'Frame'));
 	w.board.items.set('101', sticky('101', '<p>First sticky</p>', 10, 20));
 	w.board.items.set('102', sticky('102', '<p>Second</p>', 300, 20));
-	w.plane.projects = [{ id: 'p1', identifier: 'LAB', name: 'Lab', archived: false }];
-	w.plane.members = [{ id: 'u1', displayName: 'Anna', avatarUrl: null }];
+	const { server } = w.plane;
+	server.projects.clear();
+	server.addProject({ id: 'p1', identifier: 'LAB', name: 'Lab' });
+	server.members.clear();
+	server.addMember({ id: 'u1', display_name: 'Anna' });
 	return w;
 }
 
 /** Everything the world's Plane and Miro recorded, one JSON body each. */
 const recorded = (w: ReturnType<typeof englishWorld>): string[] => [
-	...w.plane.createdItems.map((c) => JSON.stringify(c)),
-	...w.plane.createdComments.map((c) => JSON.stringify(c)),
-	...[...w.plane.links].map((l) => JSON.stringify(l)),
-	...[...w.plane.descriptions].map((d) => JSON.stringify(d)),
+	...w.plane.server.createdItems.map((c) => JSON.stringify(c)),
+	...w.plane.server.createdComments.map((c) => JSON.stringify(c)),
+	...[...w.plane.server.links.values()].map((l) => JSON.stringify(l)),
+	...[...w.plane.server.items.values()].map((i) => JSON.stringify(i.description_html)),
 	...w.miro.cardsOn(BOARD).map((c) => JSON.stringify(c)),
 ];
 
@@ -39,27 +42,19 @@ describe('a tenant without locale sends no Cyrillic', () => {
 			body: { boardId: BOARD, projectId: 'p1', author: '  ', itemIds: ['101'] },
 		});
 		expect(res.status).toBe(200);
-		expect(w.plane.createdItems).toHaveLength(1);
+		expect(w.plane.server.createdItems).toHaveLength(1);
 		const bodies = [...recorded(w), JSON.stringify(await res.json())];
 		expectEnglishOnly(bodies, `From the Miro board: ${messages(DEFAULT_LOCALE).defaultAuthor}`);
 	});
 
 	test('miro: binding a sticky note writes the English bind comment', async () => {
 		const w = englishWorld();
-		w.plane.items.set('w-ex', {
-			id: 'w-ex',
-			projectId: 'p1',
-			sequenceId: 7,
-			name: 'Existing',
-			stateId: 's-backlog',
-			assignees: [],
-			descriptionHtml: '<p>Was</p>',
-		});
+		seedItem(w.plane, 'w-ex', { name: 'Existing', descriptionHtml: '<p>Was</p>' });
 		const res = await w.call('POST', '/miro/api/bind', {
 			body: { boardId: BOARD, itemId: '101', workItemId: 'w-ex', projectId: 'p1', author: '' },
 		});
 		expect(res.status).toBe(200);
-		expect(w.plane.createdComments).toHaveLength(1);
+		expect(w.plane.server.createdComments).toHaveLength(1);
 		const bodies = [...recorded(w), JSON.stringify(await res.json())];
 		expectEnglishOnly(bodies, 'From the Miro board (Miro user):');
 	});

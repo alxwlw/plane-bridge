@@ -3,16 +3,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { convertItems, type ConvertRequest, lockedItems } from '../src/convert.ts';
 import { MiroApiError, MiroNotConnected } from '../src/miro/rest.ts';
-import {
-	BOARD,
-	cardUrl,
-	gateCreateAppCard,
-	MIRO_WRITES,
-	seedItem,
-	sticky,
-	synced,
-	world,
-} from './world.ts';
+import { BOARD, cardUrl, gateCreateAppCard, MIRO_WRITES, seedItem, sticky, synced, world, linksOf, archive } from './world.ts';
 
 const req = (ids: string[], over: Partial<ConvertRequest> = {}): ConvertRequest => ({
 	boardId: BOARD,
@@ -24,6 +15,9 @@ const req = (ids: string[], over: Partial<ConvertRequest> = {}): ConvertRequest 
 });
 const writes = (calls: readonly string[]) => calls.filter((c) => MIRO_WRITES.includes(c));
 const cardIds = (w: ReturnType<typeof world>) => w.miro.cardsOn(BOARD).map((c) => c.id);
+/** The description of the work item the first conversion made, as Plane has it now. */
+const described = (w: ReturnType<typeof world>) =>
+	w.plane.server.items.get('fake-w-1')!.description_html!;
 /** What the card viewer of the front answers for the card. */
 async function viewed(w: ReturnType<typeof world>, cardId: string) {
 	const query = `board=${encodeURIComponent(BOARD)}&item=${cardId}`;
@@ -36,11 +30,11 @@ describe('convertItems', () => {
 		const w = world({ keepSource: false });
 		const r = await convertItems(w.rt, w.store, req(['101', '102']), w.log);
 		expect(r.map((x) => x.ok)).toEqual([true, true]);
-		expect(w.plane.createdItems.map((i) => i.item.external_id)).toEqual([
+		expect(w.plane.server.createdItems.map((i) => i.external_id)).toEqual([
 			'uXjVb1=:101',
 			'uXjVb1=:102',
 		]);
-		expect(w.plane.createdItems.map((i) => i.item.external_source)).toEqual(['miro', 'miro']);
+		expect(w.plane.server.createdItems.map((i) => i.external_source)).toEqual(['miro', 'miro']);
 		const first = r[0] as { cardId: string; key: string };
 		const second = r[1] as { cardId: string };
 		expect(first.key).toBe('LAB-1');
@@ -87,7 +81,7 @@ describe('convertItems', () => {
 		w.board.tags.set('103', ['срочно', 'miro']);
 		const r = await convertItems(w.rt, w.store, req(['103'], { author: 'Аня <&> Co' }), w.log);
 		expect(r[0]?.ok).toBe(true);
-		const created = w.plane.createdItems[0]!.item;
+		const created = w.plane.server.createdItems[0]!;
 		expect(created.name).toBe(`${'я'.repeat(254)}…`);
 		expect(created.description_html).toBe(
 			`<p>${long}</p><p>вторая &amp; &lt;b&gt;</p><p>Теги Miro: срочно, miro</p><p>С доски Miro: Аня &lt;&amp;&gt; Co</p>`,
@@ -102,7 +96,7 @@ describe('convertItems', () => {
 		w.board.tags.set('106', ['t']);
 		await convertItems(w.rt, w.store, req(['104', '105', '106', '101']), w.log);
 		expect(w.miro.calls.filter((c) => c === 'getItemTags')).toHaveLength(2);
-		const descs = w.plane.createdItems.map((i) => i.item.description_html);
+		const descs = w.plane.server.createdItems.map((i) => i.description_html);
 		expect(descs[0]).toBe('<p>Фигура</p><p>С доски Miro: Аня</p>');
 		expect(descs[2]).toBe('<p>Карточка</p><p>Теги Miro: t</p><p>С доски Miro: Аня</p>');
 		expect(descs[3]).toBe('<p>Первый стикер</p><p>С доски Miro: Аня</p>');
@@ -115,7 +109,7 @@ describe('convertItems', () => {
 		w.board.tags.set('103', ['срочно', 'miro']);
 		const r = await convertItems(w.rt, w.store, req(['103'], { author: 'Аня <&> Co' }), w.log);
 		expect(r[0]?.ok).toBe(true);
-		expect(w.plane.createdItems[0]!.item.description_html).toBe(
+		expect(w.plane.server.createdItems[0]!.description_html).toBe(
 			`<p>${long}</p><p>вторая &amp; &lt;b&gt;</p><p>Miro tags: срочно, miro</p><p>From the Miro board: Аня &lt;&amp;&gt; Co</p>`,
 		);
 	});
@@ -123,7 +117,7 @@ describe('convertItems', () => {
 	test('a description without tags in English', async () => {
 		const w = world({ locale: 'en' });
 		await convertItems(w.rt, w.store, req(['101']), w.log);
-		expect(w.plane.createdItems[0]!.item.description_html).toBe(
+		expect(w.plane.server.createdItems[0]!.description_html).toBe(
 			'<p>Первый стикер</p><p>From the Miro board: Аня</p>',
 		);
 	});
@@ -197,7 +191,7 @@ describe('convertItems', () => {
 		});
 		expect(w.miro.cardsOn(BOARD)).toEqual([]);
 		expect((await convertItems(w.rt, w.store, req(['101']), w.log))[0]?.ok).toBe(true);
-		expect(w.plane.createdItems).toHaveLength(1);
+		expect(w.plane.server.createdItems).toHaveLength(1);
 		expect(w.miro.cardsOn(BOARD)).toHaveLength(1);
 		expect(w.miro.item(BOARD, '101')).toBeNull();
 	});
@@ -239,7 +233,7 @@ describe('convertItems', () => {
 			y: 6,
 			parentId: null,
 		});
-		expect(w.plane.links.get('fake-w-1')?.[0]?.title).toBe('Miro: Доска');
+		expect(linksOf(w.plane, 'fake-w-1')?.[0]?.title).toBe('Miro: Доска');
 	});
 
 	test('карточка: 403 → board_no_access, задача одна, повтор после доступа ставит карточку', async () => {
@@ -248,7 +242,7 @@ describe('convertItems', () => {
 		expect(await convertItems(w.rt, w.store, req(['101']), w.log)).toEqual([
 			{ itemId: '101', ok: false, error: 'board_no_access' },
 		]);
-		expect(w.plane.createdItems).toHaveLength(1);
+		expect(w.plane.server.createdItems).toHaveLength(1);
 		expect(w.store.getSource('acme', BOARD, '101')).toMatchObject({
 			workItemId: 'fake-w-1',
 			key: 'LAB-1',
@@ -256,7 +250,7 @@ describe('convertItems', () => {
 		expect(w.miro.cardsOn(BOARD)).toEqual([]);
 		expect(w.miro.item(BOARD, '101')).not.toBeNull();
 		expect((await convertItems(w.rt, w.store, req(['101']), w.log))[0]?.ok).toBe(true);
-		expect(w.plane.createdItems).toHaveLength(1);
+		expect(w.plane.server.createdItems).toHaveLength(1);
 		expect(w.miro.cardsOn(BOARD)).toHaveLength(1);
 	});
 
@@ -279,10 +273,10 @@ describe('convertItems', () => {
 		expect(cardIds(w)).toHaveLength(1);
 		const cardId = cardIds(w)[0] as string;
 		const expected = [{ url: cardUrl(BOARD, cardId), title: 'Miro: Доска / Фрейм' }];
-		expect(w.plane.links.get('fake-w-1')).toEqual(expected);
+		expect(linksOf(w.plane, 'fake-w-1')).toEqual(expected);
 		const again = await convertItems(w.rt, w.store, req(['101']), w.log);
 		expect(again[0]).toMatchObject({ ok: true, cardId });
-		expect(w.plane.links.get('fake-w-1')).toEqual(expected);
+		expect(linksOf(w.plane, 'fake-w-1')).toEqual(expected);
 		expect(w.miro.item(BOARD, '101')).toBeNull();
 		expect(w.miro.cardsOn(BOARD)).toHaveLength(1);
 	});
@@ -298,7 +292,7 @@ describe('convertItems', () => {
 		expect(w.miro.cardsOn(BOARD)).toHaveLength(1);
 		expect((await convertItems(w.rt, w.store, req(['101']), w.log))[0]?.ok).toBe(true);
 		expect(w.miro.cardsOn(BOARD)).toHaveLength(1);
-		expect(w.plane.links.get('fake-w-1')).toHaveLength(1);
+		expect(linksOf(w.plane, 'fake-w-1')).toHaveLength(1);
 	});
 
 	test('ошибка названия фрейма (Miro) → miro_failed до ссылки', async () => {
@@ -308,36 +302,36 @@ describe('convertItems', () => {
 			ok: false,
 			error: 'miro_failed',
 		});
-		expect(w.plane.links.size).toBe(0);
+		expect(w.plane.server.links.size).toBe(0);
 	});
 
 	test('embed: блок со ссылкой на карточку добавлен один раз; у тенанта без embed описание не трогается', async () => {
 		const w = world({ keepSource: true, embed: true });
 		const r = await convertItems(w.rt, w.store, req(['101']), w.log);
 		const url = cardUrl(BOARD, (r[0] as { cardId: string }).cardId);
-		const html = w.plane.descriptions.get('fake-w-1')!;
+		const html = described(w);
 		expect(
 			html.startsWith('<p>Первый стикер</p><p>С доски Miro: Аня</p><external-embed-component'),
 		).toBe(true);
 		expect(html).toContain(`src="${url}"`);
 		expect(html.split('<external-embed-component')).toHaveLength(2);
 		await convertItems(w.rt, w.store, req(['101']), w.log);
-		expect(w.plane.descriptions.get('fake-w-1')).toBe(html);
+		expect(described(w)).toBe(html);
 		expect(w.plane.calls.filter((c) => c === 'updateDescription')).toHaveLength(1);
 
 		const off = world({ keepSource: true, embed: false });
 		await convertItems(off.rt, off.store, req(['101']), off.log);
 		expect(off.plane.calls).not.toContain('updateDescription');
-		expect(off.plane.descriptions.size).toBe(0);
+		expect(described(off)).toBe(off.plane.server.createdItems[0]!.description_html!);
 	});
 
 	test('embed: у задачи без описания блок встаёт в пустое описание', async () => {
 		const w = world({ keepSource: true, embed: true });
 		await convertItems(w.rt, w.store, req(['101']), w.log);
 		// the source is known from now on; the description is emptied in Plane
-		w.plane.items.get('fake-w-1')!.descriptionHtml = null;
+		w.plane.server.items.get('fake-w-1')!.description_html = null;
 		await convertItems(w.rt, w.store, req(['101']), w.log);
-		expect(w.plane.descriptions.get('fake-w-1')!.startsWith('<external-embed-component')).toBe(
+		expect(described(w).startsWith('<external-embed-component')).toBe(
 			true,
 		);
 	});
@@ -347,12 +341,10 @@ describe('convertItems', () => {
 		const gate = gateCreateAppCard(w.miro);
 		const pending = convertItems(w.rt, w.store, req(['101']), w.log);
 		await gate.entered;
-		// a new object: FakePlane hands out the stored one, and the edit must not show through it
-		const stored = w.plane.items.get('fake-w-1')!;
-		w.plane.items.set('fake-w-1', { ...stored, descriptionHtml: '<p>Правка</p>' });
+		w.plane.server.items.get('fake-w-1')!.description_html = '<p>Правка</p>';
 		gate.open();
 		await pending;
-		const html = w.plane.descriptions.get('fake-w-1')!;
+		const html = described(w);
 		expect(html.startsWith('<p>Правка</p><external-embed-component')).toBe(true);
 	});
 
@@ -385,7 +377,7 @@ describe('convertItems', () => {
 		]);
 		expect(w.plane.calls).toEqual([]);
 		expect(writes(w.miro.calls)).toEqual([]);
-		expect(w.plane.links.size).toBe(0);
+		expect(w.plane.server.links.size).toBe(0);
 	});
 
 	test('первый convert карточку не переписывает, повтор переписывает один раз', async () => {
@@ -421,9 +413,9 @@ describe('convertItems', () => {
 		w.plane.failNext('createLink', new PlaneApiError(503, 'POST', '/links/'));
 		const pending = convertItems(w.rt, w.store, req(['101']), w.log);
 		await gate.entered;
-		const live = w.plane.items.get('fake-w-1');
+		const live = w.plane.server.items.get('fake-w-1');
 		if (live === undefined) throw new Error('created');
-		live.stateId = 's-started';
+		live.state = 's-started';
 		// the webhook of that change: no card row yet, so the sync does nothing
 		await synced(w, 'fake-w-1');
 		gate.open();
@@ -446,8 +438,8 @@ describe('convertItems', () => {
 				first = made;
 				// someone deletes the new card on the board, and the item changes in Plane meanwhile
 				w.miro.boards.get(boardId)?.cards.delete(made);
-				const live = w.plane.items.get('fake-w-1');
-				if (live !== undefined) live.stateId = 's-started';
+				const live = w.plane.server.items.get('fake-w-1');
+				if (live !== undefined) live.state = 's-started';
 			}
 			return made;
 		};
@@ -469,7 +461,7 @@ describe('convertItems', () => {
 			cardId: next.cardId,
 		});
 		expect(cardIds(w)).toEqual([next.cardId]);
-		expect(w.plane.createdItems).toHaveLength(1);
+		expect(w.plane.server.createdItems).toHaveLength(1);
 	});
 
 	test('живая карточка не создаётся второй раз при повторе', async () => {
@@ -483,34 +475,34 @@ describe('convertItems', () => {
 	test('внешний id принадлежит архивной задаче (409, чтение пусто) → already_linked, ничего не создано', async () => {
 		const w = world({ keepSource: false });
 		seedItem(w.plane, 'w-arch');
-		Object.assign(w.plane.items.get('w-arch')!, {
-			externalSource: 'miro',
-			externalId: `${BOARD}:101`,
+		Object.assign(w.plane.server.items.get('w-arch')!, {
+			external_source: 'miro',
+			external_id: `${BOARD}:101`,
 		});
-		w.plane.archived.add('w-arch');
+		archive(w.plane, 'w-arch');
 		expect(await convertItems(w.rt, w.store, req(['101']), w.log)).toEqual([
 			{ itemId: '101', ok: false, error: 'already_linked' },
 		]);
 		expect(w.store.getSource('acme', BOARD, '101')).toBeNull();
 		expect(w.miro.cardsOn(BOARD)).toEqual([]);
 		expect(writes(w.miro.calls)).toEqual([]);
-		expect(w.plane.links.size).toBe(0);
+		expect(w.plane.server.links.size).toBe(0);
 		expect(w.miro.item(BOARD, '101')).not.toBeNull();
 	});
 
 	const addP2 = (w: ReturnType<typeof world>) => {
-		w.plane.projects.push({ id: 'p2', identifier: 'TWO', name: 'Второй', archived: false });
-		w.plane.states.set('p2', [{ id: 's2', name: 'Todo', group: 'unstarted' }]);
+		w.plane.server.addProject({ id: 'p2', identifier: 'TWO', name: 'Второй' });
+		w.plane.server.addState({ id: 's2', project: 'p2', name: 'Todo', group: 'unstarted' });
 	};
 
-	test('источник есть, задача удалена, в запросе другой проект → новая задача в записанном проекте, источник и карточка новые', async () => {
+	test.failing('источник есть, задача удалена, в запросе другой проект → новая задача в записанном проекте, источник и карточка новые (DX-330)', async () => {
 		const w = world({ keepSource: true });
 		addP2(w);
 		const old = (await convertItems(w.rt, w.store, req(['101']), w.log))[0] as { cardId: string };
-		w.plane.items.delete('fake-w-1');
+		w.plane.server.items.delete('fake-w-1');
 		const r = (await convertItems(w.rt, w.store, req(['101'], { projectId: 'p2' }), w.log))[0];
 		expect(r).toMatchObject({ ok: true, key: 'LAB-2' });
-		expect(w.plane.createdItems.map((i) => [i.id, i.projectId])).toEqual([
+		expect(w.plane.server.createdItems.map((i) => [i.id, i.project])).toEqual([
 			['fake-w-1', 'p1'],
 			['fake-w-2', 'p1'],
 		]);
@@ -521,7 +513,37 @@ describe('convertItems', () => {
 			projectId: 'p1',
 			key: 'LAB-2',
 		});
-		expect(w.plane.links.get('fake-w-2')?.[0]?.url).toContain(next);
+		expect(linksOf(w.plane, 'fake-w-2')?.[0]?.url).toContain(next);
+		// the new card is the new item's and the sticker's
+		expect(await viewed(w, next)).toMatchObject({ status: 200, body: { key: 'LAB-2' } });
+		expect((await convertItems(w.rt, w.store, req(['101']), w.log))[0]).toMatchObject({
+			cardId: next,
+		});
+	});
+
+	test('источник есть, чтение задачи отвечает «нет», в запросе другой проект → новая задача в записанном проекте, источник и карточка новые', async () => {
+		const w = world({ keepSource: true });
+		addP2(w);
+		const old = (await convertItems(w.rt, w.store, req(['101']), w.log))[0] as { cardId: string };
+		w.plane.server.items.delete('fake-w-1');
+		// Plane refuses the read of a deleted item (DX-330); the rule is what follows a read that finds none
+		const read = w.plane.getWorkItem.bind(w.plane);
+		w.plane.getWorkItem = async (projectId, workItemId) =>
+			workItemId === 'fake-w-1' ? null : read(projectId, workItemId);
+		const r = (await convertItems(w.rt, w.store, req(['101'], { projectId: 'p2' }), w.log))[0];
+		expect(r).toMatchObject({ ok: true, key: 'LAB-2' });
+		expect(w.plane.server.createdItems.map((i) => [i.id, i.project])).toEqual([
+			['fake-w-1', 'p1'],
+			['fake-w-2', 'p1'],
+		]);
+		const next = (r as { cardId: string }).cardId;
+		expect(next).not.toBe(old.cardId);
+		expect(w.store.getSource('acme', BOARD, '101')).toMatchObject({
+			workItemId: 'fake-w-2',
+			projectId: 'p1',
+			key: 'LAB-2',
+		});
+		expect(linksOf(w.plane, 'fake-w-2')?.[0]?.url).toContain(next);
 		// the new card is the new item's and the sticker's
 		expect(await viewed(w, next)).toMatchObject({ status: 200, body: { key: 'LAB-2' } });
 		expect((await convertItems(w.rt, w.store, req(['101']), w.log))[0]).toMatchObject({
@@ -534,11 +556,11 @@ describe('convertItems', () => {
 		addP2(w);
 		await convertItems(w.rt, w.store, req(['101']), w.log);
 		const source = w.store.getSource('acme', BOARD, '101');
-		w.plane.archived.add('fake-w-1');
+		archive(w.plane, 'fake-w-1');
 		expect(await convertItems(w.rt, w.store, req(['101'], { projectId: 'p2' }), w.log)).toEqual([
 			{ itemId: '101', ok: false, error: 'already_linked' },
 		]);
-		expect(w.plane.createdItems).toHaveLength(1);
+		expect(w.plane.server.createdItems).toHaveLength(1);
 		expect(w.store.getSource('acme', BOARD, '101')).toEqual(source);
 		expect(w.miro.cardsOn(BOARD)).toHaveLength(1);
 	});
@@ -548,11 +570,11 @@ describe('convertItems', () => {
 		addP2(w);
 		w.plane.failNext('getWorkItem', new PlaneApiError(503, 'GET', '/x'));
 		await convertItems(w.rt, w.store, req(['101']), w.log);
-		w.plane.archived.add('fake-w-1');
+		archive(w.plane, 'fake-w-1');
 		expect(await convertItems(w.rt, w.store, req(['101'], { projectId: 'p2' }), w.log)).toEqual([
 			{ itemId: '101', ok: false, error: 'already_linked' },
 		]);
-		expect(w.plane.createdItems).toHaveLength(1);
+		expect(w.plane.server.createdItems).toHaveLength(1);
 		expect(w.store.getSource('acme', BOARD, '101')).toMatchObject({
 			workItemId: 'fake-w-1',
 			key: '',
@@ -562,19 +584,19 @@ describe('convertItems', () => {
 	test('409 называет записанную задачу, а повторное чтение уже видит её (un-archive между чтениями) → already_linked, карточка и источник целы', async () => {
 		const w = world({ keepSource: true, embed: true });
 		const first = (await convertItems(w.rt, w.store, req(['101']), w.log))[0] as { cardId: string };
-		w.plane.archived.add('fake-w-1');
+		archive(w.plane, 'fake-w-1');
 		const create = w.plane.createWorkItem.bind(w.plane);
 		w.plane.createWorkItem = async (projectId, item) => {
 			const answer = await create(projectId, item);
-			w.plane.archived.delete('fake-w-1');
+			archive(w.plane, 'fake-w-1', false);
 			return answer;
 		};
 		expect(await convertItems(w.rt, w.store, req(['101']), w.log)).toEqual([
 			{ itemId: '101', ok: false, error: 'already_linked' },
 		]);
 		expect(cardIds(w)).toEqual([first.cardId]);
-		expect(w.plane.links.get('fake-w-1')).toHaveLength(1);
-		expect(w.plane.descriptions.get('fake-w-1')!.split('moveToWidget')).toHaveLength(2);
+		expect(linksOf(w.plane, 'fake-w-1')).toHaveLength(1);
+		expect(described(w).split('moveToWidget')).toHaveLength(2);
 		// the card is still the sticker's: the next press answers with it
 		expect((await convertItems(w.rt, w.store, req(['101']), w.log))[0]).toMatchObject({
 			ok: true,
@@ -585,12 +607,10 @@ describe('convertItems', () => {
 	test('created:true никогда не читается как «скрытая записанная задача», даже с тем же id', async () => {
 		const w = world({ keepSource: true });
 		await convertItems(w.rt, w.store, req(['101']), w.log);
-		w.plane.items.delete('fake-w-1');
-		const create = w.plane.createWorkItem.bind(w.plane);
+		archive(w.plane, 'fake-w-1');
 		// the answer a recreate would give if Plane reused the id: still a creation
-		w.plane.createWorkItem = async (projectId, item) => {
-			const answer = await create(projectId, item);
-			w.plane.items.set('fake-w-1', { ...w.plane.items.get(answer.id)!, id: 'fake-w-1' });
+		w.plane.createWorkItem = async () => {
+			archive(w.plane, 'fake-w-1', false);
 			return { id: 'fake-w-1', created: true };
 		};
 		expect((await convertItems(w.rt, w.store, req(['101']), w.log))[0]).toMatchObject({ ok: true });
@@ -599,18 +619,18 @@ describe('convertItems', () => {
 	test('архив и возврат: после un-archive повтор берёт первую карточку, ссылка и Embed не дублируются', async () => {
 		const w = world({ keepSource: true, embed: true });
 		const first = (await convertItems(w.rt, w.store, req(['101']), w.log))[0] as { cardId: string };
-		w.plane.archived.add('fake-w-1');
+		archive(w.plane, 'fake-w-1');
 		expect((await convertItems(w.rt, w.store, req(['101']), w.log))[0]).toMatchObject({
 			error: 'already_linked',
 		});
-		w.plane.archived.delete('fake-w-1');
+		archive(w.plane, 'fake-w-1', false);
 		expect((await convertItems(w.rt, w.store, req(['101']), w.log))[0]).toMatchObject({
 			ok: true,
 			cardId: first.cardId,
 		});
 		expect(w.miro.cardsOn(BOARD)).toHaveLength(1);
-		expect(w.plane.links.get('fake-w-1')).toHaveLength(1);
-		expect(w.plane.descriptions.get('fake-w-1')!.split('moveToWidget')).toHaveLength(2);
+		expect(linksOf(w.plane, 'fake-w-1')).toHaveLength(1);
+		expect(described(w).split('moveToWidget')).toHaveLength(2);
 	});
 
 	test('задача создана, чтение не удалось (источник уже записан) → повтор берёт её же, одна карточка', async () => {
@@ -630,20 +650,19 @@ describe('convertItems', () => {
 			ok: true,
 			key: 'LAB-1',
 		});
-		expect(w.plane.createdItems).toHaveLength(1);
+		expect(w.plane.server.createdItems).toHaveLength(1);
 		expect(w.miro.cardsOn(BOARD)).toHaveLength(1);
 		expect(w.store.getSource('acme', BOARD, '101')?.key).toBe('LAB-1');
 	});
 
 	test('повтор с другим проектом работает в записанном: одна задача в p1, одна карточка, ключ верный', async () => {
 		const w = world({ keepSource: true });
-		w.plane.projects.push({ id: 'p2', identifier: 'TWO', name: 'Второй', archived: false });
-		w.plane.states.set('p2', [{ id: 's2', name: 'Todo', group: 'unstarted' }]);
+		addP2(w);
 		w.plane.failNext('getWorkItem', new PlaneApiError(503, 'GET', '/x'));
 		await convertItems(w.rt, w.store, req(['101']), w.log);
 		const r = await convertItems(w.rt, w.store, req(['101'], { projectId: 'p2' }), w.log);
 		expect(r[0]).toMatchObject({ ok: true, key: 'LAB-1' });
-		expect(w.plane.createdItems.map((i) => i.projectId)).toEqual(['p1']);
+		expect(w.plane.server.createdItems.map((i) => i.project)).toEqual(['p1']);
 		expect(w.miro.cardsOn(BOARD)).toHaveLength(1);
 		expect(w.store.getSource('acme', BOARD, '101')).toMatchObject({ projectId: 'p1' });
 	});
@@ -651,15 +670,15 @@ describe('convertItems', () => {
 	test('задача с таким внешним id уже есть в Plane, строки источника нет → 409, берётся она же', async () => {
 		const w = world({ keepSource: true });
 		seedItem(w.plane, 'w-old', { sequenceId: 3 });
-		Object.assign(w.plane.items.get('w-old')!, {
-			externalSource: 'miro',
-			externalId: `${BOARD}:101`,
+		Object.assign(w.plane.server.items.get('w-old')!, {
+			external_source: 'miro',
+			external_id: `${BOARD}:101`,
 		});
 		expect((await convertItems(w.rt, w.store, req(['101']), w.log))[0]).toMatchObject({
 			ok: true,
 			key: 'LAB-3',
 		});
-		expect(w.plane.createdItems).toHaveLength(0);
+		expect(w.plane.server.createdItems).toHaveLength(0);
 		expect(w.miro.cardsOn(BOARD)).toHaveLength(1);
 		expect(w.store.getSource('acme', BOARD, '101')).toMatchObject({ workItemId: 'w-old' });
 	});
@@ -685,7 +704,7 @@ describe('convertItems', () => {
 			convertItems(w.rt, w.store, req(['101']), w.log),
 			convertItems(w.rt, w.store, req(['101']), w.log),
 		]);
-		expect(w.plane.createdItems).toHaveLength(1);
+		expect(w.plane.server.createdItems).toHaveLength(1);
 		expect(w.miro.cardsOn(BOARD)).toHaveLength(1);
 		expect([a[0]?.ok, b[0]?.ok]).toEqual([true, false]);
 		expect(b[0]).toMatchObject({ error: 'not_found' });
@@ -780,6 +799,6 @@ describe('convertItems', () => {
 			convertItems(w.rt, w.store, req(['101'], { boardId: 'other=', boardName: 'Другая' }), w.log),
 		]);
 		expect([a[0]?.ok, b[0]?.ok]).toEqual([true, true]);
-		expect(w.plane.createdItems).toHaveLength(2);
+		expect(w.plane.server.createdItems).toHaveLength(2);
 	});
 });

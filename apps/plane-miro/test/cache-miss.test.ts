@@ -7,7 +7,7 @@ import { BOARD, placed, seedItem, synced, world } from './world.ts';
 async function withNewProject() {
 	const w = world();
 	await w.call('GET', '/miro/api/projects');
-	w.plane.projects.push({ id: 'p-new', identifier: 'NEW', name: 'New', archived: false });
+	w.plane.server.addProject({ id: 'p-new', identifier: 'NEW', name: 'New' });
 	seedItem(w.plane, 'wn', { projectId: 'p-new', sequenceId: 1, name: 'Fresh item' });
 	return w;
 }
@@ -35,8 +35,8 @@ async function withCard() {
 	seedItem(w.plane, item.id, item);
 	await placed(w, item.id);
 	/** The values of the card's fields after a change of the item: state, then assignees. */
-	const sync = async (over: Partial<typeof item>) => {
-		Object.assign(w.plane.items.get(item.id)!, over);
+	const sync = async (over: { state?: string; assignees?: string[] }) => {
+		Object.assign(w.plane.server.items.get(item.id)!, over);
 		await synced(w, item.id);
 		return w.miro.cardsOn(BOARD)[0]?.card.fields.map((f) => f.value);
 	};
@@ -54,13 +54,13 @@ describe('what appeared in Plane after the cache was filled', () => {
 
 	test('a card shows a new state', async () => {
 		const { w, sync } = await withCard();
-		w.plane.states.get('p1')?.push({ id: 's-review', name: 'Review', group: 'started' });
-		expect((await sync({ stateId: 's-review' }))?.[0]).toBe('Review');
+		w.plane.server.addState({ id: 's-review', project: 'p1', name: 'Review', group: 'started' });
+		expect((await sync({ state: 's-review' }))?.[0]).toBe('Review');
 	});
 
 	test('a card names a new member', async () => {
 		const { w, sync } = await withCard();
-		w.plane.members.push({ id: 'u3', displayName: 'Vera', avatarUrl: null });
+		w.plane.server.addMember({ id: 'u3', display_name: 'Vera' });
 		expect((await sync({ assignees: ['u3'] }))?.[1]).toBe('Vera');
 	});
 });

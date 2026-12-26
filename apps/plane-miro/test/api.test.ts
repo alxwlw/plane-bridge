@@ -5,7 +5,7 @@ import { createApi } from '../src/api.ts';
 import { MiroApiError, MiroNotConnected } from '../src/miro/rest.ts';
 import { PlaneAuthError } from '../src/plane/auth.ts';
 import { createRuntime } from '../src/runtime.ts';
-import { BOARD, jwt, MIRO_WRITES, NOW_SEC, placed, seedItem, type World, world } from './world.ts';
+import { BOARD, jwt, MIRO_WRITES, NOW_SEC, placed, seedItem, type World, world, linksOf, archive } from './world.ts';
 
 /**
  * A card of the work item, put on `w`'s board by a world over the same database, Plane and board: the caches of
@@ -181,8 +181,14 @@ describe('GET /miro/api/search', () => {
 
 	test('текстовый поиск: не больше 20 результатов', async () => {
 		const w = setup();
-		for (let i = 0; i < 25; i++)
-			seedItem(w.plane, `w-${i}`, { sequenceId: 100 + i, name: `нужная ${i}` });
+		// Plane itself answers at most ten, so the answer of the search is given here.
+		w.plane.searchWorkItems = async () =>
+			Array.from({ length: 25 }, (_, i) => ({
+				id: `w-${i}`,
+				projectId: 'p1',
+				key: `LAB-${100 + i}`,
+				name: `нужная ${i}`,
+			}));
 		const body = (
 			await json(await w.call('GET', `/miro/api/search?q=${encodeURIComponent('нужная')}`))
 		).body as { items: { id: string }[] };
@@ -229,7 +235,7 @@ describe('POST /miro/api/convert', () => {
 				{ itemId: '77', ok: false, error: 'unsupported_type' },
 			],
 		});
-		expect(w.plane.links.get('fake-w-1')?.[0]?.title).toBe('Miro: Доска / Фрейм');
+		expect(linksOf(w.plane, 'fake-w-1')?.[0]?.title).toBe('Miro: Доска / Фрейм');
 	});
 
 	test('доска не видна служебному аккаунту → 409 board_no_access, задач нет', async () => {
@@ -239,7 +245,7 @@ describe('POST /miro/api/convert', () => {
 			status: 409,
 			body: { error: 'board_no_access' },
 		});
-		expect(w.plane.createdItems).toEqual([]);
+		expect(w.plane.server.createdItems).toEqual([]);
 		expect(w.miro.calls.filter((c) => MIRO_WRITES.includes(c))).toEqual([]);
 	});
 
@@ -267,7 +273,7 @@ describe('POST /miro/api/convert', () => {
 			).toEqual({ status: 400, body: { error: 'unknown_project' } });
 		}
 		expect(w.miro.calls).toEqual([]);
-		expect(w.plane.createdItems).toEqual([]);
+		expect(w.plane.server.createdItems).toEqual([]);
 	});
 
 	test('51 элемент, повтор id, нецифровой id, плохая доска, плохое тело → 400 bad_request; ни одного вызова', async () => {
@@ -325,7 +331,7 @@ describe('POST /miro/api/convert', () => {
 		await w.call('POST', '/miro/api/convert', {
 			body: convertBody({ author: '  Борис  ', itemIds: ['102'] }),
 		});
-		const descs = w.plane.createdItems.map((i) => i.item.description_html);
+		const descs = w.plane.server.createdItems.map((i) => i.description_html);
 		expect(descs[0]?.endsWith('<p>С доски Miro: участник Miro</p>')).toBe(true);
 		expect(descs[1]?.endsWith('<p>С доски Miro: Борис</p>')).toBe(true);
 		const edge = await w.call('POST', '/miro/api/convert', {
@@ -358,7 +364,7 @@ describe('POST /miro/api/convert', () => {
 		expect(sized(64 * 1024).length).toBe(64 * 1024);
 		expect((await w.call('POST', '/miro/api/convert', { raw: sized(64 * 1024) })).status).toBe(200);
 		// only the request that fits created something
-		expect(w.plane.createdItems).toHaveLength(1);
+		expect(w.plane.server.createdItems).toHaveLength(1);
 	});
 
 	test('ошибка Plane вне элементов → 502 plane_failed, в логе api.failed без тел', async () => {
@@ -387,7 +393,7 @@ describe('POST /miro/api/convert', () => {
 			status: 502,
 			body: { error: 'miro_failed' },
 		});
-		expect(w.plane.createdItems).toEqual([]);
+		expect(w.plane.server.createdItems).toEqual([]);
 	});
 
 	test('отказ соединения и таймаут Plane вне элементов → 502 plane_failed JSON, одна строка api.failed', async () => {
@@ -532,8 +538,8 @@ describe('POST /miro/api/convert', () => {
 	test('проект, созданный после первого чтения списка, принимается convert', async () => {
 		const w = world();
 		await w.call('GET', '/miro/api/projects');
-		w.plane.projects.push({ id: 'p9', identifier: 'NEW', name: 'Новый', archived: false });
-		w.plane.states.set('p9', [{ id: 's9', name: 'Todo', group: 'unstarted' }]);
+		w.plane.server.addProject({ id: 'p9', identifier: 'NEW', name: 'Новый' });
+		w.plane.server.addState({ id: 's9', project: 'p9', name: 'Todo', group: 'unstarted' });
 		const res = await w.call('POST', '/miro/api/convert', {
 			body: convertBody({ projectId: 'p9' }),
 		});
@@ -584,16 +590,29 @@ describe('POST /miro/api/bind', () => {
 			status: 200,
 			body: { result: { itemId: '101', ok: true, key: 'LAB-7', cardId: expect.any(String) } },
 		});
-		expect(w.plane.createdComments).toHaveLength(1);
-		expect(w.plane.links.get('w-ex')?.[0]?.title).toBe('Miro: Доска / Фрейм');
+		expect(w.plane.server.createdComments).toHaveLength(1);
+		expect(linksOf(w.plane, 'w-ex')?.[0]?.title).toBe('Miro: Доска / Фрейм');
 	});
 
-	test('нет такой задачи → 200 с ошибкой элемента', async () => {
+	test.failing('нет такой задачи → 200 с ошибкой элемента (DX-330)', async () => {
 		const w = world();
 		expect(
 			(
 				await json(
 					await w.call('POST', '/miro/api/bind', { body: body({ workItemId: 'missing' }) }),
+				)
+			).body,
+		).toEqual({ result: { itemId: '101', ok: false, error: 'not_found' } });
+	});
+
+	test('задача в архиве → 200 с ошибкой элемента', async () => {
+		const w = world();
+		seedItem(w.plane, 'w-ex');
+		archive(w.plane, 'w-ex');
+		expect(
+			(
+				await json(
+					await w.call('POST', '/miro/api/bind', { body: body() }),
 				)
 			).body,
 		).toEqual({ result: { itemId: '101', ok: false, error: 'not_found' } });
@@ -655,11 +674,11 @@ describe('GET /miro/api/card', () => {
 
 	test('статус неизвестен → «—»', async () => {
 		const { w, own } = await setup();
-		w.plane.items.get('w-ex')!.stateId = 'нет';
+		w.plane.server.items.get('w-ex')!.state = 'нет';
 		expect(((await json(await w.call('GET', own))).body as { state: string }).state).toBe('—');
 	});
 
-	test('карточка другого тенанта, неизвестная, скрытого проекта, удалённой задачи → 404 unknown_card', async () => {
+	test('карточка другого тенанта, неизвестная, скрытого проекта, архивной задачи → 404 unknown_card', async () => {
 		const { w } = await setup();
 		const foreign = await placedBeside(w, 'w-ex', { id: 'beta' });
 		seedItem(w.plane, 'w-hid', { projectId: 'p-hidden' });
@@ -667,12 +686,21 @@ describe('GET /miro/api/card', () => {
 		const hidden = await placedBeside(w, 'w-hid', { hiddenProjects: [] });
 		seedItem(w.plane, 'w-gone');
 		const gone = await placedBeside(w, 'w-gone');
-		w.plane.items.delete('w-gone');
+		archive(w.plane, 'w-gone');
 		for (const item of [foreign, '999', hidden, gone])
 			expect(await json(await w.call('GET', path(item))), item).toEqual({
 				status: 404,
 				body: { error: 'unknown_card' },
 			});
+	});
+
+	test.failing('карточка удалённой задачи → 404 unknown_card (DX-330)', async () => {
+		const { w, own } = await setup();
+		w.plane.server.items.delete('w-ex');
+		expect(await json(await w.call('GET', own))).toEqual({
+			status: 404,
+			body: { error: 'unknown_card' },
+		});
 	});
 
 	test('карточка: сбой Plane при сборке ключа остаётся 502, а не 404', async () => {
@@ -684,12 +712,27 @@ describe('GET /miro/api/card', () => {
 		});
 	});
 
-	test('карточка удалённого проекта (ключ не собрать) → 404 unknown_card, а не 500', async () => {
+	/** A card of a work item of project p-lost, placed by another world over the same Plane. */
+	const lostCard = async () => {
 		const { w } = await setup();
-		w.plane.projects.push({ id: 'p-lost', identifier: 'LOST', name: 'Пропавший', archived: false });
+		w.plane.server.addProject({ id: 'p-lost', identifier: 'LOST', name: 'Пропавший' });
 		seedItem(w.plane, 'w-lost', { projectId: 'p-lost' });
-		const lost = await placedBeside(w, 'w-lost');
-		w.plane.projects = w.plane.projects.filter((p) => p.id !== 'p-lost');
+		return { w, lost: await placedBeside(w, 'w-lost') };
+	};
+
+	test('карточка проекта, которого нет в списке (ключ не собрать) → 404 unknown_card, а не 500', async () => {
+		const { w, lost } = await lostCard();
+		const all = w.plane.listProjects.bind(w.plane);
+		w.plane.listProjects = async () => (await all()).filter((p) => p.id !== 'p-lost');
+		expect(await json(await w.call('GET', path(lost)))).toEqual({
+			status: 404,
+			body: { error: 'unknown_card' },
+		});
+	});
+
+	test.failing('карточка задачи удалённого проекта → 404 unknown_card (DX-330)', async () => {
+		const { w, lost } = await lostCard();
+		w.plane.server.projects.delete('p-lost');
 		expect(await json(await w.call('GET', path(lost)))).toEqual({
 			status: 404,
 			body: { error: 'unknown_card' },

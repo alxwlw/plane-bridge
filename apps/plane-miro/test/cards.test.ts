@@ -12,10 +12,17 @@ type Over = Partial<{
 	assignees: string[];
 }>;
 
-/** The pass for work item w1 as FakePlane has it now, with `over` on top. */
+/** The row of work item w1 in the Plane behind the world. */
+function row(w: World) {
+	const found = w.plane.server.items.get('w1');
+	if (found === undefined) throw new Error('no w1');
+	return found;
+}
+
+/** The pass for work item w1 as Plane has it now, with `over` on top. */
 function snapshot(w: World, over: Over = {}) {
-	const stored = w.plane.items.get('w1');
-	if (stored === undefined) throw new Error('no w1');
+	const { id, project: projectId, sequence_id: sequenceId, name, state: stateId, assignees } = row(w);
+	const stored = { id, projectId, sequenceId, name, stateId, assignees: [...assignees] };
 	const pass = w.rt.visible({ ...stored, ...over });
 	if (pass === null) throw new Error('hidden');
 	return pass;
@@ -34,7 +41,7 @@ async function setup() {
 	seedItem(w.plane, 'w1', { name: 'Задача' });
 	const first = await placed(w, 'w1', BOARD);
 	const second = await placed(w, 'w1', BOARD2);
-	Object.assign(w.plane.items.get('w1') as object, { stateId: 's-started', assignees: ['u1'] });
+	Object.assign(row(w), { state: 's-started', assignees: ['u1'] });
 	return { w, first, second };
 }
 type Setup = Awaited<ReturnType<typeof setup>>;
@@ -65,7 +72,7 @@ describe('refresh', () => {
 	test("another tenant's card of the same work item is not written", async () => {
 		const s = await setupWithBeta();
 		// renamed after beta's card was written too: its row no longer matches what acme writes
-		Object.assign(s.w.plane.items.get('w1') as object, { name: 'Переименована' });
+		row(s.w).name = 'Переименована';
 		await refresh(s.w);
 		expect(patches(s.w.miro.calls)).toHaveLength(2);
 		expect(s.onBoard()?.title).toBe('LAB-7 Задача');
@@ -268,18 +275,18 @@ describe('retire', () => {
 
 describe('what the card shows', () => {
 	/** Puts the card of w1, changes the item and refreshes; the card as the board has it. */
-	async function shown(over: Over, before: (w: World) => void = () => {}) {
+	async function shown(over: { state?: string; name?: string; assignees?: string[] }, before: (w: World) => void = () => {}) {
 		const w = world();
 		seedItem(w.plane, 'w1', { name: 'Сделать' });
 		before(w);
 		await placed(w, 'w1');
-		Object.assign(w.plane.items.get('w1') as object, over);
+		Object.assign(row(w), over);
 		await refresh(w);
 		return w.miro.cardsOn(BOARD)[0]?.card;
 	}
 
 	test('the state with its colour and the assignees separated by commas', async () => {
-		expect(await shown({ stateId: 's-started', assignees: ['u1', 'u2'] })).toEqual({
+		expect(await shown({ state: 's-started', assignees: ['u1', 'u2'] })).toEqual({
 			title: 'LAB-7 Сделать',
 			status: 'connected',
 			fields: [
@@ -290,7 +297,7 @@ describe('what the card shows', () => {
 	});
 
 	test('no assignees and an unknown state: a dash in both fields', async () => {
-		expect((await shown({ stateId: 'nope', assignees: [] }))?.fields).toEqual([
+		expect((await shown({ state: 'nope', assignees: [] }))?.fields).toEqual([
 			{ value: '—' },
 			{ value: '—' },
 		]);
@@ -304,7 +311,7 @@ describe('what the card shows', () => {
 	});
 
 	test('a state of an unknown group has its name and no colour', async () => {
-		expect((await shown({ stateId: 's-odd' }))?.fields[0]).toEqual({ value: 'Особый' });
+		expect((await shown({ state: 's-odd' }))?.fields[0]).toEqual({ value: 'Особый' });
 	});
 
 	test.each([
@@ -314,8 +321,8 @@ describe('what the card shows', () => {
 		['completed', '#d3f9d8'],
 		['cancelled', '#ffe3e3'],
 	])('the group %s is filled with %s', async (group, fillColor) => {
-		const card = await shown({ stateId: 's-new' }, (w) =>
-			w.plane.states.get('p1')?.push({ id: 's-new', name: 'State', group }),
+		const card = await shown({ state: 's-new' }, (w) =>
+			w.plane.server.addState({ id: 's-new', project: 'p1', name: 'State', group }),
 		);
 		expect(card?.fields[0]).toEqual({ value: 'State', fillColor, textColor: '#1a1a1a' });
 	});

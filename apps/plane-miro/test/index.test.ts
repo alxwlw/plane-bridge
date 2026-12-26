@@ -65,14 +65,13 @@ function dbFile(): string {
 
 /** A card of work item ITEM in `store`, placed by a runtime of its own: the service's caches stay cold. */
 async function seedCard(w: ReturnType<typeof world>, store: Store, tenant: Tenant) {
-	w.plane.items.set(ITEM, {
+	w.plane.server.addItem({
 		id: ITEM,
-		projectId: PROJECT,
-		sequenceId: 102,
+		project: PROJECT,
+		sequence_id: 102,
 		name: 'plane-miro probe A2',
-		stateId: BEFORE,
-		assignees: [],
-		descriptionHtml: null,
+		state: BEFORE,
+		description_html: null,
 	});
 	const { plane, miro } = w;
 	const rt = createRuntime(tenant, { planeUrl: 'https://plane.example.com', store, plane, miro });
@@ -92,11 +91,10 @@ async function seeded(w: ReturnType<typeof world>): Promise<Record<string, strin
 /** The service's options with FakePlane and FakeMiro behind the tenant. */
 function world() {
 	const plane = new FakePlane();
-	plane.projects = [{ id: PROJECT, identifier: 'LAB', name: 'Лаборатория', archived: false }];
-	plane.states.set(PROJECT, [
-		{ id: STATE, name: 'In Progress', group: 'started' },
-		{ id: BEFORE, name: 'Backlog', group: 'backlog' },
-	]);
+	const { server } = plane;
+	server.addProject({ id: PROJECT, identifier: 'LAB', name: 'Лаборатория' });
+	server.addState({ id: STATE, project: PROJECT, name: 'In Progress', group: 'started' });
+	server.addState({ id: BEFORE, project: PROJECT, name: 'Backlog', group: 'backlog' });
 	const miro = new FakeMiro();
 	miro.addBoard(BOARD, 'Доска');
 	const lines: string[] = [];
@@ -251,22 +249,20 @@ describe('startService', () => {
 		w.miro.addBoard(linkBoard, 'Общая');
 		const COMMENT_PROJECT = '00000000-0000-4000-8000-000000000006';
 		const LINK_PROJECT = '00000000-0000-4000-8000-000000000008';
-		w.plane.projects.push(
-			{ id: COMMENT_PROJECT, identifier: 'CMT', name: 'Комментарии', archived: false },
-			{ id: LINK_PROJECT, identifier: 'LNK', name: 'Ссылки', archived: false },
-		);
-		for (const [id, projectId, sequenceId] of [
+		const { server } = w.plane;
+		server.addProject({ id: COMMENT_PROJECT, identifier: 'CMT', name: 'Комментарии' });
+		server.addProject({ id: LINK_PROJECT, identifier: 'LNK', name: 'Ссылки' });
+		for (const [id, project, sequence_id] of [
 			['00000000-0000-4000-8000-000000000008', COMMENT_PROJECT, 11],
 			['00000000-0000-4000-8000-000000000003', LINK_PROJECT, 22],
 		] as const)
-			w.plane.items.set(id, {
+			server.addItem({
 				id,
-				projectId,
-				sequenceId,
+				project,
+				sequence_id,
 				name: 'Задача',
-				stateId: 's-none',
-				assignees: [],
-				descriptionHtml: null,
+				state: 's-none',
+				description_html: null,
 			});
 		const { service, url } = await start(w);
 		for (const name of ['plane-comment-miro-link', 'plane-issue-link-created']) {
