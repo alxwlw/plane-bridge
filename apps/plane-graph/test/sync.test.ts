@@ -81,6 +81,15 @@ describe('reconcile', () => {
 	});
 });
 
+describe('reconcile: модули', () => {
+	test('модуль без задач остаётся в копии', async () => {
+		const spec = { ...SPEC, moduleItems: { Empty: [] } };
+		const w = tenantWorld(spec);
+		await w.ready();
+		expect(byId(w.store.copy(TENANT).modules)).toEqual(byId(copyOf(spec).modules));
+	});
+});
+
 describe('reconcile: журнал', () => {
 	test('sync.done несёт длительность по часам зависимостей', async () => {
 		const w = tenantWorld();

@@ -19,6 +19,7 @@ import {
 	BETA_WORKSPACE,
 	cleanup,
 	count,
+	DAY,
 	delivery,
 	dirs,
 	MIN,
@@ -226,25 +227,32 @@ describe('оболочка', () => {
 	test('без after и now таймер сверки и часы настоящие, остановка таймер снимает', async () => {
 		jest.useFakeTimers();
 		jest.setSystemTime(T0);
+		const set = spyOn(globalThis, 'setTimeout');
+		// Counted by the calls: the timer count also holds the time limit of each request of the transport, until it is
+		// run out or collected.
+		const waits = () => set.mock.calls.map(([, ms]) => ms);
+		const daily = Date.parse('2026-11-02T03:00:00.000Z') - T0;
 		try {
 			const w = world();
 			w.options.after = undefined;
 			w.options.now = undefined;
 			const { service } = await start(w);
-			// Every request of the transport leaves its time limit armed: run those out first.
+			expect(waits()).toEqual([daily]);
 			const limit = 10_000;
 			jest.advanceTimersByTime(limit);
 			expect(jest.getTimerCount()).toBe(1);
-			jest.advanceTimersByTime(Date.parse('2026-11-02T03:00:00.000Z') - T0 - limit - 1);
+			jest.advanceTimersByTime(daily - limit - 1);
 			expect(count(w.plane, 'listProjects')).toBe(1);
 			jest.advanceTimersByTime(1);
 			await service.idle();
 			expect(count(w.plane, 'listProjects')).toBe(2);
+			expect(waits()).toEqual([daily, DAY]);
 			await service.stop();
 			running.splice(0);
 			jest.advanceTimersByTime(limit);
 			expect(jest.getTimerCount()).toBe(0);
 		} finally {
+			set.mockRestore();
 			jest.useRealTimers();
 		}
 	});

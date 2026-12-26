@@ -7,7 +7,7 @@ import { DESCRIPTION_MAX, parseRelations, PlaneClient } from '../src/plane/clien
 import type { StateGroup } from '../src/contract.ts';
 import { fixture } from './fixtures.ts';
 
-type Reply = { status: number; body?: unknown; raw?: string };
+type Reply = { status: number; body?: unknown };
 
 const body = (name: string): any => fixture(name).body;
 const rows = (name: string): any[] => body(name).results;
@@ -23,12 +23,16 @@ const auth: PlaneAuth = {
 	invalidate: () => {},
 };
 
-/** A client over `replies`, one per request. Paths and ordinary rows are held by the tapes of plane-scenarios.ts. */
+/**
+ * A client over `replies`, one per request. Paths and ordinary rows are held by the tapes of plane-scenarios.ts, except
+ * the project name, `projectId` of states and labels, `created_at` and `updated_at`: sync.test.ts
+ * «сверка заполняет копию» holds these.
+ */
 function stub(replies: Reply[]): PlaneClient {
 	const fetch = async (url: string, init: RequestInit): Promise<Response> => {
 		const reply = replies.shift();
 		if (!reply) throw new Error(`unexpected request ${init.method} ${url}`);
-		const text = reply.raw ?? (reply.body === undefined ? '' : JSON.stringify(reply.body));
+		const text = reply.body === undefined ? '' : JSON.stringify(reply.body);
 		return new Response(text, { status: reply.status });
 	};
 	return new PlaneClient(
