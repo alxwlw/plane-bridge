@@ -9,9 +9,13 @@
  *
  * It prints names of scenarios, statuses, routes and ids of its own projects: never the key, the address or a text of
  * an answer. The tapes are as JSON.stringify prints them: run oxfmt over them before a commit.
+ *
+ * What Plane answered to a scenario that failed is kept too, cleaned as a tape is, in a new directory under the temporary
+ * one of the system. The line of the scenario names the file; nothing removes it.
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
 
 import type { Fetch } from '@alxwlw/plane-app';
 import { isRow, optStr, path, type PlaneHttp, planeHttp, str } from '@alxwlw/plane-app/http';
@@ -101,6 +105,8 @@ export async function record(o: {
 	plane: { url: string; workspace: string; key: string };
 	fetch: Fetch;
 	write: (file: string, tape: Tape) => void;
+	/** Keeps the answers to a scenario that failed; `file` is where its tape would be. The path they are kept at. */
+	keep: (file: string, tape: Tape) => string;
 	print: (line: string) => void;
 	/** Aborted: no further scenario and no further step of one; the projects are removed. */
 	stop: AbortSignal;
@@ -145,23 +151,35 @@ export async function record(o: {
 		return 1;
 	}
 
+	const play = async ({ file, client, scenario, allow }: Take & { allow: Allowed }) => {
+		const world = await stage.arrange(scenario.given);
+		const exchanges: Exchange[] = [];
+		const tape = () => {
+			const own = new Set([...stage.own, ...Object.values(world.id), ...madeBy(exchanges)]);
+			return clean({ recorded, world, exchanges }, own, allow);
+		};
+		try {
+			await scenario.run(client(until(over(recording(live, exchanges), key), stop)), world);
+			o.write(file, tape());
+		} catch (error) {
+			if (exchanges.length === 0) throw error;
+			throw new Told(`${failure(error)}; what Plane answered${kept(() => o.keep(file, tape()))}`);
+		}
+	};
+
 	let written = 0;
 	let left: string[];
 	try {
 		ends = stop;
-		for (const { file, client, scenario, allow } of takes) {
+		for (const take of takes) {
 			if (stop.aborted) break;
 			try {
-				const world = await stage.arrange(scenario.given);
-				const exchanges: Exchange[] = [];
-				await scenario.run(client(until(over(recording(live, exchanges), key), stop)), world);
-				const own = new Set([...stage.own, ...Object.values(world.id), ...madeBy(exchanges)]);
-				o.write(file, clean({ recorded, world, exchanges }, own, allow));
+				await play(take);
 				written++;
-				print(`recorded: ${scenario.name}`);
+				print(`recorded: ${take.scenario.name}`);
 			} catch (error) {
 				// The others are still recorded: one run tells all that does not hold.
-				print(`failed: ${scenario.name}: ${failure(error)}`);
+				print(`failed: ${take.scenario.name}: ${failure(error)}`);
 			}
 		}
 	} finally {
@@ -173,6 +191,15 @@ export async function record(o: {
 	return written === takes.length && left.length === 0 ? 0 : 1;
 }
 
+/** Where they are, or that they are not: an error here is no reason to leave the other scenarios out. */
+function kept(keep: () => string): string {
+	try {
+		return `: ${keep()}`;
+	} catch {
+		return ' could not be kept';
+	}
+}
+
 function sayLeft(left: readonly string[], print: (line: string) => void): void {
 	for (const id of left)
 		print(`MAY BE LEFT, look on Plane and remove it by hand: the project ${id}`);
@@ -181,6 +208,19 @@ function sayLeft(left: readonly string[], print: (line: string) => void): void {
 /** The ids of what the scenario itself made. */
 const madeBy = (exchanges: readonly Exchange[]): string[] =>
 	exchanges.flatMap(({ status, answer }) => (status === 201 ? (optStr(answer, 'id') ?? []) : []));
+
+const textOf = (tape: Tape): string => `${JSON.stringify(tape, null, '\t')}\n`;
+
+/** Keeps files in a directory of its own, made with the first of them. */
+function keeper(): (file: string, tape: Tape) => string {
+	let dir: string | undefined;
+	return (file, tape) => {
+		dir ??= mkdtempSync(join(tmpdir(), 'plane-fake-failed-'));
+		const to = join(dir, basename(file));
+		writeFileSync(to, textOf(tape));
+		return to;
+	};
+}
 
 /** What Plane says of itself without a key. */
 async function editionOf(http: PlaneHttp): Promise<Tape['recorded']> {
@@ -230,8 +270,9 @@ export async function main(root: string): Promise<number> {
 			fetch: (input, init) => fetch(input, init),
 			write: (file, tape) => {
 				mkdirSync(dirname(file), { recursive: true });
-				writeFileSync(file, `${JSON.stringify(tape, null, '\t')}\n`);
+				writeFileSync(file, textOf(tape));
 			},
+			keep: keeper(),
 			print,
 			stop: stop.signal,
 		});

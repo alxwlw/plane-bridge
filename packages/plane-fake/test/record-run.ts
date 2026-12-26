@@ -1,5 +1,5 @@
 // What the tests of the recorder start a run with: time of their own, the applications and `record` over the stand-in.
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 
 import type { PlaneHttp } from '@alxwlw/plane-app/http';
 
@@ -29,17 +29,23 @@ type Options = Partial<Parameters<typeof record>[0]>;
 export async function run(plane: LivePlane, over: Options = {}) {
 	const lines: string[] = [];
 	const tapes = new Map<string, Tape>();
+	const kept = new Map<string, Tape>();
 	const code = await record({
 		apps,
 		plane: { url: ADDRESS, workspace: SLUG, key: KEY },
 		fetch: plane.fetch,
 		write: (file, tape) => tapes.set(file, JSON.parse(JSON.stringify(tape)) as Tape),
+		keep: (file, tape) => {
+			const to = `/kept/${basename(file)}`;
+			kept.set(to, JSON.parse(JSON.stringify(tape)) as Tape);
+			return to;
+		},
 		print: (line) => lines.push(line),
 		stop: new AbortController().signal,
 		clock: clock(),
 		...over,
 	});
-	return { code, lines, tapes };
+	return { code, lines, tapes, kept };
 }
 
 /** An application with these scenarios, whose client is the transport itself. */

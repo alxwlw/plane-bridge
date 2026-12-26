@@ -319,7 +319,7 @@ describe('when something fails', () => {
 		expect(names(tapes)).toEqual(['one-label-is-made.json']);
 		expect(plane.identifiers()).toEqual(['ROAD']);
 		expect(lines.slice(2)).toEqual([
-			'failed: one label is listed: broke off',
+			'failed: one label is listed: broke off; what Plane answered: /kept/one-label-is-listed.json',
 			'recorded: one label is made',
 			'1 of 2 scenarios are recorded',
 		]);
@@ -704,7 +704,7 @@ describe('what is said of an error', () => {
 			apps: [{ ...app!, sets: [{ dir: 'recordings', scenarios: [scenario] }] }],
 		});
 		expect(lines[2]).toMatch(
-			/^failed: projects are listed: not as expected at http\.ts:\d+(?:, client\.ts:\d+)+, shared\.ts:\d+$/,
+			/^failed: projects are listed: not as expected at http\.ts:\d+(?:, client\.ts:\d+)+, shared\.ts:\d+; what Plane answered: \/kept\/projects-are-listed\.json$/,
 		);
 		expect(failure(new Error(ADDRESS))).toBe('broke off');
 		expect(failure(ADDRESS)).toBe('broke off');

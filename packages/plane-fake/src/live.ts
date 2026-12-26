@@ -91,7 +91,7 @@ export function until(http: PlaneHttp, stop?: AbortSignal): PlaneHttp {
 	return { request: open(http.request), listAll: open(http.listAll), upsert: open(http.upsert) };
 }
 
-/** An error whose message may be printed: it is made of constants, statuses and ids. */
+/** An error whose message may be printed: it is made of constants, statuses, ids and paths of this machine. */
 export class Told extends Error {
 	constructor(
 		message: string,

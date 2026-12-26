@@ -1,13 +1,21 @@
 // The script as the owner starts it: a process of its own, with the stand-in behind a port.
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { afterAll, describe, expect, test } from 'bun:test';
 
 import { loadApps, takesOf } from '../scripts/record.ts';
 import type { Tape } from '../src/index.ts';
-import { ADDRESS, KEY, LivePlane, served, SLUG } from './live-plane.ts';
+import { ADDRESS, KEY, LivePlane, PRIVATE, served, SLUG } from './live-plane.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'plane-fake-record-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -16,6 +24,13 @@ describe('the script', () => {
 	const repo = join(dir, 'repo');
 	const home = join(repo, 'apps/plane-small/test');
 	mkdirSync(home, { recursive: true });
+	/** The temporary directory of the script. */
+	const temporary = join(dir, 'tmp');
+	mkdirSync(temporary);
+	/** What a line says of the answers kept in `name`, once the directory of the run is written as `RUN`. */
+	const answers = (name: string) => `; what Plane answered: ${temporary}/RUN/${name}.json`;
+	const named = (lines: string[]) =>
+		lines.map((line) => line.replace(/\/plane-fake-failed-\w{6}\//, '/RUN/'));
 	const starter = join(dir, 'start.ts');
 	writeFileSync(
 		starter,
@@ -40,7 +55,12 @@ export const sets = [{ dir: import.meta.dir + '/recordings', scenarios: [${Objec
 
 	function start(script: string, env: Record<string, string>) {
 		const child = Bun.spawn([process.execPath, script], {
-			env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', ...env },
+			env: {
+				PATH: process.env.PATH ?? '',
+				HOME: process.env.HOME ?? '',
+				TMPDIR: temporary,
+				...env,
+			},
 			stdout: 'pipe',
 			stderr: 'pipe',
 		});
@@ -120,6 +140,41 @@ export const sets = [{ dir: import.meta.dir + '/recordings', scenarios: [${Objec
 		expect(tape.exchanges.map(({ status }) => status)).toEqual([200]);
 	}, 30_000);
 
+	test('the answers to the scenarios that failed are in one new directory, and none is a tape', async () => {
+		const plane = new LivePlane();
+		const { url, stop } = served(plane);
+		const fails = (request: string) =>
+			`await ${request}; if (w.identifier !== "MAIN") throw new Error("not as expected");`;
+		scenarios({
+			'it reads the members': fails('http.listAll("/members/")'),
+			'it reads the labels': fails('labels(http, w)'),
+		});
+		const recordings = join(home, 'recordings');
+		rmSync(recordings, { recursive: true, force: true });
+		const { code, lines } = await start(starter, envOf(url)).done();
+		await stop();
+		expect(code).toBe(1);
+		const files = lines.flatMap((line) => / what Plane answered: (.+)$/.exec(line)?.[1] ?? []);
+		expect(files).toHaveLength(2);
+		const [run] = files.map((file) => dirname(file));
+		expect(files).toEqual([`${run}/it-reads-the-members.json`, `${run}/it-reads-the-labels.json`]);
+		expect(dirname(run!)).toBe(temporary);
+		expect(readdirSync(run!).toSorted()).toEqual([
+			'it-reads-the-labels.json',
+			'it-reads-the-members.json',
+		]);
+		expect(existsSync(recordings)).toBe(false);
+		const texts = files.map((file) => readFileSync(file, 'utf8'));
+		const [members, labels] = texts.map((text) => JSON.parse(text) as Tape);
+		expect(members?.exchanges).toMatchObject([
+			{ path: '/members/', status: 200, answer: [{ id: members?.world.me, display_name: 'text' }] },
+		]);
+		expect(labels?.exchanges.map(({ path }) => path)).toEqual([
+			`/projects/${labels?.world.main}/labels/`,
+		]);
+		expect(PRIVATE.filter((word) => texts.join('').includes(word))).toEqual([]);
+	}, 30_000);
+
 	test('the key and the address are not printed', async () => {
 		const outputs: string[] = [];
 		const attempt = async (plane: LivePlane, env?: Record<string, string>) => {
@@ -159,13 +214,13 @@ export const sets = [{ dir: import.meta.dir + '/recordings', scenarios: [${Objec
 		const plane = new LivePlane();
 		const { code, lines } = await attempt(plane);
 		expect(code).toBe(1);
-		expect(lines.slice(2)).toEqual([
-			'failed: an answer in an error: not as expected at plane-scenarios.ts:3',
+		expect(named(lines.slice(2))).toEqual([
+			`failed: an answer in an error: not as expected at plane-scenarios.ts:3${answers('an-answer-in-an-error')}`,
 			'recorded: nobody waits for it',
 			'an error outside the scenarios',
 			'an error outside the scenarios',
 			'recorded: thrown in a timer',
-			'failed: a refused one: Plane answered 403 to GET /projects/:project/states/',
+			`failed: a refused one: Plane answered 403 to GET /projects/:project/states/${answers('a-refused-one')}`,
 			'2 of 4 scenarios are recorded',
 		]);
 		expect(plane.identifiers()).toEqual(['ROAD']);
@@ -210,10 +265,10 @@ export const sets = [{ dir: import.meta.dir + '/recordings', scenarios: [${Objec
 			const started = start(starter, envOf(url));
 			const { code, lines } = await started.done();
 			await stop();
-			expect(lines).toEqual([
+			expect(named(lines)).toEqual([
 				...plane.made.map((id) => `made the project ${id}`),
 				'stopping: the projects are removed first, it may take a few minutes',
-				'failed: asks many times: stopped',
+				`failed: asks many times: stopped${answers('asks-many-times')}`,
 				'0 of 2 scenarios are recorded',
 			]);
 			expect(code).toBe(1);
