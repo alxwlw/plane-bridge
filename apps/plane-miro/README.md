@@ -25,7 +25,8 @@ Everything that changes the board is done by the service through the Miro REST A
 service account; the front only reads the selection and calls the service with the user's id token.
 
 Hidden projects (`hiddenProjects`) are hidden completely: not offered, not found, never synced; a sticker converted
-before its project was hidden is refused (`unknown_project`).
+before its project was hidden is refused (`unknown_project`). Archived projects are not offered either, and the
+panel's search does not find their work items; changes of those work items still reach the cards already on a board.
 
 ## Compatibility
 

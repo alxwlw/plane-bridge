@@ -17,7 +17,9 @@ Phases 1 to 3 (this version; a bound thread and its work item are synced both wa
 - **1c, Discord to Plane.** The message commands `Create Plane work item` (opens a modal, creates the
   work item with `external_source=discord`, `external_id=<message id>`, replies in the channel) and
   `Add to work item` (adds a comment to a work item by key; a message can go to several work items, a repeat on
-  the same one adds nothing). Attachments go in as links.
+  the same one adds nothing). Attachments go in as links. In a channel without a project in the channel map (a
+  thread counts as its parent channel) the `Create Plane work item` form also asks for the project: it offers the
+  projects the server sees, archived ones left out, the first 25 by identifier.
 - **2, `/plane KEY`.** A slash command that answers in the channel with a public card of the work item
   (title, state, assignees, priority, link). A malformed key, an unknown key and a key of a hidden
   project get a private (ephemeral) reply; the last two look the same.
