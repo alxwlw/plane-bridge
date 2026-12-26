@@ -384,6 +384,29 @@ describe('clean', () => {
 	});
 });
 
+describe('the counters of a page', () => {
+	test('one is replaced only where Plane sent its kind', () => {
+		const raw = page([{ id: task }, { id: theirs }], {
+			count: '2',
+			total_count: null,
+			total_results: 'Jane',
+			total_pages: null,
+			next_page_results: null,
+			prev_page_results: 'no',
+		});
+		const got = answered(raw);
+		expect(got).toMatchObject({
+			count: 'text',
+			total_count: null,
+			total_results: 'text',
+			total_pages: null,
+			next_page_results: null,
+			prev_page_results: 'text',
+		});
+		expect(foreign(tapeOf(step({ answer: got })), allow).filter((t) => t === 'Jane')).toEqual([]);
+	});
+});
+
 describe('allowed', () => {
 	test('the constants of the scenario, what it sends and what Plane derives from it', () => {
 		const list = allowed(given, [

@@ -198,12 +198,18 @@ function stays(text: string, field: string, allow: Allowed): boolean {
 function counted(page: Row): Row {
 	const results = rowsIn(page);
 	if (results === null) return {};
-	const fields = Object.keys(page).map((name): [string, unknown] | null => {
-		if (COUNTERS.has(name)) return [name, results.length];
-		if (name === 'total_pages') return [name, 1];
-		return name === 'next_page_results' || name === 'prev_page_results' ? [name, false] : null;
-	});
-	return Object.fromEntries(fields.filter((field) => field !== null));
+	const ours = (name: string) => {
+		if (COUNTERS.has(name)) return results.length;
+		if (name === 'total_pages') return 1;
+		return name === 'next_page_results' || name === 'prev_page_results' ? false : undefined;
+	};
+	// Only where Plane sent the same kind: a null stays a null, a text goes by the rules of a text.
+	return Object.fromEntries(
+		Object.entries(page).flatMap(([name, sent]) => {
+			const value = ours(name);
+			return value !== undefined && typeof value === typeof sent ? [[name, value]] : [];
+		}),
+	);
 }
 
 /** Of every list: the rows with an id of `mine`, the ids of `mine`, and what is neither a row nor an id. */
