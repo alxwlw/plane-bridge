@@ -216,12 +216,11 @@ export function createHandler(deps: HandlerDeps): (req: Request) => Promise<Resp
 		const nowSeconds = Math.floor(deps.now() / 1000);
 		switch (url.pathname) {
 			case '/plane/setup': {
-				const tenant = tenantOf();
-				if (tenant === undefined) return text(404, 'not found');
-				return planeSetupRedirect({
-					planeUrl: config.planeUrl,
-					publicUrl: config.publicUrl,
-					clientId: tenant.auth.clientId,
+				const { planeUrl, publicUrl, tenants } = config;
+				return planeSetupRedirect(url, {
+					planeUrl,
+					publicUrl,
+					tenants,
 					scopes: PLANE_HOOKS_SCOPES,
 				});
 			}

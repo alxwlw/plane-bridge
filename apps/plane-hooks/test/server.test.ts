@@ -3,6 +3,7 @@ import { describeError } from '@alxwlw/plane-kit/log';
 import { describe, expect, test } from 'bun:test';
 
 import type { IncidentResult } from '../src/incident.ts';
+import { PLANE_HOOKS_SCOPES } from '../src/plane.ts';
 import { MAX_BODY_BYTES } from '../src/server.ts';
 import { fixtureBytes } from './fixtures.ts';
 import {
@@ -164,9 +165,13 @@ describe('страницы установки', () => {
 		expect(location.searchParams.get('redirect_uri')).toBe(
 			'https://hooks.example.com/plane/oauth/callback',
 		);
-		expect(location.searchParams.get('scope')?.split(' ')).toContain('projects.work_items:write');
-		for (const query of ['?tenant=nobody', '']) {
-			expect((await w.handler(new Request(`${BASE}/plane/setup${query}`))).status).toBe(404);
+		expect(location.searchParams.get('scope')).toBe(PLANE_HOOKS_SCOPES.join(' '));
+		for (const query of ['?tenant=nobody', '?tenant=', '']) {
+			const missing = await w.handler(new Request(`${BASE}/plane/setup${query}`));
+			expect(missing.status).toBe(404);
+			expect(await missing.text()).toBe('not found');
+			expect(missing.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+			expect(missing.headers.get('x-content-type-options')).toBe('nosniff');
 		}
 		expect(
 			(await w.handler(new Request(`${BASE}/plane/setup?tenant=acme`, { method: 'POST' }))).status,

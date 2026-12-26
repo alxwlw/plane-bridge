@@ -4,6 +4,7 @@ import { planeWebhook } from '@alxwlw/plane-app/webhook';
 import type { LogEntry } from '@alxwlw/plane-kit/log';
 import { describe, expect, test } from 'bun:test';
 
+import { PLANE_SCOPES } from '../src/config.ts';
 import { parsePlaneDelivery } from '../src/plane/webhook.ts';
 import { createHandler } from '../src/server.ts';
 import { Store } from '../src/store.ts';
@@ -90,7 +91,15 @@ describe('маршруты установки приложения', () => {
 		const { handler, logs } = build();
 		const setup = await handler(new Request('http://x/plane/setup?tenant=acme'));
 		expect(setup.status).toBe(302);
-		expect(setup.headers.get('location')).toContain('/auth/o/authorize-app/?client_id=');
+		const location = new URL(setup.headers.get('location')!);
+		expect(location.origin + location.pathname).toBe(
+			'https://plane.example.com/auth/o/authorize-app/',
+		);
+		expect(location.searchParams.get('client_id')).toBe('client&id');
+		expect(location.searchParams.get('redirect_uri')).toBe(
+			'https://plane-discord.example.com/plane/oauth/callback',
+		);
+		expect(location.searchParams.get('scope')).toBe(PLANE_SCOPES.join(' '));
 		const missing = await handler(new Request('http://x/plane/setup?tenant=nobody'));
 		expect(missing.status).toBe(404);
 		const callback = await handler(
