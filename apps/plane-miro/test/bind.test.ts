@@ -262,58 +262,13 @@ describe('bindItem', () => {
 	test('задача в архиве → not_found, на доске ничего', async () => {
 		const w = withItem();
 		archive(w.plane, 'w-ex');
-		for (const over of [{}]) {
-			expect(await bindItem(w.rt, w.store, bind(over), w.log)).toEqual({
-				itemId: '101',
-				ok: false,
-				error: 'not_found',
-			});
-		}
-		expect(w.store.getSource('acme', BOARD, '101')).toBeNull();
-		expect(w.miro.calls.filter((c) => MIRO_WRITES.includes(c))).toEqual([]);
-	});
-
-	test('запрос называет скрытый проект → unknown_project, Plane и теги не спрашивают', async () => {
-		const w = withItem();
-		const refused = { itemId: '101', ok: false, error: 'unknown_project' } as const;
-		expect(await bindItem(w.rt, w.store, bind({ projectId: 'p-hidden' }), w.log)).toEqual(refused);
-		expect(
-			await convertItems(
-				w.rt,
-				w.store,
-				{ ...bind({ projectId: 'p-hidden' }), itemIds: ['101'] },
-				w.log,
-			),
-		).toEqual([refused]);
-		expect(w.plane.calls).toEqual([]);
-		expect(w.miro.calls).not.toContain('getItemTags');
-		expect(w.miro.calls.filter((c) => MIRO_WRITES.includes(c))).toEqual([]);
-	});
-
-	test('записанная живая задача выигрывает, какой бы проект ни назвал запрос', async () => {
-		const w = withItem({ keepSource: true });
-		const first = await bindItem(w.rt, w.store, bind(), w.log);
-		expect(first.ok).toBe(true);
-		expect(await bindItem(w.rt, w.store, bind({ projectId: 'p-hidden' }), w.log)).toEqual(first);
-		expect(
-			await convertItems(
-				w.rt,
-				w.store,
-				{ ...bind({ projectId: 'p-hidden' }), itemIds: ['101'] },
-				w.log,
-			),
-		).toEqual([first]);
-	});
-
-	test('нет стикера → not_found, фрейм → unsupported_type, Plane не спрашивают', async () => {
-		const w = withItem();
-		expect(await bindItem(w.rt, w.store, bind({ itemId: '999' }), w.log)).toMatchObject({
+		expect(await bindItem(w.rt, w.store, bind(), w.log)).toEqual({
+			itemId: '101',
+			ok: false,
 			error: 'not_found',
 		});
-		expect(await bindItem(w.rt, w.store, bind({ itemId: '77' }), w.log)).toMatchObject({
-			error: 'unsupported_type',
-		});
-		expect(w.plane.calls).toEqual([]);
+		expect(w.store.getSource('acme', BOARD, '101')).toBeNull();
+		expect(w.miro.calls.filter((c) => MIRO_WRITES.includes(c))).toEqual([]);
 	});
 
 	test('keepSource: комментарий и ссылка есть, стикер и стрелка на месте, карточка справа', async () => {

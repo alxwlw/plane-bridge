@@ -4,10 +4,12 @@ import { describe, expect, test } from 'bun:test';
 
 import type { PlaneAuth } from '../src/plane/auth.ts';
 import { PlaneClient } from '../src/plane/client.ts';
+import { FakePlane } from './fake-plane.ts';
 import { apiFixture } from './fixtures.ts';
+import { seedItem } from './world.ts';
 
-type Reply = { status: number; body?: unknown; raw?: string };
-type Call = { url: string; method: string; headers: Record<string, string>; body: unknown };
+type Reply = { status: number; body?: unknown };
+type Call = { url: string; headers: Record<string, string> };
 
 const ROOT = 'https://plane.test/api/v1/workspaces/example-ws';
 
@@ -20,15 +22,10 @@ const auth: PlaneAuth = {
 function stub(replies: Reply[]) {
 	const calls: Call[] = [];
 	const fetch = async (url: string, init: RequestInit): Promise<Response> => {
-		calls.push({
-			url,
-			method: init.method ?? 'GET',
-			headers: init.headers as Record<string, string>,
-			body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined,
-		});
+		calls.push({ url, headers: init.headers as Record<string, string> });
 		const reply = replies.shift();
 		if (!reply) throw new Error(`unexpected request ${init.method} ${url}`);
-		const text = reply.raw ?? (reply.body === undefined ? '' : JSON.stringify(reply.body));
+		const text = reply.body === undefined ? '' : JSON.stringify(reply.body);
 		return new Response(text, { status: reply.status });
 	};
 	const http = planeHttp({
@@ -62,10 +59,14 @@ const workItemRow = {
 };
 const link = { url: 'https://miro.com/app/board/uXjVexample1=/', title: 'Miro: Доска' };
 
-// Most of the client is held by test/plane-contract.test.ts: the shared scenarios and those of this application. They
-// leave a 404 of a read by id loose (the tests of an archived work item hold it: bind, card and links) and assert neither
-// the identifier, name and `archived_at` of a project nor the display name and picture of a member: those are here, with
-// rows and answers no recording has.
+// Most of the client is held by test/plane-contract.test.ts: the shared scenarios and those of this application. What
+// they leave loose:
+// - a 404 of a read by id: the tests of an archived work item hold it (bind, card and links);
+// - the identifier of a project against its name, which are equal on the tape; its name and `archived_at`;
+// - the display name of a member, asserted only as not blank, and the picture;
+// - botUserId, which no scenario asks for;
+// - the choice among several comments or links: a scenario has one where it matters.
+// The rest of this file holds these, and rows and answers no recording has.
 describe('PlaneClient: запись', () => {
 	test('updateDescription: 404 → PlaneApiError, а не тихий успех', async () => {
 		const { client } = stub([{ status: 404 }]);
@@ -200,6 +201,40 @@ describe('PlaneClient: чтение', () => {
 			{ id: 'u5', displayName: 'ed', avatarUrl: '/media/e.png' },
 		]);
 		expect(calls[1]?.url).toBe(`${ROOT}/members/?per_page=100`);
+	});
+});
+
+describe('PlaneClient: one row among several', () => {
+	const seeded = () => {
+		const plane = new FakePlane();
+		plane.server.addProject({ id: 'p1', identifier: 'LAB' });
+		seedItem(plane, 'w1');
+		return plane;
+	};
+
+	test('findCommentByExternalId gives the id of the comment that carries the external id', async () => {
+		const plane = seeded();
+		for (const [id, externalId] of [
+			['c-before', 'before'],
+			['c-mine', 'mine'],
+			['c-none', null],
+		] as const)
+			plane.server.addComment({
+				id,
+				issue: 'w1',
+				external_source: 'miro',
+				external_id: externalId,
+			});
+		expect(await plane.findCommentByExternalId('p1', 'w1', 'miro', ['mine'])).toEqual({
+			id: 'c-mine',
+		});
+	});
+
+	test('createLink finds a repeated url among the links of the work item', async () => {
+		const plane = seeded();
+		const at = (n: number) => ({ url: `https://example.com/${n}`, title: `${n}` });
+		for (const n of [1, 2, 3]) expect(await plane.createLink('p1', 'w1', at(n))).toBe('created');
+		expect(await plane.createLink('p1', 'w1', at(2))).toBe('exists');
 	});
 });
 

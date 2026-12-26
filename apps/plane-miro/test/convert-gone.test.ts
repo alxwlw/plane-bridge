@@ -1,4 +1,5 @@
 // The sticker's recorded work item is no longer there: the conversion makes a new one in the recorded project.
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
 import { convertItems, type ConvertRequest } from '../src/convert.ts';
@@ -52,14 +53,34 @@ describe('convertItems: the recorded item is gone', () => {
 	};
 	const remove = (w: ReturnType<typeof world>) => void w.plane.server.items.delete('fake-w-1');
 
-	test.failing('задача удалена → новая в записанном проекте (DX-330)', () => recreated(remove));
+	test.failing('a deleted item is made again in the recorded project (DX-330)', () =>
+		recreated(remove),
+	);
 
 	// Plane refuses the read of a deleted item (DX-330); the rule is what follows a read that finds none.
-	test('источник есть, чтение задачи отвечает «нет», в запросе другой проект → новая задача в записанном проекте, источник и карточка новые', () =>
+	test('after a read that finds no item: a new item in the recorded project, with a new source and card', () =>
 		recreated((w) => {
 			remove(w);
 			const read = w.plane.getWorkItem.bind(w.plane);
 			w.plane.getWorkItem = async (projectId, workItemId) =>
 				workItemId === 'fake-w-1' ? null : read(projectId, workItemId);
 		}));
+
+	test('the new item is the source before its first read: a failed read leaves it recorded', async () => {
+		const w = world({ keepSource: true });
+		await convertItems(w.rt, w.store, req(['101']), w.log);
+		remove(w);
+		// the recorded item is not found, and the read of the new one fails
+		w.plane.getWorkItem = async (_projectId, workItemId) => {
+			if (workItemId === 'fake-w-1') return null;
+			throw new PlaneApiError(503, 'GET', '/x');
+		};
+		expect((await convertItems(w.rt, w.store, req(['101']), w.log))[0]).toMatchObject({
+			error: 'plane_failed',
+		});
+		expect(w.store.getSource('acme', BOARD, '101')).toMatchObject({
+			workItemId: 'fake-w-2',
+			key: '',
+		});
+	});
 });

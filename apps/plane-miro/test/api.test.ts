@@ -192,7 +192,7 @@ describe('GET /miro/api/search', () => {
 
 	test('текстовый поиск: не больше 20 результатов', async () => {
 		const w = setup();
-		// Plane itself answers at most ten, so the answer of the search is given here.
+		// The fake answers at most ten (a rule no recording holds), so the answer of the search is given here.
 		w.plane.searchWorkItems = async () =>
 			Array.from({ length: 25 }, (_, i) => ({
 				id: `w-${i}`,
