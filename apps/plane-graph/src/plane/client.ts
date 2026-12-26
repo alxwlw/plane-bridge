@@ -1,4 +1,5 @@
-import { isRow, num, optStr, path, type PlaneHttp, type Row, str } from '@alxwlw/plane-app/http';
+import { num, optStr, path, type PlaneHttp, type Row, str } from '@alxwlw/plane-app/http';
+import { isRecord } from '@alxwlw/plane-kit/record';
 
 import type {
 	Edge,
@@ -41,7 +42,7 @@ const STATE_GROUPS: ReadonlySet<string> = new Set<StateGroup>([
  * pair is ordered by id. Every other key (duplicate, start_*, finish_*) is dropped. No duplicate edges.
  */
 export function parseRelations(itemId: string, body: unknown): Edge[] {
-	if (!isRow(body)) throw new Error('Plane relations: unexpected shape');
+	if (!isRecord(body)) throw new Error('Plane relations: unexpected shape');
 	const list = (key: string): string[] => {
 		const value = body[key];
 		if (value === undefined) return [];
@@ -150,7 +151,7 @@ function descriptionOf(row: Row): string {
 function labelIdsOf(labels: unknown): string[] {
 	if (!Array.isArray(labels)) throw new Error('Plane response: "labels" is not a list of ids');
 	return labels.map((l: unknown) => {
-		const id: unknown = isRow(l) ? l.id : l;
+		const id: unknown = isRecord(l) ? l.id : l;
 		if (typeof id !== 'string' || id === '')
 			throw new Error('Plane response: "labels" is not a list of ids');
 		return id;
@@ -171,7 +172,7 @@ function sequenceIdOf(row: Row): number {
 }
 
 function itemRow(value: unknown): ItemRow {
-	const row = isRow(value) ? value : {};
+	const row = isRecord(value) ? value : {};
 	const sequenceId = sequenceIdOf(row);
 	const parent = row.parent;
 	if (parent !== null && parent !== undefined && (typeof parent !== 'string' || parent === ''))

@@ -1,4 +1,5 @@
 import { DEFAULT_LOCALE, type Locale, LOCALES } from '@alxwlw/plane-kit/locale';
+import { isRecord } from '@alxwlw/plane-kit/record';
 
 import {
 	type Env,
@@ -8,7 +9,6 @@ import {
 	Problems,
 	type Value,
 } from './config-read.ts';
-import { isRow } from './http.ts';
 
 export type { Env, EnvReader, Shape, Value } from './config-read.ts';
 
@@ -59,7 +59,7 @@ class Tenant extends JsonValue implements TenantReader {
 	) {
 		super(problems, path, value);
 		// The id as written: one in the wrong case still names its variables, so one run reports them all.
-		const id = isRow(value) ? value.id : undefined;
+		const id = isRecord(value) ? value.id : undefined;
 		this.env = env.scope(typeof id === 'string' ? id : '');
 		this.#workspaceIds = workspaceIds;
 	}
@@ -163,7 +163,7 @@ function tenantsOf(
 		problems.wrong(variable, `cannot be read as JSON: ${path}`);
 		return [];
 	}
-	if (!isRow(root) || !Array.isArray(root.tenants) || Object.keys(root).length !== 1) {
+	if (!isRecord(root) || !Array.isArray(root.tenants) || Object.keys(root).length !== 1) {
 		problems.wrong('tenants file', 'must be an object {"tenants": [...]}');
 		return [];
 	}

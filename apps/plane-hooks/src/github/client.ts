@@ -1,6 +1,5 @@
 import type { Fetch } from '@alxwlw/plane-app';
-
-import { isRecord } from '../payload.ts';
+import { isRecord } from '@alxwlw/plane-kit/record';
 
 export type Pull = {
 	repo: string; // owner/name

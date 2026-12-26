@@ -1,9 +1,10 @@
 import { esc, link, p, truncate, utc } from '@alxwlw/plane-kit/html';
+import { isRecord } from '@alxwlw/plane-kit/record';
 
 import type { PriorityTable } from './config.ts';
 import type { Messages } from './i18n.ts';
 import type { IncidentSignal, LineMark } from './incident.ts';
-import { BadPayload, isRecord, isTimestamp, optString, stringMap } from './payload.ts';
+import { BadPayload, isTimestamp, optString, stringMap } from './payload.ts';
 
 const TITLE_MAX = 200;
 

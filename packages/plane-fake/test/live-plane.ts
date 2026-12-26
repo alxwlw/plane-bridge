@@ -2,7 +2,8 @@
 // here is what only a live Plane has: ids that are UUIDs, the routes that set the stage, a project, a work item and a
 // person that are none of the run's business, and fields nobody asked for with their names in them. All of it is made up.
 import type { Fetch } from '@alxwlw/plane-app';
-import { isRow, type Row } from '@alxwlw/plane-app/http';
+import { type Row } from '@alxwlw/plane-app/http';
+import { isRecord } from '@alxwlw/plane-kit/record';
 
 import { type ItemRow, PlaneServer } from '../src/index.ts';
 import { stripped } from '../src/routes/items.ts';
@@ -275,7 +276,7 @@ export class LivePlane {
 	/** The answer as a live Plane gives it: every row with fields that name people, every page with its counters. */
 	#dressed(value: unknown): unknown {
 		if (Array.isArray(value)) return value.map((element) => this.#dressed(element));
-		if (!isRow(value)) return value;
+		if (!isRecord(value)) return value;
 		const row = Object.fromEntries(
 			Object.entries(value).map(([name, field]) => [name, this.#dressed(field)]),
 		);

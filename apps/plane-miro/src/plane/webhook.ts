@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 
 import { BadDelivery, obj, type PlaneDelivery, str } from '@alxwlw/plane-app/webhook';
+import { isRecord } from '@alxwlw/plane-kit/record';
 
 export type WorkItemSnapshot = {
 	id: string;
@@ -35,7 +36,6 @@ export type PlaneEvent =
 	  };
 
 type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 function htmlOrNull(v: unknown, where: string): string | null {
 	if (v === null || v === undefined) return null;
@@ -46,7 +46,7 @@ function htmlOrNull(v: unknown, where: string): string | null {
 function ids(v: unknown, where: string, objects: boolean): string[] {
 	if (!Array.isArray(v)) throw new BadDelivery(`${where} is not an array`);
 	return (v as unknown[]).map((entry) => {
-		const id = objects ? (isObj(entry) ? entry.id : undefined) : entry;
+		const id = objects ? (isRecord(entry) ? entry.id : undefined) : entry;
 		if (typeof id !== 'string' || id === '') throw new BadDelivery(`${where} has a bad entry`);
 		return id;
 	});
@@ -96,7 +96,7 @@ export function parsePlaneDelivery(delivery: PlaneDelivery): PlaneEvent | null {
 	if (event === 'issue' && action === 'deleted') {
 		// Probe 2026-10-26: one delivery, data = {id}, activity.field = "issue". Plane sends the removal of a link,
 		// attachment, module, cycle or reaction the same way, with another field: those leave the work item alive.
-		if (!isObj(body.activity) || body.activity.field !== 'issue') return null;
+		if (!isRecord(body.activity) || body.activity.field !== 'issue') return null;
 		const workItemId = str(obj(body, 'data', 'body'), 'id', 'data');
 		return {
 			kind: 'workitem.deleted',

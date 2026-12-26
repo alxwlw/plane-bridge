@@ -1,6 +1,8 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-import { BadPayload, isRecord, optString } from '../payload.ts';
+import { isRecord } from '@alxwlw/plane-kit/record';
+
+import { BadPayload, optString } from '../payload.ts';
 import type { Deployment, DeploymentState, Pull } from './client.ts';
 
 export type PullAction =

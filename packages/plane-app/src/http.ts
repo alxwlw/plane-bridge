@@ -1,11 +1,9 @@
 import { SlidingWindow } from '@alxwlw/plane-kit/rate';
+import { isRecord } from '@alxwlw/plane-kit/record';
 
 import type { Fetch, PlaneAuth } from './auth.ts';
 
 export type Row = Record<string, unknown>;
-
-export const isRow = (value: unknown): value is Row =>
-	typeof value === 'object' && value !== null && !Array.isArray(value);
 
 declare const encoded: unique symbol;
 
@@ -57,7 +55,7 @@ export function planeFailure(error: unknown): { status?: number; reason?: string
 
 /** A network failure has a string `code`; a timeout's is a number, so its name says what happened. */
 function reasonOf(error: unknown): string | undefined {
-	if (isRow(error) && typeof error.code === 'string' && error.code !== '') return error.code;
+	if (isRecord(error) && typeof error.code === 'string' && error.code !== '') return error.code;
 	// A DOMException is an Error too.
 	return error instanceof Error ? error.name : undefined;
 }
@@ -161,10 +159,10 @@ export function planeHttp(opts: {
 			const q: Record<string, string> = { ...query, per_page: String(pageSize) };
 			if (cursor !== null) q.cursor = cursor;
 			const res = await request('GET', route, { query: q });
-			if (Array.isArray(res.body)) return [...out, ...res.body.filter(isRow)];
-			if (!isRow(res.body) || !Array.isArray(res.body.results))
+			if (Array.isArray(res.body)) return [...out, ...res.body.filter(isRecord)];
+			if (!isRecord(res.body) || !Array.isArray(res.body.results))
 				throw new Error(`Plane GET ${route}: unexpected list shape`);
-			out.push(...res.body.results.filter(isRow));
+			out.push(...res.body.results.filter(isRecord));
 			if (res.body.next_page_results !== true) return out;
 			const next = res.body.next_cursor;
 			if (typeof next !== 'string' || next === '' || seen.has(next))
@@ -184,14 +182,14 @@ export function planeHttp(opts: {
 }
 
 export function str(row: unknown, key: string): string {
-	const found = isRow(row) ? row[key] : undefined;
+	const found = isRecord(row) ? row[key] : undefined;
 	if (typeof found !== 'string' || found === '')
 		throw new Error(`Plane response: no string field "${key}"`);
 	return found;
 }
 
 export function optStr(row: unknown, key: string): string | null {
-	const found = isRow(row) ? row[key] : undefined;
+	const found = isRecord(row) ? row[key] : undefined;
 	return typeof found === 'string' && found !== '' ? found : null;
 }
 
@@ -201,7 +199,7 @@ export function optStr(row: unknown, key: string): string | null {
  * dropped; a missing field or one that is not a list is an empty list.
  */
 export function refIds(row: unknown, key: string): string[] {
-	const found = isRow(row) ? row[key] : undefined;
+	const found = isRecord(row) ? row[key] : undefined;
 	if (!Array.isArray(found)) return [];
 	return found
 		.map((ref: unknown) => (typeof ref === 'string' && ref !== '' ? ref : optStr(ref, 'id')))
@@ -210,7 +208,7 @@ export function refIds(row: unknown, key: string): string[] {
 
 /** A finite number, or a numeric string: a Plane instance (Commercial v3.3.0) sends a state's `sequence` as "15000". */
 export function num(row: unknown, key: string): number {
-	let found = isRow(row) ? row[key] : undefined;
+	let found = isRecord(row) ? row[key] : undefined;
 	// Number('') is 0: a blank string is not a number.
 	if (typeof found === 'string' && found.trim() !== '') found = Number(found);
 	if (typeof found !== 'number' || !Number.isFinite(found))

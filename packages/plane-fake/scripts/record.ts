@@ -18,7 +18,8 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import type { Fetch } from '@alxwlw/plane-app';
-import { isRow, optStr, path, type PlaneHttp, planeHttp, str } from '@alxwlw/plane-app/http';
+import { optStr, path, type PlaneHttp, planeHttp, str } from '@alxwlw/plane-app/http';
+import { isRecord } from '@alxwlw/plane-kit/record';
 import { Glob } from 'bun';
 
 import { type Allowed, allowed, clean } from '../src/clean.ts';
@@ -225,7 +226,7 @@ function keeper(): (file: string, tape: Tape) => string {
 /** What Plane says of itself without a key. */
 async function editionOf(http: PlaneHttp): Promise<Tape['recorded']> {
 	const { body } = await http.request('GET', path`/api/instances/`, { base: 'origin' });
-	const instance = isRow(body) ? body.instance : undefined;
+	const instance = isRecord(body) ? body.instance : undefined;
 	return {
 		edition: str(instance, 'edition'),
 		version: str(instance, 'current_version'),

@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import type { Fetch } from '@alxwlw/plane-app';
-import { isRow, type PlaneHttp } from '@alxwlw/plane-app/http';
+import { type PlaneHttp } from '@alxwlw/plane-app/http';
+import { isRecord } from '@alxwlw/plane-kit/record';
 
 import type { World } from './scenario.ts';
 import { apiPath, httpOver, kindOf, PlaneServer, saying } from './server.ts';
@@ -162,8 +163,8 @@ function misfits(at: string, value: unknown, recorded: readonly unknown[]): stri
 			return [`${at} has ${value.length} elements, recorded ${oneOf(lengths)}`];
 		return value.flatMap((element, i) => misfits(`${at}[${i}]`, element, lists.flat()));
 	}
-	if (!isRow(value)) return [];
-	const rows = recorded.filter(isRow);
+	if (!isRecord(value)) return [];
+	const rows = recorded.filter(isRecord);
 	return Object.entries(value).flatMap(([name, field]) => {
 		const fields = rows.filter((row) => Object.hasOwn(row, name)).map((row) => row[name]);
 		return fields.length === 0

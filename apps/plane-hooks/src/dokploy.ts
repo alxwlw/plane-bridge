@@ -1,12 +1,13 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 
 import { esc, link, p, truncate } from '@alxwlw/plane-kit/html';
+import { isRecord } from '@alxwlw/plane-kit/record';
 
 import type { Tenant } from './config.ts';
 import type { GitHubApi } from './github/client.ts';
 import { type Messages, messages } from './i18n.ts';
 import type { IncidentReport, IncidentSignal } from './incident.ts';
-import { BadPayload, isRecord, optString } from './payload.ts';
+import { BadPayload, optString } from './payload.ts';
 import type { Rollout } from './rollout.ts';
 
 /** GitHub rejects a deployment description over 140 characters. */

@@ -1,5 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 
+import { isRecord } from '@alxwlw/plane-kit/record';
+
 import type { TenantConfig } from './config.ts';
 import type { AgentRunIn } from './contract.ts';
 
@@ -24,8 +26,6 @@ export function agentKeyOk(t: TenantConfig, req: Request): boolean {
 
 const KINDS: readonly string[] = ['batch', 'daily', 'first'];
 
-const isObject = (v: unknown): v is Record<string, unknown> =>
-	typeof v === 'object' && v !== null && !Array.isArray(v);
 const isText = (v: unknown): v is string => typeof v === 'string' && v !== '';
 /** Canonical ISO UTC only: marks are ordered by these strings as text. */
 const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
@@ -41,7 +41,7 @@ function rows<F extends string>(
 	if (!Array.isArray(value)) return { error: name };
 	const out: Record<F, string>[] = [];
 	for (const [i, row] of value.entries()) {
-		if (!isObject(row)) return { error: `${name}[${i}]` };
+		if (!isRecord(row)) return { error: `${name}[${i}]` };
 		const copy = {} as Record<F, string>;
 		for (const field of fields) {
 			const v = row[field];
@@ -55,7 +55,7 @@ function rows<F extends string>(
 
 /** The first invalid field of an agent run, by path (`relationsAdded[0].fromId`); unknown fields are dropped. */
 export function parseAgentRun(body: unknown): AgentRunIn | { error: string } {
-	if (!isObject(body)) return { error: 'body' };
+	if (!isRecord(body)) return { error: 'body' };
 	const { runId, kind, startedAt, finishedAt, skipped, costUsd } = body;
 	if (!isText(runId)) return { error: 'runId' };
 	if (typeof kind !== 'string' || !KINDS.includes(kind)) return { error: 'kind' };

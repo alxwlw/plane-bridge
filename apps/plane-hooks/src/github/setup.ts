@@ -3,10 +3,11 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Fetch } from '@alxwlw/plane-app';
 import { esc } from '@alxwlw/plane-kit/html';
 import { DEFAULT_LOCALE } from '@alxwlw/plane-kit/locale';
+import { isRecord } from '@alxwlw/plane-kit/record';
 
 import type { Tenant } from '../config.ts';
 import { messages } from '../i18n.ts';
-import { isRecord, optString } from '../payload.ts';
+import { optString } from '../payload.ts';
 
 const STATE_TTL_SECONDS = 3600;
 const NAME_MAX = 16;

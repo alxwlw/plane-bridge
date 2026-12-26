@@ -1,3 +1,5 @@
+import { isRecord } from '@alxwlw/plane-kit/record';
+
 import type { Fetch } from '../plane/auth.ts';
 
 export type MiroItem = {
@@ -80,7 +82,6 @@ export class MiroNotConnected extends Error {
 }
 
 type Rec = Record<string, unknown>;
-const isRecord = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
 const recOf = (v: unknown): Rec => (isRecord(v) ? v : {});
 const strOf = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 const numOf = (v: unknown): number | null =>

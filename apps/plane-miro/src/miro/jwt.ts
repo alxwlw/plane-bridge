@@ -1,5 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
+import { isRecord } from '@alxwlw/plane-kit/record';
+
 export type MiroIdentity = { teamId: string; userId: string };
 
 const B64URL = /^[A-Za-z0-9_-]+$/;
@@ -8,9 +10,7 @@ function json(part: string): Record<string, unknown> | null {
 	if (!B64URL.test(part)) return null;
 	try {
 		const v: unknown = JSON.parse(Buffer.from(part, 'base64url').toString('utf8'));
-		return typeof v === 'object' && v !== null && !Array.isArray(v)
-			? (v as Record<string, unknown>)
-			: null;
+		return isRecord(v) ? v : null;
 	} catch {
 		return null;
 	}

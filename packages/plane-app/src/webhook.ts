@@ -2,6 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 import { readBounded } from '@alxwlw/plane-kit/body';
 import type { Log } from '@alxwlw/plane-kit/log';
+import { isRecord } from '@alxwlw/plane-kit/record';
 
 import type { Deliveries } from './deliveries.ts';
 
@@ -24,9 +25,6 @@ export type PlaneDelivery = {
 /** A verified delivery that does not have the documented shape. Messages name fields, never values. */
 export class BadDelivery extends Error {}
 
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
-
 function parseJson(raw: string): unknown {
 	try {
 		return JSON.parse(raw);
@@ -39,7 +37,7 @@ const digest = (text: string): string =>
 	createHash('sha256').update(text).digest('hex').slice(0, 32);
 
 function toDelivery(tenant: string, headers: Headers, raw: string, body: unknown): PlaneDelivery {
-	if (!isObj(body)) throw new BadDelivery('body is not an object');
+	if (!isRecord(body)) throw new BadDelivery('body is not an object');
 	const { event, action } = body;
 	if (typeof event !== 'string' || typeof action !== 'string')
 		throw new BadDelivery('event or action is not a string');
@@ -69,7 +67,7 @@ export function obj(
 	where: string,
 ): Record<string, unknown> {
 	const v = parent[key];
-	if (!isObj(v)) throw new BadDelivery(`${where}.${key} is not an object`);
+	if (!isRecord(v)) throw new BadDelivery(`${where}.${key} is not an object`);
 	return v;
 }
 
@@ -177,7 +175,7 @@ export function planeWebhook<E extends { kind: string; eventKey: string }>(opts:
 		// workspace_id is read before verification only to pick the tenants.
 		const body = parseJson(raw);
 		const workspaceId =
-			isObj(body) && typeof body.workspace_id === 'string' ? body.workspace_id : null;
+			isRecord(body) && typeof body.workspace_id === 'string' ? body.workspace_id : null;
 		const tenants = workspaceId === null ? undefined : byWorkspace.get(workspaceId.toLowerCase());
 		if (!tenants) return rejected('unknown_workspace', { workspaceId: workspaceId?.slice(0, 64) });
 		const signature = req.headers.get('x-plane-signature');

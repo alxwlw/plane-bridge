@@ -1,4 +1,5 @@
 import type { Log } from '@alxwlw/plane-kit/log';
+import { isRecord } from '@alxwlw/plane-kit/record';
 
 export const INTENTS = { GUILDS: 1, GUILD_MESSAGES: 512, MESSAGE_CONTENT: 32768 } as const;
 
@@ -38,8 +39,6 @@ const FATAL_CLOSE: ReadonlyMap<number, string> = new Map([
 
 type Frame = { op: number; d?: unknown; s?: number | null; t?: string | null };
 
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-	typeof v === 'object' && v !== null && !Array.isArray(v);
 /** True for an absolute ws:/wss: URL: anything else makes `new WebSocket` throw on every retry. */
 const isWebSocketUrl = (v: string): boolean => {
 	if (!URL.canParse(v)) return false;

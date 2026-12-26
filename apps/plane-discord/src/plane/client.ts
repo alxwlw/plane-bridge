@@ -1,6 +1,5 @@
 import { installationBot } from '@alxwlw/plane-app';
 import {
-	isRow,
 	num,
 	optStr,
 	path,
@@ -9,6 +8,7 @@ import {
 	str,
 	type Upsert,
 } from '@alxwlw/plane-app/http';
+import { isRecord } from '@alxwlw/plane-kit/record';
 
 export type ProjectSummary = { id: string; identifier: string; name: string; archived: boolean };
 export type StateSummary = { id: string; name: string; group: string };
@@ -220,7 +220,7 @@ export class PlaneClient implements PlaneApi {
 /** A single item carries label objects with an `id`, a list carries ids; both are read. */
 function labelIds(value: unknown): string[] | null {
 	if (!Array.isArray(value)) return null;
-	const ids = value.map((label: unknown) => (isRow(label) ? label.id : label));
+	const ids = value.map((label: unknown) => (isRecord(label) ? label.id : label));
 	return ids.every((id): id is string => typeof id === 'string' && id !== '') ? ids : null;
 }
 
@@ -234,6 +234,6 @@ function workItem(value: unknown): WorkItem {
 		assignees: refIds(value, 'assignees'),
 		priority: str(value, 'priority'),
 		descriptionHtml: optStr(value, 'description_html'),
-		labels: labelIds(isRow(value) ? value.labels : undefined),
+		labels: labelIds(isRecord(value) ? value.labels : undefined),
 	};
 }

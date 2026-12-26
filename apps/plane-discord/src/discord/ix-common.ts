@@ -3,6 +3,7 @@ import { PlaneApiError, planeFailure } from '@alxwlw/plane-app/http';
 import { esc, link, truncate } from '@alxwlw/plane-kit/html';
 import { workItemUrl } from '@alxwlw/plane-kit/links';
 import type { Log } from '@alxwlw/plane-kit/log';
+import { isRecord } from '@alxwlw/plane-kit/record';
 
 import { type Messages, messages } from '../i18n.ts';
 import { PlaneAuthError } from '../plane/auth.ts';
@@ -24,8 +25,7 @@ export const isThreadType = (type: unknown): boolean =>
 	type === CHANNEL.PRIVATE_THREAD;
 
 export type Rec = Record<string, unknown>;
-export const rec = (value: unknown): Rec | null =>
-	typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Rec) : null;
+export const rec = (value: unknown): Rec | null => (isRecord(value) ? value : null);
 export const own = (obj: Rec | null, key: string): unknown =>
 	obj !== null && Object.hasOwn(obj, key) ? obj[key] : undefined;
 export const str = (value: unknown): string | null =>

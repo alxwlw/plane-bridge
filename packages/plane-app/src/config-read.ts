@@ -1,7 +1,9 @@
 // The readers behind `config.ts`, internal to the package. A failed read is recorded and gives back a stub of its type,
 // so that one run finds every problem; `planeConfig` throws when there is one. Only the stubs of the silent reader that
 // `EnvReader.scope` describes can get out.
-import { isRow, type Row } from './http.ts';
+import { isRecord } from '@alxwlw/plane-kit/record';
+
+import { type Row } from './http.ts';
 
 export type Env = Record<string, string | undefined>;
 /** A pattern and how the message names it: "must be <hint>". */
@@ -278,7 +280,7 @@ export class JsonValue implements Value {
 	/** Reports the keys nobody read: of this object first, then of the objects read below it. */
 	unknownKeys(): void {
 		// An object nobody looked into has no children and is not judged.
-		if (isRow(this.#value) && this.#children.size > 0)
+		if (isRecord(this.#value) && this.#children.size > 0)
 			for (const name of Object.keys(this.#value))
 				if (!this.#children.has(`.${name}`))
 					this.#problems.fail(`${this.#path}.${name}`, 'is not a known key');
@@ -286,7 +288,7 @@ export class JsonValue implements Value {
 	}
 
 	#object(): Row | null {
-		return isRow(this.#value) ? this.#value : this.#wrong('must be an object', null);
+		return isRecord(this.#value) ? this.#value : this.#wrong('must be an object', null);
 	}
 
 	#child(suffix: string, value: unknown): JsonValue {
