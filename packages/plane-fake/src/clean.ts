@@ -37,7 +37,7 @@ const ONE_UUID = new RegExp(`^${UUID}$`, 'i');
 const MOMENT = /^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d:\d\d)(?:\.(\d+))?(Z|[+-]\d\d:?\d\d)?$/;
 /** `ZZFAKE-7`: a work item of the two projects of a run. */
 const OWN_KEY = new RegExp(`^(?:${Object.values(IDENTIFIER).join('|')})-\\d+$`);
-/** A name Plane gives a field, not a text somebody wrote. */
+/** A name Plane gives a field, not a text somebody wrote. Any other name goes by the rules of a text. */
 const FIELD = /^[a-z][a-z0-9_]*$/;
 /** The words of the paths themselves: `projects`, `work-items`, … */
 const PATH_WORDS: ReadonlySet<string> = new Set(
@@ -108,7 +108,7 @@ export function clean(tape: Tape, own: ReadonlySet<string>, allow: Allowed): Tap
 		if (!isRow(value)) return value;
 		const row = Object.fromEntries(
 			Object.entries(value).map(([name, inner]) => [
-				isField(name, allow) ? name : text(name, ''),
+				FIELD.test(name) ? name : text(name, ''),
 				cleaned(inner, name),
 			]),
 		);
@@ -153,7 +153,7 @@ export function foreign(tape: Tape, allow: Allowed): string[] {
 		else if (isRow(value)) {
 			const counters = counted(value);
 			for (const [name, inner] of Object.entries(value)) {
-				if (!isField(name, allow)) text(name, '');
+				if (!FIELD.test(name)) text(name, '');
 				if (inner !== counters[name]) look(inner, name);
 			}
 		}
@@ -177,9 +177,6 @@ function stays(text: string, field: string, allow: Allowed): boolean {
 		(NUMBERS.has(field) && /^\d+(?:\.\d+)?$/.test(text))
 	);
 }
-
-/** Names of the work items and labels of a World are keys too, and are on the list. */
-const isField = (name: string, allow: Allowed) => FIELD.test(name) || allow.has(name);
 
 /** What the counters of a page are once its rows are only the own ones, all on one page. */
 function counted(page: Row): Row {

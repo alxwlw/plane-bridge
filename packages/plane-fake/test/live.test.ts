@@ -9,7 +9,7 @@ import { overRecording, rehearsed } from '../src/contract.ts';
 import { differences, idOf, type Scenario, type Tape, tapeFile } from '../src/index.ts';
 import { failure, fenced, liveStage, patient, until } from '../src/live.ts';
 import { httpOver } from '../src/server.ts';
-import { ADDRESS, KEY, LivePlane, PRIVATE, SLUG } from './live-plane.ts';
+import { ADDRESS, type Asked, KEY, LivePlane, PRIVATE, SLUG } from './live-plane.ts';
 
 const apps = await loadApps(resolve(import.meta.dir, '../../..'));
 
@@ -126,6 +126,10 @@ describe('a run', () => {
 			{ name: 'ZZFAKE', identifier: 'ZZFAKE', network: 0, module_view: true },
 			{ name: 'ZZFAKEB', identifier: 'ZZFAKEB', network: 0, module_view: true },
 		]);
+		const labels = writes.filter(({ path: to }) => to.endsWith('/labels/'));
+		expect(labels.map(({ body }) => /^#[0-9a-f]{6}$/.test(String(body.color)))).not.toContain(
+			false,
+		);
 	});
 
 	test('at most 40 requests start within a minute', async () => {
@@ -143,6 +147,29 @@ describe('a run', () => {
 		const spans = starts.slice(40).map((at, i) => at - starts[i]!);
 		expect(spans.length).toBeGreaterThan(100);
 		expect(Math.min(...spans)).toBe(60_000);
+	});
+
+	test('what a scenario only reads does not become its own', async () => {
+		const plane = new LivePlane();
+		const reads: Scenario<PlaneHttp> = {
+			name: 'a work item of others is read',
+			run: async (http, w) => {
+				// The fake has no such work item.
+				await http.request('GET', path`/work-items/ROAD-7/`, { allowed: [404] });
+				await http.request('GET', path`/work-items/search/`, { query: { search: 'quetzal' } });
+				await http.request('POST', path`/projects/${w.main}/labels/`, { body: { name: 'mute' } });
+			},
+		};
+		// Plane may make a thing and say nothing of it.
+		plane.instead = ({ method, path: to }) =>
+			method === 'POST' && to.endsWith('/labels/')
+				? new Response(null, { status: 201 })
+				: undefined;
+		const { code, tapes } = await run(plane, { apps: [appOf(reads)] });
+		expect(code).toBe(0);
+		const [tape] = [...tapes.values()];
+		expect(tape?.exchanges.map(({ status }) => status)).toEqual([200, 200, 201]);
+		expect(tape?.exchanges[1]?.answer).toEqual({ detail: 'text', issues: [] });
 	});
 
 	test('a new project with a sixth state is recorded with it', async () => {
@@ -205,6 +232,64 @@ describe('when something fails', () => {
 				expect(new Set(texts).size).toBe(texts.length);
 			}
 		});
+
+	const making = ({ method, path: to }: Asked) => method === 'POST' && to === '/projects/';
+	const listing = ({ method, path: to }: Asked) => method === 'GET' && to === '/projects/';
+	const doubts: Array<
+		[string, string[], (asked: Asked, made: boolean) => Response | 'unsent' | undefined]
+	> = [
+		['nobody answers and it is not listed', ['ZZFAKE'], (a) => (making(a) ? 'unsent' : undefined)],
+		[
+			'the answer has no id and it is not listed',
+			['ZZFAKE'],
+			(a) => (making(a) ? Response.json({}, { status: 201 }) : undefined),
+		],
+		[
+			'the answer is a refusal and the list is refused too',
+			['ZZFAKE'],
+			(a, made) => (making(a) || (made && listing(a)) ? refused(500) : undefined),
+		],
+		[
+			'it is listed without an id',
+			['ZZFAKE'],
+			(a, made) =>
+				making(a)
+					? refused(500)
+					: made && listing(a)
+						? Response.json([{ identifier: 'ZZFAKE' }])
+						: undefined,
+		],
+		[
+			'the answer is a refusal and it is not listed',
+			[],
+			(a) => (making(a) ? refused(500) : undefined),
+		],
+		[
+			'the answer is no creation and it is not listed',
+			[],
+			(a) => (making(a) ? Response.json({ id: 'another' }) : undefined),
+		],
+	];
+	for (const [when, left, instead] of doubts)
+		test(`a project Plane may have made is ${left.length > 0 ? 'named' : 'not named'}: ${when}`, async () => {
+			const plane = new LivePlane();
+			plane.instead = (asked) => instead(asked, plane.asked.some(making));
+			const { code, lines } = await run(plane, { apps: small });
+			expect(code).toBe(1);
+			expect(lines.slice(1)).toEqual(
+				left.map((id) => `MAY BE LEFT, look on Plane and remove it by hand: the project ${id}`),
+			);
+			expect(plane.asked.filter(({ method }) => method === 'DELETE')).toEqual([]);
+		});
+
+	test('a key Plane does not know is a refusal like any other', async () => {
+		const plane = new LivePlane();
+		const { code, lines } = await run(plane, {
+			plane: { url: ADDRESS, workspace: SLUG, key: 'another' },
+		});
+		expect(code).toBe(1);
+		expect(lines).toEqual(['not recorded: Plane answered 401 to GET /api/v1/users/me/']);
+	});
 
 	test('a project that cannot be removed is named', async () => {
 		const plane = new LivePlane();
@@ -403,7 +488,7 @@ describe('the stage', () => {
 				? Response.json({ id: plane.road }, { status: 201 })
 				: undefined;
 		const failed = await liveStage(http).then(() => null, String);
-		expect(failed).toContain('with a project it had');
+		expect(failed).toContain('Plane answered 201 to POST /projects/, and not with a new project');
 		expect(plane.asked.filter(({ method }) => method === 'DELETE')).toEqual([]);
 		expect(plane.identifiers()).toEqual(['ROAD']);
 	});
@@ -417,19 +502,19 @@ describe('the stage', () => {
 		expect([...own].toSorted()).toEqual([...plane.made, ...states.map((s) => s.id)].toSorted());
 	});
 
-	test('a project without a state of some group cannot be used, and is removed', async () => {
-		const { plane, http } = stand();
-		plane.instead = ({ path: to }) =>
-			to.endsWith('/states/')
-				? Response.json([
-						{ id: 's', group: 'backlog' },
-						{ id: 't', group: 'started' },
-					])
-				: undefined;
-		const failed = await liveStage(http).then(() => null, String);
-		expect(failed).toContain('no state of the group unstarted');
-		expect(plane.identifiers()).toEqual(['ROAD']);
-	});
+	for (const group of ['backlog', 'unstarted', 'started', 'completed', 'cancelled'])
+		test(`a project without a state of a group cannot be used, and is removed: ${group}`, async () => {
+			const { plane, http } = stand();
+			plane.instead = ({ path: to }) => {
+				for (const row of plane.server.states.values())
+					if (to.endsWith('/states/') && row.group === group) row.group = 'triage';
+				return undefined;
+			};
+			const failed = await liveStage(http).then(() => null, String);
+			expect(failed).toContain(`no state of the group ${group}`);
+			expect(plane.made).toHaveLength(1);
+			expect(plane.identifiers()).toEqual(['ROAD']);
+		});
 });
 
 describe('the way to Plane', () => {
@@ -574,6 +659,7 @@ describe('what is said of an error', () => {
 		);
 		expect(failure(new Error(ADDRESS))).toBe('broke off');
 		expect(failure(ADDRESS)).toBe('broke off');
+		expect(failure(Object.assign(new Error(), { stack: undefined }))).toBe('broke off');
 	});
 });
 

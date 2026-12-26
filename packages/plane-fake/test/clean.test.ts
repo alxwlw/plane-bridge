@@ -97,10 +97,12 @@ describe('clean', () => {
 		expect(
 			answered({
 				assignees: [stranger, me],
+				pairs: [[task], [theirs]],
 				issues: [{ id: theirs }, { id: task, labels: [{ id: label }, { id: theirs }] }],
 			}),
 		).toEqual({
 			assignees: [placeholder(3)],
+			pairs: [[placeholder(6)], []],
 			issues: [{ id: placeholder(6), labels: [{ id: placeholder(5) }] }],
 		});
 		expect(answered([{ id: me }, { id: stranger }])).toEqual([{ id: placeholder(3) }]);
@@ -219,17 +221,24 @@ describe('clean', () => {
 			// Earlier than its digits say, and the same moment in another notation.
 			zone: '2026-12-26T13:00:00.123456+02:00',
 			again: '2026-12-26T12:00:00.123456+00:00',
+			whole: '2026-12-26T12:00:01.000Z',
+			// Fewer digits as a number, and still the earliest.
+			old: '1999-12-31T00:00:00Z',
 			never: null,
 			day: '2026-12-26',
 			broken: '2026-99-99T12:00:00Z',
 		};
-		const tape = clean(tapeOf(step({ answer: moments })), own, allow);
+		const asked = { since: '2026-12-26T09:00:00Z' };
+		const tape = clean(tapeOf(step({ query: asked, answer: moments })), own, allow);
+		expect(tape.exchanges[0]?.query).toEqual({ since: '2026-01-01T00:00:01Z' });
 		expect(tape.exchanges[0]?.answer).toEqual({
-			zone: '2026-01-01T00:00:00Z',
-			first: '2026-01-01T00:00:01Z',
-			again: '2026-01-01T00:00:01Z',
-			second: '2026-01-01T00:00:02Z',
-			last: '2026-01-01T00:00:03Z',
+			old: '2026-01-01T00:00:00Z',
+			zone: '2026-01-01T00:00:02Z',
+			first: '2026-01-01T00:00:03Z',
+			again: '2026-01-01T00:00:03Z',
+			second: '2026-01-01T00:00:04Z',
+			last: '2026-01-01T00:00:05Z',
+			whole: '2026-01-01T00:00:05Z',
 			never: null,
 			day: 'text',
 			broken: 'text',
@@ -310,6 +319,8 @@ describe('clean', () => {
 			list: [1, null, false, 'word', [2]],
 			state: { sequence: '15000' },
 			estimate: '15000',
+			// A counter of something, and not of a page.
+			count: 3,
 		};
 		expect(answered(row)).toEqual({
 			...row,
@@ -317,6 +328,7 @@ describe('clean', () => {
 			sort_order: 0,
 			list: [0, null, false, 'text', [0]],
 			estimate: 'text',
+			count: 0,
 		});
 		expect(answered({ sequence: 'Jane 5' })).toEqual({ sequence: 'text' });
 	});

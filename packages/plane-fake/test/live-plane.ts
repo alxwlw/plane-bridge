@@ -58,8 +58,12 @@ export class LivePlane {
 	readonly road = uuid();
 	/** Every request, in order. */
 	readonly asked: Asked[] = [];
-	/** Answers instead of Plane, which then does nothing; 'lost' — Plane does it, and the answer does not come. */
-	instead: (asked: Asked, nth: number) => Response | 'lost' | undefined = () => undefined;
+	/**
+	 * Answers instead of Plane, which then does nothing. No answer comes in two ways: 'unsent' — Plane never heard of
+	 * it, 'lost' — Plane has done it.
+	 */
+	instead: (asked: Asked, nth: number) => Response | 'unsent' | 'lost' | undefined = () =>
+		undefined;
 	/** A new project has a sixth state. */
 	triage = false;
 	readonly #workspace = uuid();
@@ -107,6 +111,7 @@ export class LivePlane {
 		this.asked.push(asked);
 		const instead = this.instead(asked, this.asked.length);
 		if (instead instanceof Response) return instead;
+		if (instead === 'unsent') throw silence();
 
 		const key = new Headers(init.headers).get('X-API-Key');
 		if (path === '/api/instances/') {
@@ -124,8 +129,7 @@ export class LivePlane {
 				: reply.body === undefined
 					? new Response(null, { status: reply.status })
 					: Response.json(reply.body, { status: reply.status });
-		if (instead === 'lost')
-			throw Object.assign(new Error(`${ADDRESS} closed the connection`), { code: 'ECONNRESET' });
+		if (instead === 'lost') throw silence();
 		const text = await response.text();
 		return text === ''
 			? new Response(null, { status: response.status })
@@ -293,6 +297,9 @@ export class LivePlane {
 		};
 	}
 }
+
+const silence = () =>
+	Object.assign(new Error(`${ADDRESS} closed the connection`), { code: 'ECONNRESET' });
 
 /** A field the stand-in does not know is an error, as it is for PlaneServer. */
 function only(body: Row, fields: readonly string[]): void {

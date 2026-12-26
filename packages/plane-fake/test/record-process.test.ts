@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { afterAll, describe, expect, test } from 'bun:test';
 
+import { loadApps, takesOf } from '../scripts/record.ts';
 import type { Tape } from '../src/index.ts';
 import { ADDRESS, KEY, LivePlane, served, SLUG } from './live-plane.ts';
 
@@ -97,6 +98,9 @@ export const sets = [{ dir: import.meta.dir + '/recordings', scenarios: [${Objec
 		scenarios({
 			'nothing is labelled': 'if ((await labels(http, w)).length > 0) throw new Error("some");',
 		});
+		// The first request is asked again, after a wait of no length.
+		plane.instead = (_asked, nth) =>
+			nth === 1 ? new Response(null, { status: 429, headers: { 'Retry-After': '0' } }) : undefined;
 		const { code, lines } = await start(starter, envOf(url)).done();
 		await stop();
 		expect(lines).toEqual([
@@ -106,7 +110,8 @@ export const sets = [{ dir: import.meta.dir + '/recordings', scenarios: [${Objec
 		]);
 		expect(code).toBe(0);
 		expect(readdirSync(join(home, 'recordings'))).toEqual(['nothing-is-labelled.json']);
-		const text = await Bun.file(join(home, 'recordings/nothing-is-labelled.json')).text();
+		const [take] = takesOf(await loadApps(repo));
+		const text = await Bun.file(take!.file).text();
 		const tape = JSON.parse(text) as Tape;
 		expect(text).toBe(`${JSON.stringify(tape, null, '\t')}\n`);
 		expect(tape.exchanges.map(({ status }) => status)).toEqual([200]);

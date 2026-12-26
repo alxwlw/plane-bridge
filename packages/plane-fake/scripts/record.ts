@@ -14,7 +14,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 import type { Fetch } from '@alxwlw/plane-app';
-import { isRow, path, type PlaneHttp, planeHttp, str } from '@alxwlw/plane-app/http';
+import { isRow, optStr, path, type PlaneHttp, planeHttp, str } from '@alxwlw/plane-app/http';
 import { Glob } from 'bun';
 
 import { type Allowed, allowed, clean } from '../src/clean.ts';
@@ -140,7 +140,7 @@ export async function record(o: {
 	}
 
 	let written = 0;
-	let left: string[] = [];
+	let left: string[];
 	try {
 		for (const { file, client, scenario, allow } of takes) {
 			if (stop.aborted) break;
@@ -172,9 +172,7 @@ function sayLeft(left: readonly string[], print: (line: string) => void): void {
 
 /** The ids of what the scenario itself made. */
 const madeBy = (exchanges: readonly Exchange[]): string[] =>
-	exchanges.flatMap(({ status, answer }) =>
-		status === 201 && isRow(answer) && typeof answer.id === 'string' ? [answer.id] : [],
-	);
+	exchanges.flatMap(({ status, answer }) => (status === 201 ? (optStr(answer, 'id') ?? []) : []));
 
 /** What Plane says of itself without a key. */
 async function editionOf(http: PlaneHttp): Promise<Tape['recorded']> {

@@ -145,7 +145,7 @@ export async function liveStage(
 			});
 			id = str(body, 'id');
 			if (status !== 201 || before.some((row) => row.id === id))
-				throw new Told(`Plane answered ${status} with a project it had`);
+				throw new Told(`Plane answered ${status} to POST /projects/, and not with a new project`);
 		} catch (error) {
 			doubtful.push(...(await madeAnyway(identifier, error)));
 			throw error;
