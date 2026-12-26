@@ -10,6 +10,7 @@ import {
 } from '../src/config.ts';
 import type { PullEvent } from '../src/delivery/index.ts';
 import type { GitHubApp } from '../src/github/app.ts';
+import { PLANE_HOOKS_SCOPES } from '../src/plane.ts';
 import { createRuntimes, type RuntimeDeps } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
 import { serviceConfigOf, tenantOf, TEST_KEY_PEM } from './config-fixture.ts';
@@ -376,7 +377,7 @@ describe('runtime: настоящие клиенты', () => {
 		]);
 		const token = new URLSearchParams(requests[0]?.body);
 		expect(token.get('app_installation_id')).toBe('00000000-0000-4000-8000-000000000002');
-		expect(token.get('scope')?.split(' ')).toContain('projects.work_items.links:write');
+		expect(token.get('scope')).toBe(PLANE_HOOKS_SCOPES.join(' '));
 		// The tenant's client id and secret (Basic), then the bot token on the API call.
 		expect(requests.map((r) => r.auth)).toEqual([
 			`Basic ${Buffer.from('example-client-id:plane-secret').toString('base64')}`,

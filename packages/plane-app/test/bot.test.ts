@@ -167,7 +167,7 @@ describe('installationHttp', () => {
 		const w = world({
 			limiter: {
 				acquire: async () => {
-					await Promise.resolve();
+					await Bun.sleep(0);
 					w.events.push('slot');
 				},
 			},

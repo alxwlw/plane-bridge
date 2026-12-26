@@ -6,7 +6,7 @@ import {
 } from '@alxwlw/plane-app/config';
 import type { Locale } from '@alxwlw/plane-kit/locale';
 
-/** The 10 scopes of the Plane App registration (Global Constraints), sent space-separated as `scope`. */
+/** The 10 scopes of the Plane App registration, sent space-separated as `scope`. */
 export const PLANE_SCOPES: readonly string[] = [
 	'projects:read',
 	'projects.work_items:read',
