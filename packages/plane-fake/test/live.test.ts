@@ -157,19 +157,23 @@ describe('a run', () => {
 				// The fake has no such work item.
 				await http.request('GET', path`/work-items/ROAD-7/`, { allowed: [404] });
 				await http.request('GET', path`/work-items/search/`, { query: { search: 'quetzal' } });
+				await http.request('GET', path`/members/`);
 				await http.request('POST', path`/projects/${w.main}/labels/`, { body: { name: 'mute' } });
 			},
 		};
-		// Plane may make a thing and say nothing of it.
-		plane.instead = ({ method, path: to }) =>
-			method === 'POST' && to.endsWith('/labels/')
+		// Plane may make a thing and say nothing of it: it has no id then, and a row without one is not it.
+		plane.instead = ({ method, path: to }) => {
+			if (to === '/members/') return Response.json([{ id: null, name: 'Jane' }]);
+			return method === 'POST' && to.endsWith('/labels/')
 				? new Response(null, { status: 201 })
 				: undefined;
+		};
 		const { code, tapes } = await run(plane, { apps: [appOf(reads)] });
 		expect(code).toBe(0);
 		const [tape] = [...tapes.values()];
-		expect(tape?.exchanges.map(({ status }) => status)).toEqual([200, 200, 201]);
+		expect(tape?.exchanges.map(({ status }) => status)).toEqual([200, 200, 200, 201]);
 		expect(tape?.exchanges[1]?.answer).toEqual({ detail: 'text', issues: [] });
+		expect(tape?.exchanges[2]?.answer).toEqual([]);
 	});
 
 	test('a new project with a sixth state is recorded with it', async () => {

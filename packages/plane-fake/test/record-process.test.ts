@@ -70,6 +70,9 @@ export const sets = [{ dir: import.meta.dir + '/recordings', scenarios: [${Objec
 		const { PLANE_FAKE_URL } = envOf(ADDRESS);
 		const some = await start(script, { PLANE_FAKE_URL, PLANE_FAKE_WORKSPACE: ' ' }).done();
 		expect(some).toEqual({ code: 2, lines: ['not set: PLANE_FAKE_WORKSPACE, PLANE_FAKE_API_KEY'] });
+		const { PLANE_FAKE_API_KEY: _key, ...rest } = envOf(ADDRESS);
+		const one = await start(script, rest).done();
+		expect(one).toEqual({ code: 2, lines: ['not set: PLANE_FAKE_API_KEY'] });
 		for (const url of ['plane', `${ADDRESS}/plane`]) {
 			const { code, lines } = await start(script, envOf(url)).done();
 			expect(code).toBe(2);
