@@ -252,6 +252,10 @@ describe('contract', () => {
 
 	test('every scenario is two tests; without a tape the second one fails and says how to record', async () => {
 		writeFileSync(tapeFile(dir, reads.name), JSON.stringify(tape()));
+		// Only playing it tells that the client asks for another project than the recorded one.
+		const moved = tape();
+		moved.world.main = 'Q';
+		writeFileSync(tapeFile(dir, 'recorded elsewhere'), JSON.stringify(moved));
 		const src = JSON.stringify(join(import.meta.dir, '../src/contract.ts'));
 		writeFileSync(
 			join(dir, 'sets.test.ts'),
@@ -259,7 +263,7 @@ describe('contract', () => {
 const run = async (client, w) => void (await client.listAll('/projects/' + w.main + '/labels/'));
 const given = { labels: ['red'] };
 contract((http) => http, [
-	{ dir: import.meta.dir, scenarios: [{ name: ${JSON.stringify(reads.name)}, given, run }, { name: 'a new one', given, run }] },
+	{ dir: import.meta.dir, scenarios: [{ name: ${JSON.stringify(reads.name)}, given, run }, { name: 'a new one', given, run }, { name: 'recorded elsewhere', given, run }] },
 	{ dir: import.meta.dir + '/none', scenarios: [{ name: 'one of an unrecorded set', given, run }] },
 ]);
 `,
@@ -290,12 +294,15 @@ contract((http) => http, [
 			['the label is read over the recording', false, false],
 			['a new one over the fake', false, false],
 			['a new one over the recording', true, false],
+			['recorded elsewhere over the fake', false, false],
+			['recorded elsewhere over the recording', true, false],
 			['one of an unrecorded set over the fake', false, false],
 			['one of an unrecorded set over the recording', true, false],
 		]);
 		const how =
 			'not recorded: run `bun packages/plane-fake/scripts/record.ts` with PLANE_FAKE_URL, PLANE_FAKE_WORKSPACE and PLANE_FAKE_API_KEY set, then oxfmt over the tapes';
 		expect(output.split(`error: ${how}`)).toHaveLength(3);
+		expect(output).toContain('tape step 1: recorded GET /projects/P/labels/?per_page=100, sent');
 	}, 60_000);
 });
 
