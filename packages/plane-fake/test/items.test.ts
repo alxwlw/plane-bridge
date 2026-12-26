@@ -252,7 +252,7 @@ describe('work items', () => {
 
 	test('a search without words finds every open work item', async () => {
 		const { server, http } = seeded();
-		const open = server.addItem({ project: 'p' });
+		const open = server.addItem({ project: 'p', name: 'valve' });
 		const res = await http.request('GET', path`/work-items/search/`);
 		expect(res.body).toMatchObject({ issues: [{ id: open.id }] });
 	});
