@@ -4,7 +4,7 @@ import { describe, expect, test } from 'bun:test';
 import { type App, takesOf } from '../scripts/record.ts';
 import { allowed, foreign } from '../src/clean.ts';
 import { overRecording, rehearsed } from '../src/contract.ts';
-import { differences, idOf, type Scenario, tapeFile } from '../src/index.ts';
+import { differences, idOf, type Scenario, type Tape, tapeFile } from '../src/index.ts';
 import { failure, fenced, liveStage, patient, until } from '../src/live.ts';
 import { httpOver } from '../src/server.ts';
 import { ADDRESS, type Asked, KEY, LivePlane, PRIVATE, SLUG } from './live-plane.ts';
