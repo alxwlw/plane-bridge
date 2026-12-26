@@ -1,6 +1,6 @@
 // Adapted from apps/plane-miro/test/plane-client.test.ts.
 import type { PlaneAuth } from '@alxwlw/plane-app';
-import { planeHttp } from '@alxwlw/plane-app/http';
+import { PlaneApiError, planeHttp } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
 import { DESCRIPTION_MAX, parseRelations, PlaneClient } from '../src/plane/client.ts';
@@ -138,6 +138,14 @@ describe('PlaneClient: чтение', () => {
 			const client = stub([{ status: 200, body: page([r], null) }]);
 			expect((await client.listWorkItems('p1'))[0]!.startDate).toBeNull();
 		}
+	});
+
+	// The tapes hold the 403 of a work item the project does not have; no tape holds a failing Plane.
+	test('getWorkItem: отказ, кроме 404, — PlaneApiError', async () => {
+		const client = stub([{ status: 500, body: { detail: 'refused' } }]);
+		const err = await failure(client.getWorkItem('p1', 'x'));
+		expect(err).toBeInstanceOf(PlaneApiError);
+		expect(err).toMatchObject({ status: 500, method: 'GET', path: '/projects/p1/work-items/x/' });
 	});
 
 	test('getWorkItem: элемент labels без id или с не-строкой в id — ошибка', async () => {
