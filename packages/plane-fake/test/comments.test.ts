@@ -120,6 +120,16 @@ describe('comments and links', () => {
 		expect(await status(http.listAll(comments('p', 'missing')))).toBe(404);
 	});
 
+	test('the journal of created comments keeps what came through POST', async () => {
+		const { server, http, a, comments } = seeded();
+		const { id } = await http.upsert(comments('p', a.id), body('s', 'x'));
+		await http.request('PATCH', path`/projects/p/work-items/${a.id}/comments/${id}/`, {
+			body: { comment_html: '<p>edited</p>' },
+		});
+		expect(server.createdComments).toMatchObject([{ id, comment_html: '<p>x</p>' }]);
+		expect(server.comments.get(id)?.comment_html).toBe('<p>edited</p>');
+	});
+
 	test('the same link twice on one work item is 400, on another one is created', async () => {
 		const { server, http, a, b } = seeded();
 		const links = (item: string) => path`/projects/p/work-items/${item}/links/`;

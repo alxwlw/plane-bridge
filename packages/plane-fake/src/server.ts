@@ -53,7 +53,7 @@ export class PlaneServer {
 	readonly activities: ActivityRow[] = [];
 	/** Projects that answer 403: the bot is not a member. */
 	readonly forbidden = new Set<string>();
-	/** Rows made by POST, in order. */
+	/** Copies of the rows as POST made them, in order: a later change of a row does not reach them. */
 	readonly createdItems: ItemRow[] = [];
 	readonly createdComments: CommentRow[] = [];
 	readonly #ids = new Map<string, number>();

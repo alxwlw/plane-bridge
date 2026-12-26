@@ -88,7 +88,7 @@ export const itemRoutes: Route[] = [
 				external_source: source,
 				external_id: externalId,
 			});
-			server.createdItems.push(item);
+			server.createdItems.push(structuredClone(item));
 			return created(item);
 		},
 	},

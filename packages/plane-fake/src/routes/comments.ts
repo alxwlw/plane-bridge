@@ -60,7 +60,7 @@ export const commentRoutes: Route[] = [
 				external_source: source,
 				external_id: externalId,
 			});
-			server.createdComments.push(comment);
+			server.createdComments.push(structuredClone(comment));
 			return created(comment);
 		},
 	},

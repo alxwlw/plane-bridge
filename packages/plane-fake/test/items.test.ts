@@ -216,6 +216,21 @@ describe('work items', () => {
 		expect(untouched.state).toBe('st-backlog');
 	});
 
+	test('the journal of created work items keeps what came through POST', async () => {
+		const { server, http } = seeded();
+		const items = path`/projects/p/work-items/`;
+		const body = { name: 'n', description_html: '<p>sent</p>', labels: ['lab'] };
+		const { id } = await http.upsert(items, body);
+		await http.request('PATCH', path`/projects/p/work-items/${id}/`, {
+			body: { description_html: '<p>patched</p>' },
+		});
+		server.items.get(id)?.labels?.push('later');
+		expect(server.createdItems).toMatchObject([
+			{ id, description_html: '<p>sent</p>', labels: ['lab'] },
+		]);
+		expect(server.items.get(id)?.description_html).toBe('<p>patched</p>');
+	});
+
 	test('search matches the name or the number in any project', async () => {
 		const { server, http } = seeded();
 		const named = server.addItem({ project: 'p', sequence_id: 5, name: 'Fix the Pump' });
