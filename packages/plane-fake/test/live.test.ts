@@ -553,6 +553,21 @@ describe('the way to Plane', () => {
 		expect(time.slept).toEqual([60_000, 60_000, 59_000]);
 	});
 
+	test('the request is not sent again before the wait is over', async () => {
+		const stop = new AbortController();
+		for (const ends of [undefined, () => stop.signal]) {
+			const { inits, inner } = answers([429]);
+			const gate = Promise.withResolvers<void>();
+			const time = { now: () => 0, sleep: () => gate.promise };
+			const asked = patient(inner, time, ends)(`${ADDRESS}/x`, {});
+			await new Promise((turn) => setImmediate(turn));
+			expect(inits).toHaveLength(1);
+			gate.resolve();
+			expect((await asked).status).toBe(200);
+			expect(inits).toHaveLength(2);
+		}
+	});
+
 	test('a stop ends a wait, and the request is not sent again', async () => {
 		for (const early of [true, false]) {
 			const { inits, inner } = answers([429, { 'Retry-After': '7' }]);
@@ -636,6 +651,7 @@ describe('the way to Plane', () => {
 			['PATCH', `${api}/projects/`],
 			['DELETE', `${api}/projects/`],
 			['POST', `${api}/releases/`],
+			['POST', `${api}/releases/mine/`],
 			['POST', `${api}/projects//labels/`],
 			['DELETE', `${api}/projects//theirs/`],
 			['DELETE', `${api}/projects/mine/../theirs/`],

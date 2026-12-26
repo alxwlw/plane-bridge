@@ -62,7 +62,7 @@ function unless(ends: AbortSignal | undefined, wait: Promise<void>): Promise<voi
 	return new Promise((done, fail) => {
 		const end = () => fail(saying('stopped'));
 		if (ends.aborted) end();
-		ends.addEventListener('abort', end, { once: true });
+		ends.addEventListener('abort', end);
 		void wait.then(done, fail).finally(() => ends.removeEventListener('abort', end));
 	});
 }

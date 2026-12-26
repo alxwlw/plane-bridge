@@ -207,7 +207,7 @@ function counted(page: Row): Row {
 	return Object.fromEntries(
 		Object.entries(page).flatMap(([name, sent]) => {
 			const value = ours(name);
-			return value !== undefined && typeof value === typeof sent ? [[name, value]] : [];
+			return typeof value === typeof sent ? [[name, value]] : [];
 		}),
 	);
 }
