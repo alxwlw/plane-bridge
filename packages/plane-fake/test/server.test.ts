@@ -41,6 +41,10 @@ describe('PlaneServer', () => {
 			await failure(http.request('POST', items, { body: { name: 'n', colour: 'x' } })),
 		).toEqual({ status: 0, reason: 'fake Plane has no field colour' });
 		expect(server.items.size).toBe(0);
+		expect(await failure(http.request('GET', path`/projects/p/nothing/i/`))).toEqual({
+			status: 0,
+			reason: 'fake Plane has no route GET /projects/:project/nothing/i/',
+		});
 		// The installation route lives at the origin, every other one under the workspace.
 		expect(
 			await failure(http.request('GET', path`/auth/o/app-installation/`, { query: { id: 'i' } })),
@@ -113,6 +117,11 @@ describe('PlaneServer', () => {
 		const last = await page({ per_page: '100', cursor: '100:2:0' });
 		expect(last.results.map((r) => r.name).slice(0, 2)).toEqual(['item 201', 'item 202']);
 		expect(last).toMatchObject({ next_page_results: false, total_count: 250, count: 50 });
+		// A last page that is full has no next one.
+		const full = await page({ per_page: '125', cursor: '125:1:0' });
+		expect(full).toMatchObject({ next_page_results: false, count: 125 });
+		const whole = await page({});
+		expect(whole).toMatchObject({ next_cursor: '1000:1:0', count: 250 });
 	});
 
 	test('an answer is a copy', async () => {
@@ -142,6 +151,7 @@ describe('PlaneServer', () => {
 		expect(await status(path`/projects/nope/states/`)).toBe(404);
 		expect(await status(path`/work-items/NOPE-1/`)).toBe(404);
 		expect(await status(path`/work-items/word/`)).toBe(404);
+		expect(await status(path`/work-items/SEC-4x/`)).toBe(404);
 		expect(await status(path`/projects/p/work-items/missing/`)).toBe(404);
 		expect(await status(path`/projects/p/modules/missing/module-issues/`)).toBe(404);
 		server.addProject({ id: 'q', identifier: 'OPS' });
@@ -222,7 +232,8 @@ describe('PlaneServer', () => {
 		});
 		const attach = path`/releases/fake-r-1/work-items/`;
 		await http.request('POST', attach, { body: { work_item_ids: [item.id] } });
-		await http.request('POST', attach, { body: { work_item_ids: [item.id, other.id] } });
+		await http.request('POST', attach, { body: { work_item_ids: [other.id] } });
+		await http.request('POST', attach, { body: { work_item_ids: [item.id] } });
 		expect(server.releases.get('fake-r-1')).toMatchObject({
 			changelog: '<p>log</p>',
 			work_items: [item.id, other.id],
@@ -241,12 +252,77 @@ describe('PlaneServer', () => {
 		expect((await failure(attachMissing)).status).toBe(404);
 	});
 
+	test('a seed fills what it was not given', async () => {
+		const server = new PlaneServer();
+		server.addProject({ id: 'p', identifier: 'ENG' });
+		server.addProject({ id: 'q', identifier: 'OPS' });
+		const stateless = server.addItem({ project: 'p' });
+		expect(stateless).toEqual({
+			id: 'fake-w-1',
+			project: 'p',
+			sequence_id: 1,
+			name: 'item fake-w-1',
+			state: '',
+			priority: 'none',
+			assignees: [],
+			labels: [],
+			description_html: null,
+			description_stripped: null,
+			external_source: null,
+			external_id: null,
+			parent: null,
+			start_date: null,
+			archived_at: null,
+			created_at: '2026-10-06T00:00:01.000Z',
+			updated_at: '2026-10-06T00:00:01.000Z',
+		});
+		expect(server.addItem({ project: 'p' }).created_at).toBe('2026-10-06T00:00:02.000Z');
+		server.addState({ id: 'a', project: 'p', name: 'A', group: 'backlog' });
+		const second = server.addState({ id: 'b', project: 'p', name: 'B', group: 'started' });
+		const elsewhere = server.addState({ id: 'c', project: 'q', name: 'C', group: 'backlog' });
+		expect([second.sequence, elsewhere.sequence]).toEqual([20_000, 10_000]);
+		const module = server.addModule({ project: 'p', name: 'M' });
+		const http = server.http();
+		expect(await http.listAll(path`/projects/p/modules/${module.id}/module-issues/`)).toEqual([]);
+		expect(() => server.addComment({ issue: 'none' })).toThrow('fake Plane has no work item none');
+		expect(() => server.addLink({ issue: 'none', url: 'u' })).toThrow(
+			'fake Plane has no work item none',
+		);
+	});
+
+	test('the transport has no rate limit, and fetch reads a request without a method', async () => {
+		const server = seeded();
+		const http = server.http();
+		// More than the 50 a minute planeHttp allows by default.
+		for (let i = 0; i < 60; i++) await http.request('GET', path`/projects/`);
+		const res = await server.fetch('http://plane.fake/api/v1/workspaces/w/projects/', {});
+		expect(await res.json()).toMatchObject({ total_count: 1 });
+	});
+
+	test('a failure of the fake itself is not answered as Plane', async () => {
+		const server = seeded();
+		const item = server.addItem({ project: 'p' });
+		const broken = new Error('broken');
+		broken.name = 'Broken';
+		server.linksOf = () => {
+			throw broken;
+		};
+		const call = server.http().listAll(path`/projects/p/work-items/${item.id}/links/`);
+		expect(await failure(call)).toEqual({ status: 0, reason: 'Broken' });
+	});
+
 	test('a run activity is kept', async () => {
 		const server = seeded();
 		const res = await server.http().request('POST', path`/runs/run-9/activities/`, {
 			body: { type: 'response', content: { type: 'response', body: 'done' } },
 		});
 		expect(res.status).toBe(201);
-		expect(server.activities).toEqual([{ run: 'run-9', body: 'done' }]);
+		await server.http().request('POST', path`/runs/run-10/activities/`, {
+			body: { type: 'response' },
+		});
+		expect(server.activities).toEqual([
+			{ run: 'run-9', body: 'done' },
+			{ run: 'run-10', body: '' },
+		]);
 	});
 });

@@ -40,7 +40,7 @@ export const itemRoutes: Route[] = [
 			const externalId = query.get('external_id');
 			const source = query.get('external_source');
 			if (externalId === null || source === null)
-				return page(query, listed(server, params.project ?? ''));
+				return page(query, listed(server, params.project));
 			// This read sees an archived item.
 			const found = [...server.items.values()].find(
 				(item) =>
@@ -57,7 +57,7 @@ export const itemRoutes: Route[] = [
 		path: '/projects/:project/work-items/',
 		fields: ['name', 'description_html', 'priority', 'labels', 'external_id', 'external_source'],
 		handle: async ({ server, params, body }) => {
-			const project = params.project ?? '';
+			const { project } = params;
 			const source = text(body.external_source);
 			const externalId = text(body.external_id);
 			const existing =
@@ -74,7 +74,7 @@ export const itemRoutes: Route[] = [
 			const html = text(body.description_html);
 			const item = server.addItem({
 				project,
-				name: text(body.name) ?? '',
+				name: body.name as string,
 				description_html: html,
 				description_stripped: stripped(html),
 				priority: text(body.priority) ?? 'none',
@@ -137,7 +137,7 @@ export const itemRoutes: Route[] = [
 		method: 'GET',
 		path: '/work-items/:key/',
 		handle: ({ server, params }) => {
-			const [, identifier, number] = /^(.+)-(\d+)$/.exec(params.key ?? '') ?? [];
+			const [, identifier, number] = /^(.+)-(\d+)$/.exec(params.key) ?? [];
 			const project = [...server.projects.values()].find((p) => p.identifier === identifier);
 			if (project === undefined) throw new Refused(404);
 			// Not recorded: from Plane's source, apps/api/plane/api/views/issue.py.

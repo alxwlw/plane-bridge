@@ -44,6 +44,9 @@ describe('comments and links', () => {
 		expect((await http.upsert(onA, { comment_html: 'x', external_id: 'x' })).created).toBe(true);
 		expect((await http.upsert(onA, { comment_html: 'x', external_id: 'x' })).created).toBe(true);
 		expect((await http.upsert(comments('q', c.id), body('s', 'x'))).created).toBe(true);
+		// A source without an id is no pair either.
+		expect((await http.upsert(onA, body('s', null))).created).toBe(true);
+		expect((await http.upsert(onA, body('s', null))).created).toBe(true);
 		server.comments.delete(first.id);
 		expect((await http.upsert(comments('p', b.id), body('s', 'x'))).created).toBe(true);
 		expect(server.createdComments.map((row) => row.issue)).toEqual([
@@ -52,8 +55,11 @@ describe('comments and links', () => {
 			a.id,
 			a.id,
 			c.id,
+			a.id,
+			a.id,
 			b.id,
 		]);
+		expect(server.createdComments[0]).toMatchObject({ comment_html: '<p>x</p>' });
 	});
 
 	test('two comments at once with one external_id are both written', async () => {

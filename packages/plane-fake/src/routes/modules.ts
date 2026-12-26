@@ -20,7 +20,7 @@ export const moduleRoutes: Route[] = [
 		path: '/projects/:project/modules/:module/module-issues/',
 		query: PAGE_QUERY,
 		handle: ({ server, query, params }) => {
-			const module = server.modules.get(params.module ?? '');
+			const module = server.modules.get(params.module);
 			if (module === undefined || module.project !== params.project) throw new Refused(404);
 			return page(
 				query,

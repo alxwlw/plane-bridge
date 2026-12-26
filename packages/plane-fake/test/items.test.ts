@@ -37,7 +37,7 @@ describe('work items', () => {
 			project: 'p',
 			sequence_id: 7,
 			assignees: ['u1', 'stranger'],
-			labels: ['lab'],
+			labels: ['lab', 'gone'],
 		});
 		const module = server.addModule({ project: 'p', name: 'M', items: [item.id] });
 		const unreadable = server.addItem({ project: 'p', labels: null });
@@ -45,13 +45,16 @@ describe('work items', () => {
 			{ id: 'u1', display_name: 'Ada', avatar_url: '/a.png' },
 			{ id: 'stranger', display_name: 'stranger', avatar_url: null },
 		];
-		const labels = [{ id: 'lab', name: 'bug' }];
+		const labels = [
+			{ id: 'lab', name: 'bug' },
+			{ id: 'gone', name: 'gone' },
+		];
 
 		const byId = await http.request('GET', path`/projects/p/work-items/${item.id}/`);
 		expect(byId.body).toMatchObject({ id: item.id, sequence_id: 7, assignees, labels });
 		const byKey = await http.request('GET', path`/work-items/ENG-7/`);
 		expect(byKey.body).toEqual(byId.body);
-		const ids = { assignees: ['u1', 'stranger'], labels: ['lab'] };
+		const ids = { assignees: ['u1', 'stranger'], labels: ['lab', 'gone'] };
 		expect((await http.listAll(path`/projects/p/work-items/`))[0]).toMatchObject(ids);
 		const inModule = await http.listAll(path`/projects/p/modules/${module.id}/module-issues/`);
 		expect(inModule).toHaveLength(1);
@@ -106,6 +109,12 @@ describe('work items', () => {
 			});
 		expect((await get('x')).body).toMatchObject({ id: mine.id, assignees: [] });
 		expect((await get('z')).status).toBe(404);
+		// Half of the pair is not a lookup: the list of this project, the other project's item left out.
+		const halves: Record<string, string>[] = [{ external_id: 'x' }, { external_source: 'src' }];
+		for (const query of halves) {
+			const res = await http.request('GET', path`/projects/p/work-items/`, { query });
+			expect(res.body).toMatchObject({ total_count: 3 });
+		}
 	});
 
 	test('two creations at once with one external_id make two work items', async () => {
@@ -134,6 +143,7 @@ describe('work items', () => {
 			expect((await http.upsert(items, body)).created).toBe(true);
 		}
 		expect(server.createdItems).toHaveLength(8);
+		expect(server.createdItems.map((item) => item.name).slice(0, 3)).toEqual(['a', 'a', 'b']);
 	});
 
 	test('the same pair in another project or from another source is a new work item', async () => {
@@ -230,6 +240,23 @@ describe('work items', () => {
 		expect(await search('2')).toEqual([]);
 	});
 
+	test('a key names one number of one project', async () => {
+		const { server, http } = seeded();
+		server.addItem({ project: 'q', sequence_id: 8 });
+		server.addItem({ project: 'p', sequence_id: 9 });
+		const mine = server.addItem({ project: 'p', sequence_id: 8 });
+		const found = await http.request('GET', path`/work-items/ENG-8/`);
+		expect(found.body).toMatchObject({ id: mine.id });
+		expect(await status(http.request('GET', path`/work-items/ENG-99/`))).toBe(404);
+	});
+
+	test('a search without words finds every open work item', async () => {
+		const { server, http } = seeded();
+		const open = server.addItem({ project: 'p' });
+		const res = await http.request('GET', path`/work-items/search/`);
+		expect(res.body).toMatchObject({ issues: [{ id: open.id }] });
+	});
+
 	test('relations are seen from the item asked', async () => {
 		const { server, http } = seeded();
 		const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((name) => server.addItem({ project: 'p', name }));
@@ -260,6 +287,16 @@ describe('work items', () => {
 			blocked_by: [],
 			relates_to: [a!.id],
 		});
+	});
+
+	test('the archived list holds the archived items of its project', async () => {
+		const { server, http } = seeded();
+		const at = '2026-10-05T00:00:00Z';
+		server.addItem({ project: 'p' });
+		server.addItem({ project: 'q', archived_at: at });
+		const mine = server.addItem({ project: 'p', archived_at: at });
+		const rows = await http.listAll(path`/projects/p/archived-work-items/`);
+		expect(rows.map((row) => row.id)).toEqual([mine.id]);
 	});
 
 	test('archive needs a closed state; unarchive needs an archived item', async () => {

@@ -17,6 +17,10 @@ class Base {
 	async name(): Promise<string> {
 		return this.#name;
 	}
+
+	get shout(): string {
+		return this.#name.toUpperCase();
+	}
 }
 
 class Loud extends Base {
@@ -31,6 +35,11 @@ describe('spy', () => {
 		const { calls } = spy(client);
 		expect(await client.greet('ada')).toBe('BOT GREETS ADA');
 		await client.name();
+		expect(calls).toEqual(['greet', 'name']);
+		// Neither a getter, nor the constructor, nor what every object has is a method of the client.
+		expect(client.shout).toBe('BOT');
+		expect(client.constructor).toBe(Loud);
+		expect(String(client)).toBe('[object Object]');
 		expect(calls).toEqual(['greet', 'name']);
 	});
 

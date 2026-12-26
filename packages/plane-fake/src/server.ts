@@ -8,7 +8,7 @@ import { directoryRoutes } from './routes/directory.ts';
 import { itemRoutes } from './routes/items.ts';
 import { moduleRoutes } from './routes/modules.ts';
 import { releaseRoutes } from './routes/releases.ts';
-import { Refused, type Route } from './routes/route.ts';
+import { type Params, Refused, type Route } from './routes/route.ts';
 import type {
 	ActivityRow,
 	CommentRow,
@@ -164,7 +164,7 @@ export class PlaneServer {
 		const method = init.method ?? 'GET';
 		const api = /^\/api\/v1\/workspaces\/[^/]+(?=\/)/.exec(url.pathname)?.[0];
 		const base = api === undefined ? 'origin' : undefined;
-		const segments = url.pathname.slice(api?.length ?? 0).split('/');
+		const segments = url.pathname.slice(api?.length).split('/');
 		const routes = ROUTES.filter((r) => r.base === base);
 		const route = routes.find(
 			(r) => r.method === method && matched(r, segments) === segments.length,
@@ -178,13 +178,15 @@ export class PlaneServer {
 		for (const name of Object.keys(body))
 			if (!route.fields?.includes(name)) throw unknown('field', name);
 
-		const params: Record<string, string> = {};
+		const params = {} as Params;
 		route.path.split('/').forEach((part, i) => {
-			if (part.startsWith(':')) params[part.slice(1)] = decodeURIComponent(segments[i] ?? '');
+			// A matched route has a segment for every part.
+			if (part.startsWith(':'))
+				params[part.slice(1) as keyof Params] = decodeURIComponent(segments[i] as string);
 		});
 		try {
 			const { project } = params;
-			if (project !== undefined) {
+			if (route.path.includes(':project')) {
 				// Not recorded: 403 for a project the bot is not in, from Plane's source.
 				if (this.forbidden.has(project)) throw new Refused(403);
 				if (!this.projects.has(project)) throw new Refused(404);
@@ -232,15 +234,10 @@ function matched(route: Route, segments: readonly string[]): number {
 
 /** The path with the ids of the closest known route named: `/projects/:project/nothing/`. */
 function template(routes: readonly Route[], segments: readonly string[]): string {
-	let closest: string[] = [];
-	let length = 0;
-	for (const route of routes) {
-		const found = matched(route, segments);
-		if (found > length) [closest, length] = [route.path.split('/'), found];
-	}
-	return segments
-		.map((segment, i) => (i < length && closest[i]?.startsWith(':') ? closest[i] : segment))
-		.join('/');
+	const length = Math.max(...routes.map((route) => matched(route, segments)));
+	const closest = routes.find((route) => matched(route, segments) === length)?.path.split('/');
+	// Up to `length` the route's parts are the path's own, or the name of the id.
+	return segments.map((segment, i) => (i < length ? closest?.[i] : segment)).join('/');
 }
 
 /** planeHttp keeps only the name of what `fetch` throws, so the name says it all. */

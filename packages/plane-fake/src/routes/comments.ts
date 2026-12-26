@@ -18,7 +18,7 @@ const LINKS = '/projects/:project/work-items/:item/links/';
 
 function commentOf(context: Context): CommentRow {
 	const item = itemOf(context);
-	const comment = context.server.comments.get(context.params.comment ?? '');
+	const comment = context.server.comments.get(context.params.comment);
 	if (comment?.issue !== item.id) throw new Refused(404);
 	return comment;
 }
@@ -91,11 +91,11 @@ export const commentRoutes: Route[] = [
 		fields: ['url', 'title'],
 		handle: (context) => {
 			const item = itemOf(context);
-			const url = text(context.body.url) ?? '';
+			const url = context.body.url as string;
 			// A url the work item already has is 400.
 			if (context.server.linksOf(item.id).some((link) => link.url === url)) throw new Refused(400);
 			return created(
-				context.server.addLink({ issue: item.id, url, title: text(context.body.title) ?? '' }),
+				context.server.addLink({ issue: item.id, url, title: context.body.title as string }),
 			);
 		},
 	},

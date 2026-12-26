@@ -2,10 +2,16 @@
 import type { ItemRow } from '../rows.ts';
 import type { PlaneServer } from '../server.ts';
 
+/** The `:name` segments of every route. A handler reads only the ones its own path has. */
+export type Params = Record<
+	'project' | 'item' | 'comment' | 'module' | 'release' | 'run' | 'key',
+	string
+>;
+
 export type Context = {
 	server: PlaneServer;
 	/** The `:name` segments of the path, decoded. A `:project` is known and open to the bot. */
-	params: Record<string, string>;
+	params: Params;
 	query: URLSearchParams;
 	/** Only the fields the route declares. */
 	body: Record<string, unknown>;
@@ -55,7 +61,7 @@ export const text = (value: unknown): string | null => (typeof value === 'string
 
 /** The work item of the path; 404 when its project has no such item. */
 export function itemOf({ server, params }: Context): ItemRow {
-	const item = server.items.get(params.item ?? '');
+	const item = server.items.get(params.item);
 	if (item === undefined || item.project !== params.project) throw new Refused(404);
 	return item;
 }

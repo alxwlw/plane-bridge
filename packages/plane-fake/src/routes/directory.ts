@@ -1,4 +1,4 @@
-import { created, ok, page, PAGE_QUERY, type Route, text } from './route.ts';
+import { created, ok, page, PAGE_QUERY, type Route } from './route.ts';
 
 export const directoryRoutes: Route[] = [
 	{
@@ -40,7 +40,7 @@ export const directoryRoutes: Route[] = [
 		// The colour is taken and not kept: no answer of the fake carries it.
 		fields: ['name', 'color'],
 		handle: ({ server, params, body }) => {
-			const label = server.addLabel({ project: params.project ?? '', name: text(body.name) ?? '' });
+			const label = server.addLabel({ project: params.project, name: body.name as string });
 			return created(label);
 		},
 	},

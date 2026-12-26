@@ -1,10 +1,10 @@
 // Workspace releases. Not recorded: no edition the recording runs on answers them; from apps/plane-hooks.
 import type { ReleaseRow } from '../rows.ts';
 import type { PlaneServer } from '../server.ts';
-import { created, ok, page, PAGE_QUERY, Refused, type Route, text } from './route.ts';
+import { created, ok, page, PAGE_QUERY, Refused, type Route } from './route.ts';
 
-function releaseOf(server: PlaneServer, id: string | undefined): ReleaseRow {
-	const release = server.releases.get(id ?? '');
+function releaseOf(server: PlaneServer, id: string): ReleaseRow {
+	const release = server.releases.get(id);
 	if (release === undefined) throw new Refused(404);
 	return release;
 }
@@ -28,13 +28,11 @@ export const releaseRoutes: Route[] = [
 		fields: ['name', 'status', 'release_date', 'external_source', 'external_id'],
 		// Not recorded: the answer to a repeated external_id is unknown, so a release is always made.
 		handle: ({ server, body }) => {
+			// Only the declared fields reach a handler.
+			const fields = body as Omit<ReleaseRow, 'id' | 'changelog' | 'work_items'>;
 			const release: ReleaseRow = {
 				id: server.nextId('r'),
-				name: text(body.name) ?? '',
-				status: text(body.status) ?? '',
-				release_date: text(body.release_date) ?? '',
-				external_source: text(body.external_source) ?? '',
-				external_id: text(body.external_id) ?? '',
+				...fields,
 				changelog: '',
 				work_items: [],
 			};
@@ -47,7 +45,7 @@ export const releaseRoutes: Route[] = [
 		path: '/releases/:release/changelog/',
 		fields: ['description_html'],
 		handle: ({ server, params, body }) => {
-			releaseOf(server, params.release).changelog = text(body.description_html) ?? '';
+			releaseOf(server, params.release).changelog = body.description_html as string;
 			return ok({});
 		},
 	},

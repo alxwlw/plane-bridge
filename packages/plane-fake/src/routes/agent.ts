@@ -10,7 +10,7 @@ export const agentRoutes: Route[] = [
 		fields: ['type', 'content'],
 		handle: ({ server, params, body }) => {
 			const content = isRow(body.content) ? body.content : {};
-			server.activities.push({ run: params.run ?? '', body: text(content.body) ?? '' });
+			server.activities.push({ run: params.run, body: text(content.body) ?? '' });
 			return created({});
 		},
 	},

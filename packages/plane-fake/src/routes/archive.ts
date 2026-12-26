@@ -1,7 +1,7 @@
 // Archive semantics: rows 14 of apps/plane-hooks/scripts/probe-plane.ts.
 import { itemOf, ok, page, PAGE_QUERY, Refused, type Route } from './route.ts';
 
-const CLOSED = new Set(['completed', 'cancelled']);
+const CLOSED = new Set<string | undefined>(['completed', 'cancelled']);
 
 export const archiveRoutes: Route[] = [
 	{
@@ -9,7 +9,7 @@ export const archiveRoutes: Route[] = [
 		path: '/projects/:project/work-items/:item/archive/',
 		handle: (context) => {
 			const item = itemOf(context);
-			if (!CLOSED.has(context.server.states.get(item.state)?.group ?? '')) throw new Refused(400);
+			if (!CLOSED.has(context.server.states.get(item.state)?.group)) throw new Refused(400);
 			item.archived_at = context.server.itemTime();
 			return ok({ archived_at: item.archived_at });
 		},

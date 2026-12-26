@@ -17,7 +17,7 @@ export function spy<C extends object>(client: C): Spied<C> {
 	const names = new Set<string>();
 	for (
 		let proto: unknown = Object.getPrototypeOf(client);
-		proto !== null && proto !== Object.prototype;
+		proto !== Object.prototype;
 		proto = Object.getPrototypeOf(proto)
 	) {
 		for (const name of Object.getOwnPropertyNames(proto)) {
