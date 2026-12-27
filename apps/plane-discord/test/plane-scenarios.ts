@@ -1,7 +1,7 @@
 // What plane-discord asks of Plane. The module loads outside `bun test` too: it registers no test itself.
 import { join } from 'node:path';
 
-import { PlaneApiError, type PlaneHttp } from '@alxwlw/plane-app/http';
+import type { PlaneHttp } from '@alxwlw/plane-app/http';
 import {
 	idOf,
 	keyOf,
@@ -136,15 +136,6 @@ const filed: Scenario<PlaneClient> = {
 	},
 };
 
-/**
- * A read whose answer is not known yet: what Plane shows passes, and so does its 404; the tape keeps which it was. No
- * answer at all, as for a request the tape has not, and any other refusal fail.
- */
-const observed = (read: Promise<unknown>) =>
-	read.catch((error: unknown) => {
-		if (error instanceof PlaneApiError && error.status !== 404) throw error;
-	});
-
 /** A scenario with one request of each decision, so that a refusal of one does not lose the others. */
 const accepted: Scenario<PlaneClient> = {
 	name: 'a request is accepted',
@@ -169,10 +160,10 @@ const declined: Scenario<PlaneClient> = {
 			status: 'declined',
 			duplicateOf: null,
 		});
-		// Not asserted: tightened from the tape after the recording.
-		await observed(plane.getWorkItem(w.main, id));
-		// Not asserted: tightened from the tape after the recording.
-		await observed(plane.getWorkItemByKey(keyOf(w, 'request')));
+		expect(await refusal(plane.getWorkItem(w.main, id))).toBe(404);
+		expect(await plane.getWorkItemByKey(keyOf(w, 'request'))).toMatchObject({
+			id: id,
+		});
 	},
 };
 
@@ -184,10 +175,10 @@ const snoozed: Scenario<PlaneClient> = {
 			status: 'snoozed',
 			duplicateOf: null,
 		});
-		// Not asserted: tightened from the tape after the recording.
-		await observed(plane.getWorkItem(w.main, idOf(w, 'request')));
-		// Not asserted: tightened from the tape after the recording.
-		await observed(plane.getWorkItemByKey(keyOf(w, 'request')));
+		expect(await refusal(plane.getWorkItem(w.main, idOf(w, 'request')))).toBe(404);
+		expect(await plane.getWorkItemByKey(keyOf(w, 'request'))).toMatchObject({
+			id: idOf(w, 'request'),
+		});
 	},
 };
 
@@ -204,10 +195,10 @@ const duplicate: Scenario<PlaneClient> = {
 			status: 'duplicate',
 			duplicateOf: idOf(w, 'original'),
 		});
-		// Not asserted: tightened from the tape after the recording.
-		await observed(plane.getWorkItem(w.main, idOf(w, 'request')));
-		// Not asserted: tightened from the tape after the recording.
-		await observed(plane.getWorkItemByKey(keyOf(w, 'request')));
+		expect(await refusal(plane.getWorkItem(w.main, idOf(w, 'request')))).toBe(404);
+		expect(await plane.getWorkItemByKey(keyOf(w, 'request'))).toMatchObject({
+			id: idOf(w, 'request'),
+		});
 	},
 };
 

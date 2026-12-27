@@ -153,7 +153,6 @@ export function staged(given: Given | undefined): { server: PlaneServer; world: 
 		name(ref, row);
 		world.key[ref] = `${project[MAIN]}-${row.sequence_id}`;
 	}
-	// After all are made: a duplicate may be of a later one.
 	for (const { ref, decided, of } of given?.requests ?? [])
 		if (decided !== undefined)
 			server.decide(

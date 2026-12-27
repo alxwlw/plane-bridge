@@ -7,7 +7,7 @@ import { fenced, liveStage, patient } from '../src/live.ts';
 import { DECIDED } from '../src/scenario.ts';
 import { httpOver } from '../src/server.ts';
 import { ADDRESS, KEY, LivePlane, SLUG } from './live-plane.ts';
-import { appOf, apps, clock, run } from './record-run.ts';
+import { appOf, clock, run } from './record-run.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -125,52 +125,5 @@ describe('the stage of requests', () => {
 			['GET', 200],
 		]);
 		expect(tape?.exchanges[1]?.answer).toMatchObject({ status: -2 });
-	});
-});
-
-// The scenarios of an application that read a work item without saying what the answer is.
-describe('a read that is only observed', () => {
-	const observing = ['a request is declined', 'a request is snoozed', 'a request is a duplicate'];
-	/** One of them alone, as the recorder takes it, with every read of a work item answered by `answer`. */
-	async function recorded(name: string, answer?: () => Response) {
-		const app = apps.find(({ sets }) =>
-			sets.some(({ scenarios }) => scenarios.some((s) => s.name === name)),
-		)!;
-		const scenarios = app.sets.flatMap((set) => set.scenarios).filter((s) => s.name === name);
-		const plane = new LivePlane();
-		if (answer)
-			plane.instead = ({ method, path: to }) =>
-				method === 'GET' && to.includes('/work-items/') ? answer() : undefined;
-		const only = { client: app.client, sets: [{ dir: 'recordings', scenarios }] };
-		const { code, tapes } = await run(plane, { apps: [only] });
-		const reads = [...tapes.values()]
-			.flatMap((tape) => tape.exchanges)
-			.filter(({ path: to }) => to.includes('/work-items/'))
-			.map(({ path: to, status }) => [to.startsWith('/work-items/') ? 'by key' : 'by id', status]);
-		return { code, reads };
-	}
-	const both = (byId: number, byKey: number) => [
-		['by id', byId],
-		['by key', byKey],
-	];
-
-	test('over the stand-in it is in the tape, by key hidden and by key shown', async () => {
-		const [declined, snoozed, duplicate] = observing as [string, string, string];
-		expect(await recorded(declined)).toEqual({ code: 0, reads: both(404, 404) });
-		expect(await recorded(snoozed)).toEqual({ code: 0, reads: both(404, 200) });
-		expect(await recorded(duplicate)).toEqual({ code: 0, reads: both(404, 404) });
-	});
-
-	test('it is recorded whichever way Plane answers, also with a work item no client can read', async () => {
-		for (const name of observing)
-			for (const status of [200, 404]) {
-				const got = await recorded(name, () => Response.json({}, { status }));
-				expect([name, got]).toEqual([name, { code: 0, reads: both(status, status) }]);
-			}
-	});
-
-	test('another refusal fails the scenario', async () => {
-		for (const name of observing)
-			expect((await recorded(name, () => Response.json({}, { status: 500 }))).code).toBe(1);
 	});
 });

@@ -155,7 +155,8 @@ export class PlaneServer {
 	 */
 	addRequest(row: Partial<ItemRow> & { project: string }): ItemRow {
 		const { project } = row;
-		// Not recorded: Plane makes the triage state with the first request (Community source, api/views/intake.py:188-200).
+		// The name and group of the state: recorded in 'a request is filed into Intake'. Not recorded: that Plane makes it
+		// with the first request (Community source, api/views/intake.py:188-200).
 		const triage =
 			[...this.states.values()].find((s) => s.project === project && s.group === 'triage') ??
 			this.addState({
@@ -178,15 +179,20 @@ export class PlaneServer {
 
 	/**
 	 * Decides a request, or snoozes it (0) for 30 days. Accepting (1) moves its work item to the default state of the
-	 * project; a declined and a duplicate one stay in the triage state.
+	 * project (recorded in 'a request is accepted'); a declined, a snoozed and a duplicate one stay in the triage state
+	 * (recorded in 'a request is declined', 'a request is snoozed' and 'a request is a duplicate'). `duplicateTo`: an
+	 * ordinary work item. Another request throws, as a live Plane answers 400 to it (read in a diagnosis of Commercial
+	 * v4.2.1, 2026-12-27; in no recording).
 	 */
 	decide(itemId: string, status: number, duplicateTo?: string): void {
 		const request = this.intakes.get(itemId);
 		const item = this.items.get(itemId);
 		if (request === undefined || item === undefined)
 			throw new Error(`fake Plane has no request ${itemId}`);
+		if (duplicateTo !== undefined && this.intakes.has(duplicateTo))
+			throw new Error(`fake Plane takes no request as the original: ${duplicateTo}`);
 		if (status === 1) {
-			// Not recorded: (Community source, api/serializers/intake.py:680-694,707-716).
+			// Not recorded: a project without a default state (Community source, api/serializers/intake.py:680-694).
 			const to = [...this.states.values()].find((s) => s.project === item.project && s.default);
 			if (to === undefined) throw new Error(`fake Plane has no default state in ${item.project}`);
 			item.state = to.id;

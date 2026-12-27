@@ -44,7 +44,9 @@ server.addComment({ issue: item.id, comment_html: '<p>hello</p>' });
   `comments`, `links`, `modules` and `releases` hold the rows by id. A change of a row is a change in Plane.
 - `addRequest` adds a request of Intake: a work item in the triage state and its record in `server.intakes`, by the id of
   the work item. `decide(id, status, duplicateTo?)` decides it with Plane's number (1 accepted, -1 declined, 2
-  duplicate, 0 snoozed for 30 days). The project needs `intake_view: true` for the routes of Intake.
+  duplicate, 0 snoozed for 30 days). `duplicateTo` is an ordinary work item: another request throws, as a live Plane
+  answers 400 to it (seen in a diagnosis, in no recording). The project needs `intake_view: true` for the routes of
+  Intake.
 - Seed a project before what is in it, and its states before its work items. `addItem` without `state` takes the
   default state of the project, else its first one; a work item made before them has an empty one, and a client refuses
   an empty field that it reads.
@@ -72,8 +74,8 @@ helpers as functions outside the class, or as fields.
 - A label on the POST of a work item, or a state on its PATCH, that the project does not have is 400 and nothing is
   written. The work items of a module the project does not have are an empty page (both not recorded).
 - The work item of a request that is not accepted is not shown by id (404), takes no edit, and is not in a list or in
-  the search; its comments, links and the lookup by `external_id` see it. The read by key shows it while the request has
-  no decision (pending or snoozed), and not after it is declined or a duplicate.
+  the search (the edit, the list and the search are not recorded). Its comments, links, the lookup by `external_id` and
+  the read by key see it, whatever the decision.
 - An archived work item of the project is not shown by id or by key (404) and is not in the list of work items or in
   the search. The lookup by `external_id` still finds it, and its comments, links and relations answer as those of an
   open one (not recorded).

@@ -52,8 +52,8 @@ async function shown(server: PlaneServer, id: string): Promise<unknown[]> {
 }
 
 const HIDDEN = [404, 404, false, false];
-/** With no decision yet: there by key, and only so. */
-const WAITING = [404, 200, false, false];
+/** A request that is not accepted: there by key, and only so. */
+const REQUEST = [404, 200, false, false];
 const SHOWN = [200, 200, true, true];
 
 describe('Intake', () => {
@@ -160,9 +160,9 @@ describe('Intake', () => {
 	test('a request is no work item to any read or edit, and takes comments', async () => {
 		const server = seeded();
 		const item = server.addRequest({ project: 'p', name: 'waiting' });
-		expect(await shown(server, item.id)).toEqual(WAITING);
+		expect(await shown(server, item.id)).toEqual(REQUEST);
 		server.decide(item.id, 0);
-		expect(await shown(server, item.id)).toEqual(WAITING);
+		expect(await shown(server, item.id)).toEqual(REQUEST);
 		const http = server.http();
 		const at = path`/projects/p/work-items/${item.id}/`;
 		expect(await refused(http.request('PATCH', at, { body: { state: 'st-todo' } }))).toBe(404);
@@ -182,15 +182,15 @@ describe('Intake', () => {
 		expect(await shown(server, item.id)).toEqual(SHOWN);
 	});
 
-	test('a declined and a duplicate request stay hidden, and the duplicate names the original', async () => {
+	test('a declined and a duplicate request are there by key only, and the duplicate names the original', async () => {
 		const server = seeded();
 		const original = server.addItem({ project: 'p', name: 'original' });
 		const declined = server.addRequest({ project: 'p', name: 'no' });
 		const twice = server.addRequest({ project: 'p', name: 'again' });
 		server.decide(declined.id, -1);
 		server.decide(twice.id, 2, original.id);
-		expect(await shown(server, declined.id)).toEqual(HIDDEN);
-		expect(await shown(server, twice.id)).toEqual(HIDDEN);
+		expect(await shown(server, declined.id)).toEqual(REQUEST);
+		expect(await shown(server, twice.id)).toEqual(REQUEST);
 		const http = server.http();
 		expect((await http.request('GET', request(declined.id))).body).toMatchObject({
 			status: -1,
@@ -227,6 +227,11 @@ describe('Intake', () => {
 		const item = server.addRequest({ project: 'q' });
 		expect(() => server.decide(item.id, 1)).toThrow('fake Plane has no default state in q');
 		expect(server.intakes.get(item.id)?.status).toBe(-2);
+		const other = server.addRequest({ project: 'p' });
+		expect(() => server.decide(item.id, 2, other.id)).toThrow(
+			`fake Plane takes no request as the original: ${other.id}`,
+		);
+		expect(server.intakes.get(item.id)?.status).toBe(-2);
 	});
 });
 
@@ -235,7 +240,7 @@ test('requests given to a scenario are filed into main, labelled and decided', (
 		labels: ['urgent one'],
 		items: [{ ref: 'first', name: 'first' }],
 		requests: [
-			{ ref: 'again', name: 'said twice', decided: 'duplicate', of: 'waiting' },
+			{ ref: 'again', name: 'said twice', decided: 'duplicate', of: 'first' },
 			{ ref: 'waiting', name: 'still waiting', labels: ['urgent one'] },
 			{ ref: 'yes', name: 'taken', decided: 'accepted' },
 		],
@@ -261,7 +266,7 @@ test('requests given to a scenario are filed into main, labelled and decided', (
 			return [row?.status, row?.duplicate_to];
 		}),
 	).toEqual([
-		[2, idOf(world, 'waiting')],
+		[2, idOf(world, 'first')],
 		[-2, null],
 		[1, null],
 	]);

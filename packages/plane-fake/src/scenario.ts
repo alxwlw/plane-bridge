@@ -24,7 +24,10 @@ export type Given = {
 	}>;
 	modules?: Array<{ ref: string; name: string; items: string[] }>;
 	relations?: Array<{ from: string; to: string; type: 'blocks' | 'relates' }>;
-	/** Requests of Intake in `main`, made after the items; then each is decided. `of`: the original of a duplicate. */
+	/**
+	 * Requests of Intake in `main`, made after the items; then each is decided. `of`: what a duplicate repeats, one of the
+	 * items, for Plane takes no request there.
+	 */
 	requests?: Array<{
 		ref: string;
 		name: string;
