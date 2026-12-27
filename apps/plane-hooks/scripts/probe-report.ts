@@ -10,7 +10,6 @@ import {
 	planeHttp,
 	type PlanePath,
 } from '@alxwlw/plane-app/http';
-import { SlidingWindow } from '@alxwlw/plane-kit/rate';
 import { isRecord } from '@alxwlw/plane-kit/record';
 
 import { REPORT_SCOPES, ReportClient } from '../src/report/client.ts';
@@ -109,14 +108,12 @@ export async function run(
 			scopes,
 			fetch,
 		});
-	const limiter = new SlidingWindow({ max: 300, windowMs: 60_000 });
 	const httpOf = (auth: PlaneAuth): PlaneHttp =>
 		planeHttp({
 			planeUrl: set.PLANE_HOOKS_PLANE_URL,
 			workspace: set.PLANE_HOOKS_WORKSPACE,
 			auth,
 			fetch,
-			limiter,
 			// A page of hundreds of links takes Plane long.
 			timeoutMs: 60_000,
 		});

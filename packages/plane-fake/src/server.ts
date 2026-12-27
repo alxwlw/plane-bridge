@@ -48,8 +48,9 @@ const ROUTES: readonly Route[] = [
 
 const EPOCH = Date.parse('2026-10-06T00:00:00Z');
 /**
- * The mark of what is written without one of its own: a token of the API, as the key a recording is made with leaves it
- * (recorded in 'a work item is read by key' and 'comments are listed newest first and edited').
+ * The mark of what is written without one of its own: a token of the API, as the key a recording is made with leaves it.
+ * That a work item and a comment made with a key carry a mark is recorded in 'a work item is read by key' and
+ * 'comments are listed newest first and edited'; that its kind is `api_token` was seen on a live Plane, in no recording.
  */
 const TOKEN: Via = { id: 'fake-token', kind: 'api_token' };
 /** How long `decide` snoozes a request for. */
