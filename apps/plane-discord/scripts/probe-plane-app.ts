@@ -568,7 +568,7 @@ async function intakeRows(p: Probe, env: Env): Promise<void> {
 			const key = `${proj.body?.identifier ?? '?'}-${sequenceId ?? '?'}`;
 			const record = await readRecord();
 			const byId = await p.call('GET', itemUrl());
-			const byKey = await p.call('GET', `${p.base}/work-items/${key}/`);
+			const byKey = await p.call('GET', `${p.base}/work-items/${encodeURIComponent(key)}/`);
 			p.row(
 				'read',
 				record.status === 200 && byId.status === 404 && byKey.status === 404,

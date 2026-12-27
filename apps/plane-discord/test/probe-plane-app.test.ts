@@ -617,6 +617,11 @@ test('intake: every row ✓, 15 scopes asked, the request is made, decided and r
 		external_source: 'plane-discord-probe',
 	});
 	expect(out).toContain(`create: name «${created.issue.name}»`);
+	expect(JSON.parse(plane.calls[6]?.body ?? '{}')).toEqual({
+		comment_html: '<p>plane-discord probe</p>',
+		external_id: created.issue.external_id,
+		external_source: 'plane-discord-probe',
+	});
 	expect(JSON.parse(plane.calls[7]?.body ?? '{}')).toEqual({ status: -1 });
 });
 
@@ -651,24 +656,51 @@ test('intake: a refused token stops everything, and only the request with scopes
 	expect(logs.join('\n')).toContain('token with scope: 400 error=invalid_scope');
 });
 
-test('intake: a kept external_id and an answer without the field are told apart', async () => {
-	for (const [sentBack, said] of [
-		[true, 'external_id: kept'],
-		[false, 'external_id: no field'],
-	] as const) {
+test('intake: where the answer holds the sent external_id, and whether it has the field', async () => {
+	const cases: Array<[(sent: string) => Record<string, unknown>, string]> = [
+		[(sent) => ({ issue_detail: { external_id: sent } }), 'external_id: kept'],
+		// On the record itself, not on its work item.
+		[(sent) => ({ external_id: sent, issue_detail: { external_id: null } }), 'external_id: kept'],
+		[() => ({ issue_detail: {} }), 'external_id: no field'],
+		[() => ({ issue_detail: null }), 'external_id: no field'],
+		[() => ({}), 'external_id: no field'],
+	];
+	for (const [answer, said] of cases) {
 		const plane = intakePlane();
 		const echo = async (url: string, init?: RequestInit): Promise<Response> => {
 			if (init?.method !== 'POST' || !url.endsWith('/intake-issues/'))
 				return plane.fetchFn(url, init);
 			const { issue } = JSON.parse(String(init.body));
-			const detail = sentBack ? { external_id: issue.external_id } : {};
-			return new Response(JSON.stringify({ issue: 'item-9', status: -2, issue_detail: detail }), {
-				status: 201,
-			});
+			const body = { issue: 'item-9', status: -2, ...answer(issue.external_id) };
+			return new Response(JSON.stringify(body), { status: 201 });
 		};
 		await main(['intake'], intakeEnv, echo);
-		expect(logs.join('\n')).toContain(said);
+		expect(logs.join('\n')).toContain(`✓ create — 201, status=-2, source=undefined, ${said}`);
+		logs.length = 0;
 	}
+});
+
+test('intake: without the identifier and the number the key row asks for ?-? and goes on', async () => {
+	const plane = intakePlane({
+		'POST /projects/p1/intake-issues/': { status: 201, body: { issue: 'item-9' } },
+		'GET /projects/p1/': { status: 200, body: {} },
+	});
+	await intake(plane);
+	expect(sequence(plane)).toContain('GET /work-items/%3F-%3F/');
+	expect(logs.join('\n')).toContain('by key ?-? 404');
+});
+
+test('intake: a key that is found and a record that is not read fail their rows', async () => {
+	const shown = intakePlane({ 'GET /work-items/DX-12/': { status: 200, body: {} } });
+	expect(await intake(shown)).toBe(1);
+	expect(logs.join('\n')).toContain(
+		'✗ read — record 200 status=-2, item by id 404, by key DX-12 200',
+	);
+	logs.length = 0;
+	const unread = intakePlane({ 'GET /projects/p1/intake-issues/item-9/': { status: 500 } });
+	expect(await intake(unread)).toBe(1);
+	expect(logs.join('\n')).toContain('✗ read — record 500, item by id 404, by key DX-12 404');
+	expect(logs.join('\n')).toContain('✗ after decline — record 500, item by id 404');
 });
 
 test('intake: a refused create removes nothing', async () => {
@@ -711,11 +743,18 @@ test('intake: a request that is shown as a work item is ✗ in both reads', asyn
 });
 
 test('intake: a removal that does not happen is ✗ with the id', async () => {
-	for (const [route, said] of [
-		['DELETE /projects/p1/intake-issues/item-9/', 'DELETE → 403, then record 200'],
-		['GET /projects/p1/intake-issues/item-9/', 'DELETE → 204, then record 500'],
-	] as const) {
-		const plane = intakePlane({ [route]: { status: route.startsWith('DELETE') ? 403 : 500 } });
+	const record = '/projects/p1/intake-issues/item-9/';
+	const cases: Array<[Record<string, IntakeReply>, string]> = [
+		[{ [`DELETE ${record}`]: { status: 403 } }, 'DELETE → 403, then record 200'],
+		[{ [`GET ${record}`]: { status: 500 } }, 'DELETE → 204, then record 500'],
+		// Refused, though the record is not there either.
+		[
+			{ [`DELETE ${record}`]: { status: 403 }, [`GET ${record}`]: { status: 404 } },
+			'DELETE → 403, then record 404',
+		],
+	];
+	for (const [over, said] of cases) {
+		const plane = intakePlane(over);
 		expect(await intake(plane)).toBe(1);
 		expect(logs.join('\n')).toContain(`✗ cleanup — ${said}, left: work item item-9`);
 		logs.length = 0;
