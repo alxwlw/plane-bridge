@@ -21,6 +21,7 @@ const main = (w: World): ReportProject => ({
 	id: w.main,
 	identifier: w.identifier,
 	name: w.identifier,
+	modules: true,
 });
 
 /** The item given as `ref`, among those the client lists. */
@@ -138,9 +139,28 @@ const pages: Scenario<ReportPlane> = {
 	},
 };
 
+const modules: Scenario<ReportPlane> = {
+	name: 'report: modules tell their status and their work items',
+	given: {
+		items: [{ ref: 'filed', name: 'Report: filed' }],
+		modules: [
+			{ ref: 'running', name: 'Report: running', status: 'in-progress', items: ['filed'] },
+			{ ref: 'finished', name: 'Report: finished', status: 'completed', items: [] },
+		],
+	},
+	async run(plane, w) {
+		const modules = await plane.modules(w.main);
+		const of = (ref: string) => modules.find((one) => one.id === idOf(w, ref));
+		expect(of('running')).toMatchObject({ name: 'Report: running', status: 'in-progress' });
+		expect(of('finished')).toMatchObject({ name: 'Report: finished', status: 'completed' });
+		expect(await plane.moduleItems(w.main, idOf(w, 'running'))).toEqual([idOf(w, 'filed')]);
+		expect(await plane.moduleItems(w.main, idOf(w, 'finished'))).toEqual([]);
+	},
+};
+
 export const sets: ScenarioSet<ReportPlane>[] = [
 	{
 		dir: join(import.meta.dir, 'recordings'),
-		scenarios: [changed, commented, archived, collections, pages],
+		scenarios: [changed, commented, archived, collections, pages, modules],
 	},
 ];

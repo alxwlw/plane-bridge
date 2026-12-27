@@ -42,7 +42,7 @@ function argsOf(args: string[]) {
 	}
 }
 
-function numbers({ digest, items }: BuiltReport): string {
+function numbers({ digest, modules, items }: BuiltReport): string {
 	let [closed, cancelled, created, started] = [0, 0, 0, 0];
 	for (const project of digest.projects) {
 		closed += project.closed.length;
@@ -50,7 +50,10 @@ function numbers({ digest, items }: BuiltReport): string {
 		created += project.created;
 		started += project.started.length;
 	}
-	return `closed=${closed} cancelled=${cancelled} created=${created} started=${started} items=${items}`;
+	const week = `closed=${closed} cancelled=${cancelled} created=${created} started=${started} items=${items}`;
+	if (!modules) return week;
+	const { unfiled, idle, leftovers } = modules;
+	return `${week} unfiled=${unfiled.length} idle=${idle.length} leftovers=${leftovers.length}`;
 }
 
 export async function weeklyReport(

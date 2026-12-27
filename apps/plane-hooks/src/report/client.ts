@@ -15,7 +15,17 @@ export const REPORT_SCOPES: readonly string[] = [
 	'wiki.pages:write',
 ];
 
-export type ReportProject = { id: string; identifier: string; name: string };
+/** Asked for only by a tenant whose report has the `modules` part. */
+export const MODULES_SCOPE = 'projects.modules:read';
+
+export type ReportModule = { id: string; name: string; status: string };
+/** `modules`: whether the project has them switched on, null: Plane did not say. */
+export type ReportProject = {
+	id: string;
+	identifier: string;
+	name: string;
+	modules: boolean | null;
+};
 export type ReportState = { id: string; name: string; group: string };
 export type ReportMember = { id: string; name: string; bot: boolean };
 /** Who did it, null: nobody is named; and through what, null: the interface, or a Plane that did not mark it yet. */
@@ -53,6 +63,10 @@ export interface ReportPlane {
 	items(project: ReportProject): Promise<ReportItem[]>;
 	history(projectId: string, itemId: string): Promise<HistoryRecord[]>;
 	comments(projectId: string, itemId: string): Promise<ItemComment[]>;
+	/** Without the archived ones. */
+	modules(projectId: string): Promise<ReportModule[]>;
+	/** Ids of its work items, without the archived ones. */
+	moduleItems(projectId: string, moduleId: string): Promise<string[]>;
 	/** null: Plane does not show the collection (403 or 404). */
 	collection(id: string): Promise<ReportCollection | null>;
 	/** Archived pages included. */
@@ -65,6 +79,8 @@ export interface ReportPlane {
 const ITEM_FIELDS =
 	'id,sequence_id,name,state,assignees,created_at,created_by,created_via,last_activity_at';
 const SOURCE = 'plane-hooks';
+/** Rows of a page: what `listAll` of `planeHttp` asks for when not told otherwise. */
+const PAGE_ROWS = 100;
 
 /** A null is an answer: Plane names nobody, or no state. A field that is missing is still an error. */
 const strOrNull = (row: Row, key: string): string | null =>
@@ -104,6 +120,7 @@ export class ReportClient implements ReportPlane {
 				id: str(row, 'id'),
 				identifier: str(row, 'identifier'),
 				name: str(row, 'name'),
+				modules: typeof row.module_view === 'boolean' ? row.module_view : null,
 			}));
 	}
 
@@ -173,6 +190,25 @@ export class ReportClient implements ReportPlane {
 			path`/projects/${projectId}/work-items/${itemId}/comments/`,
 		);
 		return rows.map((row) => ({ at: str(row, 'created_at'), by: by(row, 'actor') }));
+	}
+
+	async modules(projectId: string): Promise<ReportModule[]> {
+		const rows = await this.#http.listAll(path`/projects/${projectId}/modules/`);
+		return rows.map((row) => ({
+			id: str(row, 'id'),
+			name: str(row, 'name'),
+			status: str(row, 'status'),
+		}));
+	}
+
+	async moduleItems(projectId: string, moduleId: string): Promise<string[]> {
+		const list = path`/projects/${projectId}/modules/${moduleId}/module-issues/`;
+		const read = async () => (await this.#http.listAll(list)).map((row) => str(row, 'id'));
+		const first = await read();
+		if (first.length < PAGE_ROWS) return first;
+		// Offset pages, as of the work items (see `items`): one that leaves the module between two pages hides another.
+		// A first read as long as a page may have had a second page, so it is read again. Not `>`: 101 with one lost give 100.
+		return [...new Set([...first, ...(await read())])];
 	}
 
 	async collection(id: string): Promise<ReportCollection | null> {

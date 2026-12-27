@@ -14,7 +14,7 @@
 			"task": "00000000-0000-4000-8000-000000000005"
 		},
 		"key": {
-			"task": "ZZFAKE-55"
+			"task": "ZZFAKE-56"
 		},
 		"state": {
 			"backlog": "00000000-0000-4000-8000-000000000006",
@@ -55,7 +55,7 @@
 				"priority": "none",
 				"start_date": null,
 				"target_date": null,
-				"sequence_id": 55,
+				"sequence_id": 56,
 				"sort_order": 0,
 				"completed_at": null,
 				"archived_at": null,
@@ -111,7 +111,7 @@
 				"priority": "none",
 				"start_date": null,
 				"target_date": null,
-				"sequence_id": 55,
+				"sequence_id": 56,
 				"sort_order": 0,
 				"completed_at": null,
 				"archived_at": null,
@@ -168,11 +168,11 @@
 				"priority": "none",
 				"start_date": null,
 				"target_date": null,
-				"sequence_id": 55,
+				"sequence_id": 56,
 				"sort_order": 0,
 				"completed_at": null,
 				"archived_at": null,
-				"last_activity_at": "2026-01-01T00:00:03Z",
+				"last_activity_at": "2026-01-01T00:00:05Z",
 				"is_draft": false,
 				"external_source": null,
 				"external_id": null,

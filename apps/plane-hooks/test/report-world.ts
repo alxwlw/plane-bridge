@@ -89,6 +89,7 @@ export function reportTenant(
 			readers: [READER],
 			from: WEEK.monday,
 			timeZone: 'UTC',
+			modules: null,
 			...report,
 		},
 	};

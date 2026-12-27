@@ -6,9 +6,10 @@ import { spy } from '@alxwlw/plane-fake';
 import type { LogEntry } from '@alxwlw/plane-kit/log';
 import { afterEach, describe, expect, test } from 'bun:test';
 
+import { en } from '../src/i18n.ts';
 import { type ServiceOptions, startService } from '../src/index.ts';
 import { PLANE_HOOKS_SCOPES } from '../src/plane.ts';
-import { REPORT_SCOPES, type ReportPlane } from '../src/report/client.ts';
+import { MODULES_SCOPE, REPORT_SCOPES, type ReportPlane } from '../src/report/client.ts';
 import { TEST_KEY_PEM } from './config-fixture.ts';
 import { FakeGitHub } from './fake-github.ts';
 import {
@@ -448,6 +449,77 @@ describe('the report tick', () => {
 
 		expect(server.pages.size).toBe(2);
 		expect(tokens).toBe(2);
+	});
+
+	test('of two tenants with a report only the one with the modules part asks for them', async () => {
+		const server = reportServer();
+		const scopes: string[] = [];
+		const fetch = async (url: string, init: RequestInit) => {
+			if (new URL(url).pathname !== '/auth/o/token/') return server.fetch(url, init);
+			scopes.push(new URLSearchParams(String(init.body)).get('scope') ?? '');
+			return Response.json({ access_token: 't', expires_in: 36_000 });
+		};
+
+		await start('2027-01-04T06:00:00Z', tenantsFile({ ...REPORT, modules: {} }, REPORT), {
+			fetch,
+		});
+
+		expect(scopes).toEqual([[...REPORT_SCOPES, MODULES_SCOPE].join(' '), REPORT_SCOPES.join(' ')]);
+	});
+
+	test('the modules scope not granted stops the report; once granted the page has the part', async () => {
+		const server = reportServer();
+		server.addState({ id: 'review', project: 'p1', name: 'In Review', group: 'started' });
+		const task = addItem(server, { state: 'todo' });
+		const granted = { modules: false };
+		const fetch = async (url: string, init: RequestInit) => {
+			if (new URL(url).pathname !== '/auth/o/token/') return server.fetch(url, init);
+			const scope = new URLSearchParams(String(init.body)).get('scope') ?? '';
+			if (scope.split(' ').includes(MODULES_SCOPE) && !granted.modules)
+				return Response.json({ error: 'invalid_scope' }, { status: 400 });
+			return Response.json({ access_token: 't', expires_in: 36_000 });
+		};
+		const gh = new FakeGitHub();
+		const service = await start('2027-01-04T06:00:00Z', tenantsFile({ ...REPORT, modules: {} }), {
+			fetch,
+			githubApp: (app) => fakeApp(app, gh),
+		});
+		expect(service.reportLines()).toEqual([
+			{
+				event: 'report.failed',
+				level: 'error',
+				tenant: 'acme',
+				week: '2026-12-28',
+				reason: 'token',
+				status: 400,
+			},
+		]);
+		expect(server.pages.size).toBe(0);
+
+		const webhook = githubRequest(
+			'pull_request',
+			pullPayload('opened', { title: 'APP-1 the change' }),
+			APP_ID,
+		);
+		await globalThis.fetch(`http://localhost:${service.service.port}/hooks/github`, {
+			method: 'POST',
+			headers: webhook.headers,
+			body: await webhook.arrayBuffer(),
+		});
+		await service.service.idle();
+		expect(server.items.get(task.id)?.state).toBe('review');
+
+		granted.modules = true;
+		await service.round();
+
+		const html = [...server.pages.values()].map((page) => page.description_html);
+		expect(html).toHaveLength(1);
+		expect(html[0]).toContain(en.reportModules);
+		expect(service.reportLines().map((line) => line.event)).toEqual([
+			'report.failed',
+			'report.recovered',
+			'report.created',
+		]);
 	});
 
 	test('scopes Plane has not granted stop the report only; once granted the page is filed', async () => {

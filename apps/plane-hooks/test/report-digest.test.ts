@@ -13,8 +13,8 @@ const THU = '2026-12-31T10:00:00Z';
 const AFTER = '2027-01-05T10:00:00Z';
 
 const projects = [
-	{ id: 'pw', identifier: 'WEB', name: 'web' },
-	{ id: 'pa', identifier: 'APP', name: 'app' },
+	{ id: 'pw', identifier: 'WEB', name: 'web', modules: null },
+	{ id: 'pa', identifier: 'APP', name: 'app', modules: null },
 ];
 const states = new Map(
 	[

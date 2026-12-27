@@ -14,7 +14,7 @@ export const moduleRoutes: Route[] = [
 				[...server.modules.values()]
 					.filter((m) => m.project === params.project)
 					.toReversed()
-					.map(({ id, project, name }) => ({ id, project, name })),
+					.map(({ id, project, name, status }) => ({ id, project, name, status })),
 			),
 	},
 	{

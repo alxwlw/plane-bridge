@@ -140,5 +140,7 @@ test('the English plain strings, pinned literally', () => {
 		reportServices: 'Services',
 		reportUnmarked:
 			'Plane did not mark actions made through a token that week: they are not told apart from the person’s own.',
+		reportModules: 'Modules at the time of the build',
+		reportModulesClean: 'Nothing to put in order.',
 	});
 });

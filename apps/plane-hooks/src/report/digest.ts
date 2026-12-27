@@ -208,7 +208,10 @@ function got<V>(map: Map<string, V>, key: string, make: () => V): V {
 	return value;
 }
 
-const names = new Intl.Collator('en');
+export const names = new Intl.Collator('en');
+/** The number in the key: APP-12 → 12. */
+export const keyNumber = (item: { key: string }) =>
+	Number(item.key.slice(item.key.lastIndexOf('-') + 1));
 
 /** A history that was not read must not be guessed from the current state. */
 function requireRecords(data: WeekData, week: Week): void {
@@ -220,7 +223,6 @@ function requireRecords(data: WeekData, week: Week): void {
 
 export function digestOf(data: WeekData, week: Week): Digest {
 	requireRecords(data, week);
-	const number = (item: ReportItem) => Number(item.key.slice(item.key.lastIndexOf('-') + 1));
 	// Items of a project outside the list are left out of every number.
 	const projects = data.projects
 		.toSorted((a, b) => names.compare(a.identifier, b.identifier))
@@ -228,7 +230,7 @@ export function digestOf(data: WeekData, week: Week): Digest {
 			project,
 			items: data.items
 				.filter((i) => i.projectId === project.id && Date.parse(i.createdAt) < week.end)
-				.toSorted((a, b) => number(a) - number(b))
+				.toSorted((a, b) => keyNumber(a) - keyNumber(b))
 				.map((i) => itemWeek(i, data, week)),
 		}));
 	const marked = isMarked(

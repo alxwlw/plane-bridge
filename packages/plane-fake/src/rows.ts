@@ -7,6 +7,8 @@ export type ProjectRow = {
 	archived_at: string | null;
 	/** Whether the project has Intake switched on. */
 	intake_view: boolean;
+	/** Whether it has modules switched on. */
+	module_view: boolean;
 };
 export type StateRow = {
 	id: string;
@@ -62,7 +64,13 @@ export type CommentRow = {
 	created_via: Via | null;
 };
 export type LinkRow = { id: string; project: string; issue: string; url: string; title: string };
-export type ModuleRow = { id: string; project: string; name: string; items: string[] };
+export type ModuleRow = {
+	id: string;
+	project: string;
+	name: string;
+	status: string;
+	items: string[];
+};
 export type RelationRow = { from: string; to: string; type: 'blocks' | 'relates' };
 export type ReleaseRow = {
 	id: string;

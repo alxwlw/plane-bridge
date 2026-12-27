@@ -1,11 +1,12 @@
 /// <reference lib="esnext.temporal" />
 // The title and the HTML of the weekly page. Only the markup the editor of Plane was seen to keep.
 import { esc, link, p } from '@alxwlw/plane-kit/html';
-import { workItemUrl } from '@alxwlw/plane-kit/links';
+import { moduleUrl, workItemUrl } from '@alxwlw/plane-kit/links';
 import type { Locale } from '@alxwlw/plane-kit/locale';
 
 import { type Messages, messages } from '../i18n.ts';
 import type { Counts, Digest, Doer, ItemRef, PersonDigest, ProjectDigest } from './digest.ts';
+import type { ModuleOrder, ModuleRef } from './modules.ts';
 import type { Week } from './week.ts';
 
 /** The same for every build of a week: the page is also found by it. */
@@ -20,6 +21,8 @@ type Page = {
 	key: (ref: ItemRef) => string;
 	/** The key and the name. */
 	item: (ref: ItemRef) => string;
+	/** The project and the name of the module as a link to it. */
+	module: (ref: ModuleRef) => string;
 };
 
 const h2 = (text: string) => `<h2>${esc(text)}</h2>`;
@@ -91,6 +94,26 @@ function startedOnes(page: Page, projects: readonly ProjectDigest[]): string {
 	return rows.length > 0 ? `${h2(page.m.reportStartedAtEnd)}${list(rows)}` : '';
 }
 
+function moduleOnes(page: Page, order: ModuleOrder | null): string {
+	if (!order) return '';
+	const { m } = page;
+	const lists: ReadonlyArray<[string, string[]]> = [
+		[
+			m.reportUnfiled(order.unfiledAfterDays, order.unfiled.length),
+			order.unfiled.map((ref) => `${page.item(ref)} — ${m.reportDays(ref.days)}`),
+		],
+		[m.reportIdle(order.idle.length), order.idle.map(page.module)],
+		[
+			m.reportLeftovers(order.leftovers.length),
+			order.leftovers.map((ref) => `${page.module(ref)} — ${ref.open.map(page.key).join(', ')}`),
+		],
+	];
+	const parts = lists
+		.filter(([, rows]) => rows.length > 0)
+		.map(([title, rows]) => `<h3>${esc(title)}</h3>${list(rows)}`);
+	return `${h2(m.reportModules)}${parts.join('') || p(m.reportModulesClean)}`;
+}
+
 /** "closed 2", "comments 3": the kinds that happened, in one order. */
 function numbers(m: Messages, counts: Counts, between: string): string[] {
 	const words: ReadonlyArray<[string, number]> = [
@@ -146,12 +169,19 @@ export function pageHtml(
 		builtAt: number;
 		/** Identifier of the project whose closed items are counted, not listed. */
 		incidentProject: string | null;
+		/** null: the report of the tenant has no modules part. */
+		modules: ModuleOrder | null;
 	},
 ): string {
 	const m = messages(opts.locale);
 	const key = (ref: ItemRef) =>
 		link(workItemUrl(opts.planeUrl, opts.workspace, ref.key), ref.key) ?? esc(ref.key);
-	const page: Page = { m, key, item: (ref) => `${key(ref)} ${esc(ref.name)}` };
+	const module = ({ project, id, name }: ModuleRef) => {
+		const shown = name.trim() || '?';
+		const url = moduleUrl(opts.planeUrl, opts.workspace, project.id, id);
+		return `${esc(project.identifier)} · ${link(url, shown) ?? esc(shown)}`;
+	};
+	const page: Page = { m, key, item: (ref) => `${key(ref)} ${esc(ref.name)}`, module };
 	const builtAt = Temporal.Instant.fromEpochMilliseconds(opts.builtAt)
 		.toZonedDateTimeISO(opts.timeZone)
 		.toPlainDateTime()
@@ -161,6 +191,7 @@ export function pageHtml(
 		totals(page, digest.projects),
 		closedOnes(page, digest.projects, opts.incidentProject),
 		startedOnes(page, digest.projects),
+		moduleOnes(page, opts.modules),
 		...digest.people.map((person) => personPart(page, person)),
 		serviceOnes(page, digest.services),
 		digest.marked ? '' : p(m.reportUnmarked),

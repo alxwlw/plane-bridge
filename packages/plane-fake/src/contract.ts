@@ -182,8 +182,8 @@ export function staged(given: Given | undefined): { server: PlaneServer; world: 
 				DECIDED[decided],
 				of === undefined ? undefined : idOf(world, of),
 			);
-	for (const { ref, name: title, items } of given?.modules ?? [])
-		name(ref, server.addModule({ project: MAIN, name: title, items: ids(items) }));
+	for (const { ref, name: title, status, items } of given?.modules ?? [])
+		name(ref, server.addModule({ project: MAIN, name: title, status, items: ids(items) }));
 	server.relations = (given?.relations ?? []).map(({ from, to, type }) => ({
 		from: idOf(world, from),
 		to: idOf(world, to),

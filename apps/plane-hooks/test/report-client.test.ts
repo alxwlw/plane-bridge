@@ -2,7 +2,7 @@ import type { PlaneAuth } from '@alxwlw/plane-app';
 import { PlaneApiError, planeHttp } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
-import { REPORT_SCOPES, ReportClient } from '../src/report/client.ts';
+import { MODULES_SCOPE, REPORT_SCOPES, ReportClient } from '../src/report/client.ts';
 
 const auth: PlaneAuth = {
 	headers: () => Promise.resolve({ Authorization: 'Bearer t' }),
@@ -46,7 +46,7 @@ function stub(...replies: Reply[]) {
 const ok = (body: unknown): Reply => ({ status: 200, body });
 const rows = (...results: unknown[]): Reply => ok({ results, next_page_results: false });
 
-const PROJECT = { id: 'p1', identifier: 'APP', name: 'app' };
+const PROJECT = { id: 'p1', identifier: 'APP', name: 'app', modules: null };
 const row = (id: string, sequence_id: number, over: Record<string, unknown> = {}) => ({
 	id,
 	sequence_id,
@@ -72,6 +72,11 @@ describe('ReportClient', () => {
 			'wiki.pages:read',
 			'wiki.pages:write',
 		]);
+	});
+
+	test('the scope of the modules part is not among them', () => {
+		expect(MODULES_SCOPE).toBe('projects.modules:read');
+		expect(REPORT_SCOPES).not.toContain(MODULES_SCOPE);
 	});
 
 	test('the bot is the app_bot of the installation', async () => {
@@ -167,9 +172,84 @@ describe('ReportClient', () => {
 			),
 		);
 		expect(await client.projects()).toEqual([
-			{ id: 'p1', identifier: 'APP', name: 'app' },
-			{ id: 'p3', identifier: 'WEB', name: 'web' },
+			{ id: 'p1', identifier: 'APP', name: 'app', modules: null },
+			{ id: 'p3', identifier: 'WEB', name: 'web', modules: null },
 		]);
+	});
+
+	test('a project says whether it has modules on; one that does not say is unknown', async () => {
+		const project = (id: string, over: Record<string, unknown>) => ({
+			id,
+			identifier: id,
+			name: id,
+			...over,
+		});
+		const { client } = stub(
+			rows(
+				project('on', { module_view: true }),
+				project('off', { module_view: false }),
+				project('silent', {}),
+				project('empty', { module_view: null }),
+			),
+		);
+
+		expect((await client.projects()).map((one) => [one.id, one.modules])).toEqual([
+			['on', true],
+			['off', false],
+			['silent', null],
+			['empty', null],
+		]);
+	});
+
+	test('a module has its name and status', async () => {
+		const { calls, client } = stub(
+			rows({ id: 'm1', name: 'Sign-in', status: 'in-progress', total_issues: 3 }),
+		);
+		expect(await client.modules('p1')).toEqual([
+			{ id: 'm1', name: 'Sign-in', status: 'in-progress' },
+		]);
+		expect(calls.map((c) => [c.method, c.path])).toEqual([['GET', '/projects/p1/modules/']]);
+	});
+
+	test('a module without its status is an error', async () => {
+		const { client } = stub(rows({ id: 'm1', name: 'Sign-in' }));
+		const failed = await client.modules('p1').then(() => null, String);
+		expect(failed).toContain('no string field "status"');
+	});
+
+	test('the work items of a module are their ids in the order of Plane, every page read', async () => {
+		const { calls, client } = stub(
+			ok({
+				results: [{ id: 'w2' }, { id: 'w1' }],
+				next_page_results: true,
+				next_cursor: 'second',
+			}),
+			rows({ id: 'w3' }),
+		);
+		expect(await client.moduleItems('p1', 'm1')).toEqual(['w2', 'w1', 'w3']);
+		const route = '/projects/p1/modules/m1/module-issues/';
+		expect(calls.map((c) => [c.method, c.path, c.query.cursor])).toEqual([
+			['GET', route, undefined],
+			['GET', route, 'second'],
+		]);
+	});
+
+	/** `count` rows of a module, `w<from>` and on. */
+	const members = (from: number, count: number) =>
+		Array.from({ length: count }, (_, i) => ({ id: `w${from + i}` }));
+
+	test('a module of fewer work items than a page is read once', async () => {
+		const { calls, client } = stub(rows(...members(1, 99)));
+
+		expect(await client.moduleItems('p1', 'm1')).toHaveLength(99);
+		expect(calls).toHaveLength(1);
+	});
+
+	test('a module of a page of work items or more is read twice and the reads are joined', async () => {
+		const { calls, client } = stub(rows(...members(1, 100)), rows(...members(2, 100)));
+
+		expect(await client.moduleItems('p1', 'm1')).toEqual(members(1, 101).map((one) => one.id));
+		expect(calls).toHaveLength(2);
 	});
 
 	test('a state has its name and group', async () => {

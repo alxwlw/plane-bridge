@@ -69,6 +69,8 @@ export type WeeklyReport = {
 	from: string;
 	/** IANA name. */
 	timeZone: string;
+	/** The part about what is out of order in modules; null: the report has none. */
+	modules: { unfiledAfterDays: number } | null;
 };
 export type Tenant = PlaneTenant & {
 	/** The language of the texts sent for this tenant. */
@@ -254,7 +256,10 @@ function weeklyReportOf(value: Value): WeeklyReport {
 	const zone = value.key('timeZone');
 	const timeZone = zone.or('UTC', (v) => v.str());
 	if (!isTimeZone(timeZone)) zone.fail('must be an IANA time zone');
-	return { collection, readers, from, timeZone };
+	const modules = value.key('modules').or(null, (part) => ({
+		unfiledAfterDays: part.key('unfiledAfterDays').or(7, (days) => days.int(1)),
+	}));
+	return { collection, readers, from, timeZone, modules };
 }
 
 /** The app's own keys of one tenant. */

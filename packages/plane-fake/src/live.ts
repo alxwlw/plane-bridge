@@ -403,10 +403,14 @@ export async function liveStage(
 					snoozed_till:
 						decided === 'snoozed' ? new Date(Date.now() + SNOOZE_MS).toISOString() : undefined,
 				});
-		for (const { ref, name, items } of given?.modules ?? []) {
-			const id = str(await post(path`/projects/${main.id}/modules/`, { name }), 'id');
+		for (const { ref, name, status, items } of given?.modules ?? []) {
+			const id = str(await post(path`/projects/${main.id}/modules/`, { name, status }), 'id');
 			world.id[ref] = id;
-			await post(path`/projects/${main.id}/modules/${id}/module-issues/`, { issues: named(items) });
+			// Plane answers 400 to an empty list.
+			if (items.length > 0)
+				await post(path`/projects/${main.id}/modules/${id}/module-issues/`, {
+					issues: named(items),
+				});
 		}
 		for (const { from, to, type } of given?.relations ?? []) {
 			const [subject, object] = [idOf(world, from), idOf(world, to)];
