@@ -206,9 +206,13 @@ function sayLeft(left: readonly string[], print: (line: string) => void): void {
 		print(`MAY BE LEFT, look on Plane and remove it by hand: the project ${id}`);
 }
 
-/** The ids of what the scenario itself made. */
+/** The ids of what the scenario itself made. A request of Intake names its work item under `issue`. */
 const madeBy = (exchanges: readonly Exchange[]): string[] =>
-	exchanges.flatMap(({ status, answer }) => (status === 201 ? (optStr(answer, 'id') ?? []) : []));
+	exchanges.flatMap(({ status, answer }) =>
+		status === 201
+			? [optStr(answer, 'id'), optStr(answer, 'issue')].filter((id) => id !== null)
+			: [],
+	);
 
 const textOf = (tape: Tape): string => `${JSON.stringify(tape, null, '\t')}\n`;
 

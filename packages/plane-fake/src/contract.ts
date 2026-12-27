@@ -4,6 +4,7 @@ import { expect, test } from 'bun:test';
 import { CLOSED } from './routes/archive.ts';
 import { NO_DESCRIPTION, stripped } from './routes/items.ts';
 import {
+	DECIDED,
 	type Given,
 	idOf,
 	MISSING,
@@ -94,7 +95,7 @@ export function staged(given: Given | undefined): { server: PlaneServer; world: 
 	server.botId = ME;
 	const project = { [MAIN]: 'MAIN', [OTHER]: 'OTHER' };
 	for (const [id, identifier] of Object.entries(project)) {
-		server.addProject({ id, identifier });
+		server.addProject({ id, identifier, intake_view: id === MAIN });
 		for (const state of NEW_STATES)
 			server.addState({ ...state, id: `${id}-${state.group}`, project: id });
 	}
@@ -147,6 +148,19 @@ export function staged(given: Given | undefined): { server: PlaneServer; world: 
 		name(ref, row);
 		world.key[ref] = `${project[home]}-${row.sequence_id}`;
 	}
+	for (const { ref, name: title, labels } of given?.requests ?? []) {
+		const row = server.addRequest({ project: MAIN, name: title, labels: ids(labels) });
+		name(ref, row);
+		world.key[ref] = `${project[MAIN]}-${row.sequence_id}`;
+	}
+	// After all are made: a duplicate may be of a later one.
+	for (const { ref, decided, of } of given?.requests ?? [])
+		if (decided !== undefined)
+			server.decide(
+				idOf(world, ref),
+				DECIDED[decided],
+				of === undefined ? undefined : idOf(world, of),
+			);
 	for (const { ref, name: title, items } of given?.modules ?? [])
 		name(ref, server.addModule({ project: MAIN, name: title, items: ids(items) }));
 	server.relations = (given?.relations ?? []).map(({ from, to, type }) => ({

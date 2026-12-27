@@ -90,7 +90,13 @@ export class LivePlane {
 	addProject(id: string, identifier: string, name: string): void {
 		this.server.addProject({ id, identifier, name });
 		for (const [i, group] of GROUPS.entries())
-			this.server.addState({ id: uuid(), project: id, name: NEW_STATES[i]!, group });
+			this.server.addState({
+				id: uuid(),
+				project: id,
+				name: NEW_STATES[i]!,
+				group,
+				default: group === 'backlog',
+			});
 		if (this.triage)
 			this.server.addState({ id: uuid(), project: id, name: 'Triage', group: 'triage' });
 	}
@@ -190,6 +196,37 @@ export class LivePlane {
 			},
 		],
 		[/^DELETE \/projects\/([^/]+)\/archive\/$/, () => ({ status: 204 })],
+		[
+			/^PATCH \/projects\/([^/]+)\/$/,
+			([project = ''], body) => {
+				only(body, ['intake_view']);
+				const row = this.server.projects.get(project)!;
+				row.intake_view = body.intake_view === true;
+				return { status: 200, body: row };
+			},
+		],
+		[
+			// The clients decide no request and label none: only the stage does.
+			/^PATCH \/projects\/([^/]+)\/intake-issues\/([^/]+)\/$/,
+			([project = '', item = ''], body) => {
+				only(body, ['issue', 'status', 'duplicate_to', 'snoozed_till']);
+				const row = this.server.intakes.get(item);
+				if (row?.project !== project) return { status: 404 };
+				if (body.issue !== undefined) {
+					only(body.issue as Row, ['labels']);
+					const { labels } = body.issue as { labels: string[] };
+					if (labels.some((id) => this.server.labels.get(id)?.project !== project))
+						return { status: 400 };
+					this.server.items.get(item)!.labels = labels;
+				}
+				if (body.status !== undefined) {
+					const of = body.duplicate_to as string | undefined;
+					this.server.decide(item, body.status as number, of);
+					row.snoozed_till = (body.snoozed_till as string | undefined) ?? null;
+				}
+				return { status: 200, body: row };
+			},
+		],
 		[
 			// No client deletes a work item, and PlaneServer takes no such request: only the stage does.
 			/^DELETE \/projects\/([^/]+)\/work-items\/([^/]+)\/$/,

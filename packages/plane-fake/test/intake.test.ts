@@ -1,7 +1,7 @@
 import { path, PlaneApiError, type PlanePath } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
-import { PlaneServer } from '../src/index.ts';
+import { idOf, keyOf, PlaneServer, staged } from '../src/index.ts';
 
 const INTAKE = path`/projects/p/intake-issues/`;
 const request = (id: string) => path`/projects/p/intake-issues/${id}/`;
@@ -217,4 +217,42 @@ describe('Intake', () => {
 		expect(() => server.decide(item.id, 1)).toThrow('fake Plane has no default state in q');
 		expect(server.intakes.get(item.id)?.status).toBe(-2);
 	});
+});
+
+test('requests given to a scenario are filed into main, labelled and decided', () => {
+	const { server, world } = staged({
+		labels: ['urgent one'],
+		items: [{ ref: 'first', name: 'first' }],
+		requests: [
+			{ ref: 'again', name: 'said twice', decided: 'duplicate', of: 'waiting' },
+			{ ref: 'waiting', name: 'still waiting', labels: ['urgent one'] },
+			{ ref: 'yes', name: 'taken', decided: 'accepted' },
+		],
+	});
+	const item = (ref: string) => server.items.get(idOf(world, ref))!;
+	expect([world.main, world.other].map((id) => server.projects.get(id)?.intake_view)).toEqual([
+		true,
+		false,
+	]);
+	expect([keyOf(world, 'again'), keyOf(world, 'waiting'), keyOf(world, 'yes')]).toEqual([
+		'MAIN-2',
+		'MAIN-3',
+		'MAIN-4',
+	]);
+	expect(item('waiting')).toMatchObject({
+		project: world.main,
+		name: 'still waiting',
+		labels: [idOf(world, 'urgent one')],
+	});
+	expect(
+		['again', 'waiting', 'yes'].map((ref) => {
+			const row = server.intakes.get(idOf(world, ref));
+			return [row?.status, row?.duplicate_to];
+		}),
+	).toEqual([
+		[2, idOf(world, 'waiting')],
+		[-2, null],
+		[1, null],
+	]);
+	expect(item('yes').state).toBe(world.state.backlog);
 });

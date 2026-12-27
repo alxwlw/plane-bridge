@@ -24,7 +24,17 @@ export type Given = {
 	}>;
 	modules?: Array<{ ref: string; name: string; items: string[] }>;
 	relations?: Array<{ from: string; to: string; type: 'blocks' | 'relates' }>;
+	/** Requests of Intake in `main`, made after the items; then each is decided. `of`: the original of a duplicate. */
+	requests?: Array<{
+		ref: string;
+		name: string;
+		labels?: string[];
+		decided?: keyof typeof DECIDED;
+		of?: string;
+	}>;
 };
+/** The number Plane gives a request for each decision; a snoozed one is still to be decided. */
+export const DECIDED = { accepted: 1, declined: -1, snoozed: 0, duplicate: 2 } as const;
 /** Ids of what is given, by `ref`, by label name; `me` is the member the items are assigned to. */
 export type World = {
 	main: string;

@@ -115,7 +115,7 @@ export function clean(tape: Tape, own: ReadonlySet<string>, allow: Allowed): Tap
 		const row = Object.fromEntries(
 			Object.entries(value).map(([name, inner]) => [
 				FIELD.test(name) ? name : text(name, ''),
-				cleaned(inner, name),
+				isIntakeStatus(value, name) ? inner : cleaned(inner, name),
 			]),
 		);
 		return { ...row, ...counted(value) };
@@ -160,7 +160,7 @@ export function foreign(tape: Tape, allow: Allowed): string[] {
 			const counters = counted(value);
 			for (const [name, inner] of Object.entries(value)) {
 				if (!FIELD.test(name)) text(name, '');
-				if (inner !== counters[name]) look(inner, name);
+				if (inner !== counters[name] && !isIntakeStatus(value, name)) look(inner, name);
 			}
 		}
 	};
@@ -184,6 +184,10 @@ export function foreign(tape: Tape, allow: Allowed): string[] {
 	}
 	return found;
 }
+
+/** The number of `status` beside `issue_detail`: what became of a request of Intake, which a client reads. */
+const isIntakeStatus = (row: Row, name: string): boolean =>
+	name === 'status' && Object.hasOwn(row, 'issue_detail') && typeof row[name] === 'number';
 
 function stays(text: string, field: string, allow: Allowed): boolean {
 	return (
