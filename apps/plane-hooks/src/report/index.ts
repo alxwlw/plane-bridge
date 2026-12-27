@@ -41,7 +41,7 @@ export function reportPlaneOf(
 }
 
 /** The fields of a `report.failed` line: none of them holds a title, a name, a path or an id. */
-function whyFailed(error: unknown) {
+export function whyFailed(error: unknown) {
 	if (error instanceof ReportRefused) return { reason: error.reason };
 	if (error instanceof PlaneApiError) return planeFailure(error);
 	// A token Plane refused (scopes not granted) must not look like a refused call.
