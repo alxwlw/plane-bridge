@@ -123,6 +123,23 @@ describe('buildReport', () => {
 		expect(sleeps).toEqual([1000, 5000]);
 	});
 
+	test.each(['botId', 'projects', 'members', 'states', 'items', 'history', 'comments'] as const)(
+		'one 503 of %s is repeated and the report is built',
+		async (name) => {
+			const server = reportServer();
+			addItem(server);
+			const { plane } = reportClient(server);
+			const spied = spy(plane);
+			spied.failNext(name, failure(503));
+			const { deps, sleeps } = reportDeps(plane);
+
+			const built = await buildReport(deps, WEEK);
+
+			expect(built.items).toBe(1);
+			expect(sleeps).toEqual([1000]);
+		},
+	);
+
 	test('a final refusal of one history cancels the build and starts no more reads', async () => {
 		const server = reportServer();
 		for (let i = 0; i < 20; i++) addItem(server);

@@ -239,6 +239,119 @@ describe('the report tick', () => {
 		expect(JSON.stringify(line)).not.toContain('FAKE');
 	});
 
+	/** Two tenants with a report, each over a workspace of its own. */
+	function pair() {
+		const acme = world();
+		const beta = world();
+		const planes: Record<string, ReportPlane> = { acme: acme.plane, beta: beta.plane };
+		const reportPlane = (tenant: { id: string }) => planes[tenant.id] as ReportPlane;
+		return { acme, beta, options: { reportPlane } };
+	}
+
+	const events = (lines: LogEntry[]) => lines.map((line) => [line.event, line.tenant]);
+
+	test('two tenants that succeed give two pages in a round, and neither is asked again', async () => {
+		const { acme, beta, options } = pair();
+		const service = await start('2027-01-04T06:00:00Z', tenantsFile(REPORT, REPORT), options);
+
+		expect([acme.pages(), beta.pages()]).toEqual([[WEEK_1], [WEEK_1]]);
+		expect(events(service.reportLines())).toEqual([
+			['report.created', 'acme'],
+			['report.created', 'beta'],
+		]);
+
+		acme.calls.length = 0;
+		beta.calls.length = 0;
+		await service.round('2027-01-04T06:15:00Z');
+		expect([acme.calls, beta.calls]).toEqual([[], []]);
+	});
+
+	test('the same cause of two tenants is a line for each, and each recovers on its own', async () => {
+		const { acme, beta, options } = pair();
+		acme.server.collections.get(COLLECTION)!.access = 0;
+		beta.server.collections.get(COLLECTION)!.access = 0;
+
+		const service = await start('2027-01-04T06:00:00Z', tenantsFile(REPORT, REPORT), options);
+		beta.server.collections.get(COLLECTION)!.access = 1;
+		await service.round();
+
+		expect(events(service.reportLines())).toEqual([
+			['report.failed', 'acme'],
+			['report.failed', 'beta'],
+			['report.recovered', 'beta'],
+			['report.created', 'beta'],
+		]);
+	});
+
+	/** A service whose every search for the page fails with `failure`, while there is one. */
+	async function failing() {
+		const { server, plane, options, pages } = world();
+		const state: { failure: Error | null } = { failure: new PlaneApiError(503, 'GET', 'FAKE') };
+		const find = plane.findPages.bind(plane);
+		plane.findPages = (collection, title) =>
+			state.failure ? Promise.reject(state.failure) : find(collection, title);
+		const service = await start('2027-01-04T06:00:00Z', tenantsFile(REPORT), options);
+		/** `failed <week> <status or reason>` for every line. */
+		const lines = () =>
+			service
+				.reportLines()
+				.map((line) =>
+					[line.event.slice('report.'.length), line.week, line.reason ?? line.status]
+						.filter((field) => field !== undefined)
+						.join(' '),
+				);
+		return { server, state, service, lines, pages };
+	}
+
+	test('one cause over three rounds is one line', async () => {
+		const { service, lines } = await failing();
+		await service.round();
+		await service.round();
+
+		expect(lines()).toEqual(['failed 2026-12-28 503']);
+	});
+
+	test('a refusal after a failure of Plane is named; causes that alternate are not repeated', async () => {
+		const { server, state, service, lines } = await failing();
+		const outage = state.failure;
+		server.collections.get(COLLECTION)!.access = 0;
+
+		state.failure = null;
+		await service.round();
+		state.failure = outage;
+		await service.round();
+		state.failure = null;
+		await service.round();
+
+		expect(lines()).toEqual(['failed 2026-12-28 503', 'failed 2026-12-28 collection_open']);
+	});
+
+	test('a week still failing on the next Monday is told again', async () => {
+		const { service, lines } = await failing();
+		await service.round('2027-01-11T06:00:00Z');
+		await service.round('2027-01-11T06:15:00Z');
+
+		expect(lines()).toEqual(['failed 2026-12-28 503', 'failed 2027-01-04 503']);
+	});
+
+	test('the recovery is told once, and a later failure of the same cause again', async () => {
+		const { state, service, lines } = await failing();
+		const outage = state.failure;
+		state.failure = null;
+		await service.round();
+		await service.round('2027-01-11T06:00:00Z');
+		state.failure = outage;
+		await service.round('2027-01-18T06:00:00Z');
+
+		expect(lines()).toEqual([
+			'failed 2026-12-28 503',
+			'recovered 2026-12-28',
+			'created 2026-12-28',
+			'created 2027-01-04',
+			'failed 2027-01-11 503',
+		]);
+	});
+
 	test('a tenant without a report costs nothing; the failure of one does not stop another', async () => {
 		const ours = world();
 		const theirs = world();
@@ -321,6 +434,7 @@ describe('the report tick', () => {
 			level: 'error',
 			tenant: 'acme',
 			week: '2026-12-28',
+			reason: 'token',
 			status: 400,
 		} as const;
 		expect(service.reportLines()).toEqual([failed]);

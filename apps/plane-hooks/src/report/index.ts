@@ -4,7 +4,6 @@ import { PlaneApiError, planeFailure } from '@alxwlw/plane-app/http';
 import { failure, type Log } from '@alxwlw/plane-kit/log';
 import { SlidingWindow } from '@alxwlw/plane-kit/rate';
 
-import { changed } from '../changed.ts';
 import type { ServiceConfig, Tenant } from '../config.ts';
 import { REPORT_SCOPES, ReportClient, type ReportPlane } from './client.ts';
 import type { ReportDeps } from './collect.ts';
@@ -45,7 +44,8 @@ export function reportPlaneOf(
 function whyFailed(error: unknown) {
 	if (error instanceof ReportRefused) return { reason: error.reason };
 	if (error instanceof PlaneApiError) return planeFailure(error);
-	if (error instanceof PlaneAuthError) return { status: error.status };
+	// A token Plane refused (scopes not granted) must not look like a refused call.
+	if (error instanceof PlaneAuthError) return { reason: 'token', status: error.status };
 	return failure(error);
 }
 
@@ -58,8 +58,8 @@ export function createReportRound(deps: {
 	const { log } = deps;
 	/** tenant → the last week whose page is there. The truth is in Plane: a restart asks it once. */
 	const done = new Map<string, string>();
-	/** tenant → the last try made its page or found it. */
-	const healthy = new Map<string, boolean>();
+	/** tenant → the causes written, each with its week, since the last success. */
+	const written = new Map<string, Set<string>>();
 	let running = false;
 
 	async function turn(report: ReportDeps): Promise<void> {
@@ -67,20 +67,19 @@ export function createReportRound(deps: {
 		const week = dueWeek(deps.now(), weeklyReport.timeZone);
 		const { monday } = week;
 		if (monday < weeklyReport.from || done.get(tenant) === monday) return;
-		const lines = {
-			bad: { event: 'report.failed', level: 'error', tenant, week: monday },
-			good: { event: 'report.recovered', tenant, week: monday },
-		} as const;
 		try {
 			const { kind, pageId, items } = await publishReport(report, week);
 			done.set(tenant, monday);
-			changed({ log }, healthy, tenant, true, lines);
+			if (written.delete(tenant)) log({ event: 'report.recovered', tenant, week: monday });
 			if (kind === 'created') log({ event: 'report.created', tenant, week: monday, items, pageId });
 		} catch (error) {
-			changed({ log }, healthy, tenant, false, {
-				...lines,
-				bad: { ...lines.bad, ...whyFailed(error) },
-			});
+			const why = whyFailed(error);
+			// One line for a cause in a week: a new cause and a new week are told, a cause that comes back is not.
+			const cause = JSON.stringify([monday, why]);
+			const causes = written.get(tenant) ?? new Set();
+			if (causes.has(cause)) return;
+			written.set(tenant, causes.add(cause));
+			log({ event: 'report.failed', level: 'error', tenant, week: monday, ...why });
 		}
 	}
 

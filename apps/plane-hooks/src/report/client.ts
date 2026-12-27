@@ -127,7 +127,9 @@ export class ReportClient implements ReportPlane {
 			path`/projects/${project.id}/archived-work-items/`,
 			query,
 		);
-		return [...open, ...archived].map((row) => ({
+		// An item archived between the two reads is in both lists: the archived row, read later, stands.
+		const rows = new Map([...open, ...archived].map((row) => [str(row, 'id'), row]));
+		return [...rows.values()].map((row) => ({
 			id: str(row, 'id'),
 			key: `${project.identifier}-${num(row, 'sequence_id')}`,
 			name: str(row, 'name'),

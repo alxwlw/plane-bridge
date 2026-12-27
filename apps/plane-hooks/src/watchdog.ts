@@ -3,7 +3,6 @@ import { PlaneAuthError } from '@alxwlw/plane-app';
 import { PlaneApiError, planeFailure } from '@alxwlw/plane-app/http';
 import { failure, type Log } from '@alxwlw/plane-kit/log';
 
-import { changed } from './changed.ts';
 import { SILENCE_INPUTS } from './config.ts';
 import type { Runtimes, TenantRuntime } from './runtime.ts';
 
@@ -98,6 +97,20 @@ export async function checkHealth(deps: {
 			});
 		}
 	}
+}
+
+/** Logs `bad` when the state turns bad (or is bad on the first check), `good` when it turns good again. */
+function changed<K>(
+	deps: { log: Log },
+	map: Map<K, boolean>,
+	key: K,
+	ok: boolean,
+	lines: { bad: Parameters<Log>[0]; good: Parameters<Log>[0] },
+): void {
+	const before = map.get(key);
+	if (!ok && before !== false) deps.log(lines.bad);
+	if (ok && before === false) deps.log(lines.good);
+	map.set(key, ok);
 }
 
 /** An input in `silenceHours` with no delivery for longer than that, counted from the start at the earliest. */

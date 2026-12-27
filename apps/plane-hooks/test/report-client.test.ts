@@ -83,6 +83,20 @@ describe('ReportClient', () => {
 		});
 	});
 
+	test('an item archived between the two reads is returned once, as the archived list has it', async () => {
+		const { client } = stub(
+			rows(row('a', 1), row('b', 2)),
+			rows(row('a', 1, { state: 'state read later' })),
+		);
+
+		const items = await client.items(PROJECT);
+
+		expect(items.map((item) => [item.id, item.stateId])).toEqual([
+			['a', 'state read later'],
+			['b', 'state of b'],
+		]);
+	});
+
 	test('an archived project is left out', async () => {
 		const { client } = stub(
 			rows(

@@ -37,13 +37,21 @@ export async function publishReport(
 	const { collection } = tenant.weeklyReport;
 	// Plane keeps no second page of an external_id out: this search is the only guard.
 	const title = pageTitle(week, tenant.locale);
-	const pages = await readAgain(deps, () => plane.findPages(collection, title));
-	const found = pages.find((one) => !(opts.over && one.archived));
-	if (found) return { kind: 'exists', pageId: found.id, items: null };
+	const find = async () => {
+		const pages = await readAgain(deps, () => plane.findPages(collection, title));
+		const page = pages.find((one) => !(opts.over && one.archived));
+		return page && ({ kind: 'exists', pageId: page.id, items: null } as const);
+	};
+	const before = await find();
+	if (before) return before;
 
 	// Before the build, so that a refusal costs two reads; and again after it, for the build takes minutes.
 	await guard(deps);
 	const built = await buildReport(deps, week);
+	// The command may have filed the week while this one was built.
+	const meanwhile = await find();
+	if (meanwhile) return meanwhile;
+	// The guard is the last read before the write.
 	await guard(deps);
 	// Not repeated: the answer may be lost and the page made. The next call looks for it first.
 	const { id } = await plane.createPage({

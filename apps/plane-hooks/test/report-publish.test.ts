@@ -121,6 +121,50 @@ describe('publishReport', () => {
 		expect(pages()).toEqual([]);
 	});
 
+	/** Files a page of the week while the items are read, as another process would. */
+	function filedMeanwhile(w: ReturnType<typeof world>, archived_at: string | null = null) {
+		const items = w.plane.items.bind(w.plane);
+		const made: string[] = [];
+		w.plane.items = async (project) => {
+			const title = 'Week 2026-12-28 – 2027-01-03';
+			made.push(w.server.addPage({ collection_id: COLLECTION, name: title, archived_at }).id);
+			return items(project);
+		};
+		return made;
+	}
+
+	test.each([false, true])(
+		'a page filed while the report is built is found (over: %p)',
+		async (over) => {
+			const w = world();
+			const made = filedMeanwhile(w);
+
+			expect(await publishReport(w.deps, WEEK, { over })).toEqual({
+				kind: 'exists',
+				pageId: made[0] ?? '',
+				items: null,
+			});
+			expect(w.spied.calls).not.toContain('createPage');
+			expect(w.pages()).toHaveLength(1);
+		},
+	);
+
+	test('a page archived while the report is built does not count for `over`', async () => {
+		const w = world();
+		filedMeanwhile(w, '2027-01-05T00:00:00Z');
+
+		expect(await publishReport(w.deps, WEEK, { over: true })).toMatchObject({ kind: 'created' });
+		expect(w.pages()).toHaveLength(2);
+	});
+
+	test('the guard is the last read before the creation', async () => {
+		const { spied, deps } = world();
+
+		await publishReport(deps, WEEK);
+
+		expect(spied.calls.slice(-4)).toEqual(['findPages', 'collection', 'botId', 'createPage']);
+	});
+
 	test('an answer of the creation that is lost: the next call finds the page, not a second one', async () => {
 		const { plane, spied, deps, sleeps, pages } = world();
 		const create = plane.createPage.bind(plane);
