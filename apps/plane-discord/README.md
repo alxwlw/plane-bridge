@@ -396,7 +396,7 @@ What the person in Discord sees:
   duplicate also links what it repeats, unless this server may not see that item or Plane refuses to show it. A snoozed
   request is not decided yet.
 - The decision carries no reason. Whoever triages gives it as a comment on the request, which comes into the thread.
-  Where the request has no thread, comments do not reach Discord.
+  Where the request has no thread, its comments are not repeated in the channel.
 - `/plane KEY` shows the request without a state (`—`) before the decision, and also after a decline or a duplicate.
 
 The service asks Plane about the waiting requests every five minutes and once at the start, at most 20 of a tenant in
