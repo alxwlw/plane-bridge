@@ -18,7 +18,7 @@ import type { VisibleProject } from './visibility.ts';
 /** How many requests of a tenant one round asks about. */
 const PER_ROUND = 20;
 
-const LOCKED_CODES: ReadonlySet<number> = new Set([
+const LOCKED_CODES: ReadonlySet<number | null> = new Set<number>([
 	DISCORD_ERR.THREAD_LOCKED,
 	DISCORD_ERR.THREAD_ARCHIVED,
 ]);
@@ -27,7 +27,7 @@ const LOCKED_CODES: ReadonlySet<number> = new Set([
 function placeRefusal(error: unknown): 'locked' | 'no_channel' | 'no_access' | null {
 	if (!(error instanceof DiscordApiError)) return null;
 	// Discord does not document the HTTP status of these two codes: they are read whatever the status is.
-	if (error.code !== null && LOCKED_CODES.has(error.code)) return 'locked';
+	if (LOCKED_CODES.has(error.code)) return 'locked';
 	return error.reason === 'no_channel' || error.reason === 'no_access' ? error.reason : null;
 }
 
