@@ -205,6 +205,30 @@ describe('buildReport', () => {
 		expect(listed).toEqual(expect.arrayContaining(ids.slice(0, -1)));
 	});
 
+	test('a work item that leaves a module while it is read hides no other', async () => {
+		const server = reportServer();
+		const closed = addItem(server).id;
+		const open = Array.from({ length: 149 }, () => addItem(server, { state: 'todo' }).id);
+		server.addModule({ id: 'm1', project: 'p1', name: 'Sign-in', items: [closed, ...open] });
+		const fetch = server.fetch;
+		let archived = false;
+		Object.assign(server, {
+			fetch: async (input: string, init: RequestInit) => {
+				const answer = await fetch(input, init);
+				if (!archived && new URL(input).pathname.endsWith('/module-issues/')) {
+					archived = true;
+					server.archive(closed);
+				}
+				return answer;
+			},
+		});
+		const { plane } = reportClient(server);
+
+		const filed = await plane.moduleItems('p1', 'm1');
+
+		expect(filed.sort()).toEqual([closed, ...open].sort());
+	});
+
 	test('no more than five requests of a build are in flight', async () => {
 		const server = reportServer();
 		for (let i = 0; i < 20; i++) addItem(server);

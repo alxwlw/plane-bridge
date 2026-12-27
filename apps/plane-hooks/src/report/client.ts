@@ -79,6 +79,8 @@ export interface ReportPlane {
 const ITEM_FIELDS =
 	'id,sequence_id,name,state,assignees,created_at,created_by,created_via,last_activity_at';
 const SOURCE = 'plane-hooks';
+/** Rows of a page: what `listAll` of `planeHttp` asks for when not told otherwise. */
+const PAGE_ROWS = 100;
 
 /** A null is an answer: Plane names nobody, or no state. A field that is missing is still an error. */
 const strOrNull = (row: Row, key: string): string | null =>
@@ -200,10 +202,13 @@ export class ReportClient implements ReportPlane {
 	}
 
 	async moduleItems(projectId: string, moduleId: string): Promise<string[]> {
-		const rows = await this.#http.listAll(
-			path`/projects/${projectId}/modules/${moduleId}/module-issues/`,
-		);
-		return rows.map((row) => str(row, 'id'));
+		const list = path`/projects/${projectId}/modules/${moduleId}/module-issues/`;
+		const read = async () => (await this.#http.listAll(list)).map((row) => str(row, 'id'));
+		const first = await read();
+		if (first.length < PAGE_ROWS) return first;
+		// Offset pages, as of the work items (see `items`): one that leaves the module between two pages hides another.
+		// A first read as long as a page may have had a second page, so it is read again. Not `>`: 101 with one lost give 100.
+		return [...new Set([...first, ...(await read())])];
 	}
 
 	async collection(id: string): Promise<ReportCollection | null> {

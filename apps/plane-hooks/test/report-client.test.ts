@@ -234,6 +234,24 @@ describe('ReportClient', () => {
 		]);
 	});
 
+	/** `count` rows of a module, `w<from>` and on. */
+	const members = (from: number, count: number) =>
+		Array.from({ length: count }, (_, i) => ({ id: `w${from + i}` }));
+
+	test('a module of fewer work items than a page is read once', async () => {
+		const { calls, client } = stub(rows(...members(1, 99)));
+
+		expect(await client.moduleItems('p1', 'm1')).toHaveLength(99);
+		expect(calls).toHaveLength(1);
+	});
+
+	test('a module of a page of work items or more is read twice and the reads are joined', async () => {
+		const { calls, client } = stub(rows(...members(1, 100)), rows(...members(2, 100)));
+
+		expect(await client.moduleItems('p1', 'm1')).toEqual(members(1, 101).map((one) => one.id));
+		expect(calls).toHaveLength(2);
+	});
+
 	test('a state has its name and group', async () => {
 		const { calls, client } = stub(rows({ id: 's1', name: 'Todo', group: 'unstarted' }));
 		expect(await client.states('p1')).toEqual([{ id: 's1', name: 'Todo', group: 'unstarted' }]);
