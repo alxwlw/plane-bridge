@@ -167,3 +167,22 @@ test("modal titles and labels fit Discord's limit", () => {
 			expect(Array.from(text).length, `${locale}: ${text}`).toBeLessThanOrEqual(45);
 	}
 });
+
+test('the sentences of a decision on a request carry their values, in both locales', () => {
+	expect([en.requestAccepted('T'), ru.requestAccepted('T')]).toEqual([
+		'Request accepted: T',
+		'Запрос принят: T',
+	]);
+	expect([en.requestDeclined('T'), ru.requestDeclined('T')]).toEqual([
+		'Request declined: T',
+		'Запрос отклонён: T',
+	]);
+	expect([en.requestDuplicate('T', null), ru.requestDuplicate('T', null)]).toEqual([
+		'Request closed as a duplicate: T',
+		'Запрос закрыт как дубликат: T',
+	]);
+	expect([en.requestDuplicate('T', 'O'), ru.requestDuplicate('T', 'O')]).toEqual([
+		'Request closed as a duplicate: T → O',
+		'Запрос закрыт как дубликат: T → O',
+	]);
+});

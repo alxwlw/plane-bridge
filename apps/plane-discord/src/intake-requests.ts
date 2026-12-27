@@ -74,6 +74,15 @@ export class IntakeRequests {
 			}));
 	}
 
+	/** Whether the request still waits for its decision to be told. */
+	has(request: FiledRequest): boolean {
+		return (
+			this.#db
+				.query('SELECT 1 FROM intake_requests WHERE tenant = ? AND work_item_id = ?')
+				.get(request.tenant, request.workItemId) !== null
+		);
+	}
+
 	asked(request: FiledRequest, now: number): void {
 		this.#db
 			.query('UPDATE intake_requests SET asked_at = ? WHERE tenant = ? AND work_item_id = ?')
