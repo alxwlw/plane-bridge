@@ -30,7 +30,7 @@ export type Given = {
 	collections?: Array<{ ref: string; access: 'public' | 'private' }>;
 	/** Pages in the collections (`collection`: a `ref` above). */
 	pages?: Array<{ ref: string; collection: string; name: string; archived?: true }>;
-	/** A module without `status` is as Plane makes it, in the backlog. */
+	/** A module without `status` is as Plane makes it, planned. */
 	modules?: Array<{ ref: string; name: string; status?: string; items: string[] }>;
 	relations?: Array<{ from: string; to: string; type: 'blocks' | 'relates' }>;
 	/**

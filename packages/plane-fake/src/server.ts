@@ -337,7 +337,8 @@ export class PlaneServer {
 		return keep(this.modules, {
 			items: [],
 			...row,
-			status: row.status ?? 'backlog',
+			// Not recorded: a module nobody gave a status is planned (Community source, db/models/module.py:83).
+			status: row.status ?? 'planned',
 			id: row.id ?? this.nextId('m'),
 		});
 	}

@@ -104,7 +104,7 @@ describe('staged', () => {
 		expect(keyOf(w, 'far')).not.toStartWith(`${w.identifier}-`);
 	});
 
-	test('a module has the status given to it, one without is in the backlog', () => {
+	test('a module has the status given to it, one without is planned', () => {
 		const { server, world: w } = staged({
 			modules: [
 				{ ref: 'run', name: 'Running', status: 'in-progress', items: [] },
@@ -112,7 +112,7 @@ describe('staged', () => {
 			],
 		});
 		const status = (ref: string) => server.modules.get(idOf(w, ref))?.status;
-		expect([status('run'), status('plain')]).toEqual(['in-progress', 'backlog']);
+		expect([status('run'), status('plain')]).toEqual(['in-progress', 'planned']);
 	});
 
 	test('a world given nothing has two new projects, their states and the member behind the requests', async () => {

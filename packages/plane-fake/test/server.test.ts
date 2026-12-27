@@ -339,7 +339,7 @@ describe('PlaneServer', () => {
 		]);
 		expect(module.id).toBe('fake-m-1');
 		expect(await http.listAll(path`/projects/p/modules/`)).toEqual([
-			{ id: 'fake-m-1', project: 'p', name: 'M1', status: 'backlog' },
+			{ id: 'fake-m-1', project: 'p', name: 'M1', status: 'planned' },
 		]);
 		server.botId = 'bot-7';
 		const bot = await http.request('GET', path`/auth/o/app-installation/`, {
@@ -358,7 +358,7 @@ describe('PlaneServer', () => {
 
 		expect(await http.listAll(path`/projects/`)).toMatchObject([{ module_view: false }]);
 		expect(await http.listAll(path`/projects/p/modules/`)).toEqual([
-			{ id: 'mod-2', project: 'p', name: 'M2', status: 'backlog' },
+			{ id: 'mod-2', project: 'p', name: 'M2', status: 'planned' },
 			{ id: 'mod-1', project: 'p', name: 'M1', status: 'paused' },
 		]);
 	});

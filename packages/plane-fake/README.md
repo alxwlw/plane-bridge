@@ -42,7 +42,7 @@ server.addComment({ issue: item.id, comment_html: '<p>hello</p>' });
 - `addProject`, `addState`, `addLabel`, `addMember`, `addItem`, `addComment`, `addLink` and `addModule` add a row and
   return it; relations are pushed to `server.relations`. The maps `projects`, `states`, `labels`, `members`, `items`,
   `comments`, `links`, `modules` and `releases` hold the rows by id. A change of a row is a change in Plane. A module
-  has a `status`, `backlog` when none is given; a project has `module_view`, on when not said.
+  has a `status`, `planned` when none is given (not recorded); a project has `module_view`, on when not said.
 - `addActivity`, `addCollection` and `addPage` add a record of a history, a collection of the wiki and a page; the maps
   are `history`, `collections` and `pages`. `addItem` writes the first record of its history itself. A comment through
   the route and `move(id, stateId)`, which the PATCH of a state calls, move `last_activity_at`; `move` also writes a
