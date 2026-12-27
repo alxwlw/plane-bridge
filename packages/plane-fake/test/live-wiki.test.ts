@@ -216,10 +216,13 @@ describe('the stage of the report', () => {
 		});
 
 	test('without the list of pages every collection of the run is named for its pages', async () => {
-		const { plane, stage } = await staged();
+		const { plane, stage, http } = await staged();
 		const world = await stage.arrange({ collections: [{ ref: 'own', access: 'private' }] });
 		plane.instead = ({ method, path: to }) =>
 			method === 'GET' && to === '/pages/' ? Response.json({}, { status: 500 }) : undefined;
+		// What Plane answered is what the caller gets.
+		const refused = await http.listAll(path`/pages/`).catch((error: unknown) => error);
+		expect(refused).toMatchObject({ status: 500 });
 		expect(await stage.drop()).toEqual([`pages of collection ${idOf(world, 'own')}`]);
 		expect(names(plane)).not.toContain('ZZFAKE own');
 	});
