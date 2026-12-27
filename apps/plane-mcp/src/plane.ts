@@ -1,13 +1,5 @@
-import {
-	isRow,
-	num,
-	optStr,
-	path,
-	type PlaneHttp,
-	refIds,
-	type Row,
-	str,
-} from '@alxwlw/plane-app/http';
+import { num, optStr, path, type PlaneHttp, refIds, type Row, str } from '@alxwlw/plane-app/http';
+import { isRecord } from '@alxwlw/plane-kit/record';
 import { ttl } from '@alxwlw/plane-kit/ttl';
 
 export type Priority = 'urgent' | 'high' | 'medium' | 'low' | 'none';
@@ -53,7 +45,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function obj(row: Row, key: string): Row {
 	const found = row[key];
-	if (!isRow(found)) throw new Error(`Plane response: no object field "${key}"`);
+	if (!isRecord(found)) throw new Error(`Plane response: no object field "${key}"`);
 	return found;
 }
 
@@ -121,7 +113,7 @@ export function planeMcpClient(
 				allowed: [404],
 			});
 			if (res.status === 404) return null;
-			if (!isRow(res.body)) throw new Error('Plane response: work item is not an object');
+			if (!isRecord(res.body)) throw new Error('Plane response: work item is not an object');
 			return {
 				...itemRow(res.body),
 				assignees: refIds(res.body, 'assignees'),

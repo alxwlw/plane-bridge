@@ -2,7 +2,6 @@ import { describe, expect, spyOn, test } from 'bun:test';
 
 import { type PlaneAuth, PlaneAuthError } from '../src/auth.ts';
 import {
-	isRow,
 	num,
 	optStr,
 	path,
@@ -602,13 +601,6 @@ test('planeFailure gives the status and the reason of a failed Plane call only',
 	expect(planeFailure(new PlaneApiError(500, 'GET', '/projects/'))).toStrictEqual({ status: 500 });
 	for (const other of [new PlaneAuthError(0), new TypeError('x'), { status: 0 }, 'x', undefined])
 		expect(planeFailure(other)).toStrictEqual({});
-});
-
-test('isRow accepts objects only', () => {
-	expect(isRow({})).toBe(true);
-	expect(isRow([])).toBe(false);
-	expect(isRow(null)).toBe(false);
-	expect(isRow('x')).toBe(false);
 });
 
 test('str and optStr', () => {

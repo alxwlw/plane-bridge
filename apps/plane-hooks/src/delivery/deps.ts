@@ -1,4 +1,5 @@
 import { PlaneApiError } from '@alxwlw/plane-app/http';
+import { cachedBy } from '@alxwlw/plane-kit/cache';
 import { ttl } from '@alxwlw/plane-kit/ttl';
 
 import { CACHE_TTL_MS, type Tenant } from '../config.ts';
@@ -44,7 +45,10 @@ export type EventDeps = {
 export function eventsOf(ports: DeliveryPorts): () => EventDeps {
 	const { tenant, plane, github, store, warnOnce, now } = ports;
 	const projects = ttl(() => plane.listProjects(), CACHE_TTL_MS, now);
-	const states = new Map<string, () => Promise<StateSummary[]>>();
+	const states = cachedBy((projectId) => plane.listStates(projectId), {
+		ttlMs: CACHE_TTL_MS,
+		now,
+	});
 	const shared: Omit<EventDeps, 'environments'> = {
 		tenant,
 		plane,
@@ -52,14 +56,7 @@ export function eventsOf(ports: DeliveryPorts): () => EventDeps {
 		messages: messages(tenant.locale),
 		cursor: store.cursorFor(tenant.id),
 		identifiers: async () => new Set((await projects()).map((p) => p.identifier)),
-		states: (projectId) => {
-			let load = states.get(projectId);
-			if (load === undefined) {
-				load = ttl(() => plane.listStates(projectId), CACHE_TTL_MS, now);
-				states.set(projectId, load);
-			}
-			return load();
-		},
+		states: (projectId) => states(projectId).get(),
 		warnOnce,
 		moved: (move) =>
 			store.journalAdd({ tenant: tenant.id, ...move, at: new Date(now()).toISOString() }),

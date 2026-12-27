@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 
+import type { Fetch } from '@alxwlw/plane-app';
 import { planeFailure } from '@alxwlw/plane-app/http';
 import { planeWebhook } from '@alxwlw/plane-app/webhook';
 import { failure, jsonLog, type Log } from '@alxwlw/plane-kit/log';
@@ -19,7 +20,6 @@ import { createInteractionHandler } from './discord/interactions.ts';
 import { createPoster } from './discord/poster.ts';
 import { DiscordRest } from './discord/rest.ts';
 import { createNotifier } from './notify.ts';
-import type { Fetch } from './plane/auth.ts';
 import { parsePlaneDelivery, type PlaneEvent } from './plane/webhook.ts';
 import { createRuntime, type Runtime } from './runtime.ts';
 import { createHandler } from './server.ts';
@@ -91,10 +91,7 @@ export function createApp(config: Config, deps: AppDeps): App {
 		planeWebUrl: config.planeWebUrl,
 		log,
 	});
-	const queue = new SerialQueue({
-		log: ({ event, ...rest }) =>
-			log({ event, level: event === 'job.dropped' ? 'error' : 'warn', ...rest }),
-	});
+	const queue = new SerialQueue({ log });
 	// An event becomes one "expand" job: the Plane lookups (retried as a whole), then every send as its own job.
 	const enqueue = (event: PlaneEvent) =>
 		queue.push(`expand:${event.eventKey}`, async () => {

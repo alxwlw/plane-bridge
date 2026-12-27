@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-import { botTokenAuth, type Fetch } from '@alxwlw/plane-app';
-import { planeHttp } from '@alxwlw/plane-app/http';
+import { type Fetch, installationHttp } from '@alxwlw/plane-app';
 import { jsonLog, type Log } from '@alxwlw/plane-kit/log';
 import { SlidingWindow } from '@alxwlw/plane-kit/rate';
 import { type App, serve, type ServeOptions, type Service } from '@alxwlw/plane-kit/service';
@@ -37,16 +36,10 @@ export type ServiceOptions = ServeOptions &
 export function createApp(config: Config, deps: AppDeps): App {
 	const { log, fetch } = deps;
 	const workspaces: Workspace[] = config.tenants.map((tenant) => {
-		const auth = botTokenAuth({
+		const http = installationHttp({
 			planeUrl: config.planeUrl,
-			...tenant.auth,
+			tenant,
 			scopes: PLANE_SCOPES,
-			fetch,
-		});
-		const http = planeHttp({
-			planeUrl: config.planeUrl,
-			workspace: tenant.workspace,
-			auth,
 			// One window per tenant: a busy workspace never slows another one down.
 			limiter: new SlidingWindow({ max: 50, windowMs: 60_000, ...deps.rateClock }),
 			fetch,

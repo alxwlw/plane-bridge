@@ -1,11 +1,10 @@
 // The composition root with a Plane that does not answer: what the user reads and what `ix.failed` says.
-import { afterEach, describe, expect, test } from 'bun:test';
-
+import { PlaneAuthError } from '@alxwlw/plane-app';
 import { PlaneApiError } from '@alxwlw/plane-app/http';
+import { afterEach, describe, expect, test } from 'bun:test';
 
 import { describe as describeError } from '../src/discord/ix-common.ts';
 import { messages as catalog } from '../src/i18n.ts';
-import { PlaneAuthError } from '../src/plane/auth.ts';
 import { chatInputPayload } from './discord-harness.ts';
 import { ask, GUILD, json, running, start, world } from './index-world.ts';
 

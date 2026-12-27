@@ -1,10 +1,8 @@
+import { isRecord } from '@alxwlw/plane-kit/record';
+
 /** A webhook body that parsed as JSON but is not the shape its sender documents → HTTP 400. */
 export class BadPayload extends Error {
 	override name = 'BadPayload';
-}
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** A non-empty string, otherwise null. */

@@ -1,5 +1,6 @@
 import type { Fetch } from '@alxwlw/plane-app';
-import { isRow, type PlaneHttp, planeHttp } from '@alxwlw/plane-app/http';
+import { type PlaneHttp, planeHttp } from '@alxwlw/plane-app/http';
+import { isRecord } from '@alxwlw/plane-kit/record';
 
 import { agentRoutes } from './routes/agent.ts';
 import { archiveRoutes } from './routes/archive.ts';
@@ -195,7 +196,7 @@ export class PlaneServer {
 		for (const name of url.searchParams.keys())
 			if (!route.query?.includes(name)) throw unknown('query', name);
 		const parsed: unknown = typeof init.body === 'string' ? JSON.parse(init.body) : {};
-		if (!isRow(parsed)) throw unknown('body', kindOf(parsed));
+		if (!isRecord(parsed)) throw unknown('body', kindOf(parsed));
 		for (const name of Object.keys(parsed))
 			if (!route.fields?.includes(name)) throw unknown('field', name);
 

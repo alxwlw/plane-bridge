@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import { BadDelivery, obj, type PlaneDelivery, str } from '@alxwlw/plane-app/webhook';
+import { isRecord } from '@alxwlw/plane-kit/record';
 
 export type WorkItemSnapshot = {
 	id: string;
@@ -48,7 +49,6 @@ export type PlaneEvent =
 	  };
 
 type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 function htmlOrNull(v: unknown, where: string): string | null {
 	if (v === null || v === undefined) return null;
@@ -66,7 +66,7 @@ function identifier(v: unknown, where: string): string | null {
 function ids(v: unknown, where: string, objects: boolean): string[] {
 	if (!Array.isArray(v)) throw new BadDelivery(`${where} is not an array`);
 	return (v as unknown[]).map((entry) => {
-		const id = objects ? (isObj(entry) ? entry.id : undefined) : entry;
+		const id = objects ? (isRecord(entry) ? entry.id : undefined) : entry;
 		if (typeof id !== 'string' || id === '') throw new BadDelivery(`${where} has a bad entry`);
 		return id;
 	});

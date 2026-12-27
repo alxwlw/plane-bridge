@@ -1,6 +1,7 @@
-import { describe, expect, test } from 'bun:test';
+import type { PlaneAuth } from '@alxwlw/plane-app';
 import { planeHttp } from '@alxwlw/plane-app/http';
-import type { PlaneAuth } from '../src/plane/auth.ts';
+import { describe, expect, test } from 'bun:test';
+
 import { PlaneClient } from '../src/plane/client.ts';
 
 type Reply = { status: number; body?: unknown };

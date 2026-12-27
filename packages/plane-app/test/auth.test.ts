@@ -1,5 +1,6 @@
-// Adapted from apps/plane-miro/test/plane-auth.test.ts.
+import { isRetryable } from '@alxwlw/plane-kit/queue';
 import { describe, expect, test } from 'bun:test';
+
 import { botTokenAuth, PlaneAuthError } from '../src/auth.ts';
 
 const SCOPES = ['projects:read', 'projects.work_items:write'];
@@ -136,6 +137,7 @@ describe('botTokenAuth', () => {
 		expect(e1).toBeInstanceOf(PlaneAuthError);
 		expect((e1 as PlaneAuthError).status).toBe(0);
 		expect((e1 as PlaneAuthError).message).toBe('Plane token request → 0');
+		expect(isRetryable(e1)).toBe(true);
 		const cut = make(
 			async () =>
 				({
@@ -153,6 +155,7 @@ describe('botTokenAuth', () => {
 		);
 		expect(e2).toBeInstanceOf(PlaneAuthError);
 		expect((e2 as PlaneAuthError).status).toBe(0);
+		expect(isRetryable(e2)).toBe(true);
 		const slow = make(
 			async () => {
 				throw new DOMException('The operation timed out', 'TimeoutError');
@@ -165,6 +168,21 @@ describe('botTokenAuth', () => {
 		);
 		expect(e3).toBeInstanceOf(PlaneAuthError);
 		expect((e3 as PlaneAuthError).status).toBe(0);
+		expect(isRetryable(e3)).toBe(true);
+		const failed = make(
+			async () => {
+				throw new TypeError('fetch failed');
+			},
+			() => 0,
+		);
+		const e4 = await failed.headers().then(
+			() => null,
+			(e: unknown) => e,
+		);
+		expect(e4).toBeInstanceOf(PlaneAuthError);
+		expect((e4 as PlaneAuthError).status).toBe(0);
+		expect(isRetryable(e4)).toBe(true);
+		expect(isRetryable(new PlaneAuthError(401))).toBe(false);
 	});
 
 	test('401 от /auth/o/token/ — PlaneAuthError 401, тела ответа в message нет', async () => {

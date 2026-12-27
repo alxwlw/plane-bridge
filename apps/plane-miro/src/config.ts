@@ -6,6 +6,20 @@ import {
 } from '@alxwlw/plane-app/config';
 import type { Locale } from '@alxwlw/plane-kit/locale';
 
+/** The 10 scopes of the Plane App registration, sent space-separated as `scope`. */
+export const PLANE_SCOPES: readonly string[] = [
+	'projects:read',
+	'projects.work_items:read',
+	'projects.work_items:write',
+	'projects.work_items.comments:read',
+	'projects.work_items.comments:write',
+	'projects.work_items.links:read',
+	'projects.work_items.links:write',
+	'projects.states:read',
+	'projects.members:read',
+	'workspaces.members:read',
+];
+
 export type Tenant = PlaneTenant &
 	WebhookKeys & {
 		miroTeamId: string;

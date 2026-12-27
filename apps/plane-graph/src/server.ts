@@ -49,18 +49,6 @@ const text = (body: string, status: number): Response =>
 /** The routes of the service. */
 export function createHandler(deps: ServerDeps): (req: Request) => Promise<Response> {
 	const { config, store, log, now } = deps;
-	/** GET /plane/setup?tenant=<id> → 302 to the Plane consent screen; unknown tenant → 404. */
-	function setup(url: URL): Response {
-		const tenant = config.tenants.get(url.searchParams.get('tenant') ?? '');
-		if (tenant === undefined) return text('not found', 404);
-		return planeSetupRedirect({
-			planeUrl: config.planeUrl,
-			publicUrl: config.publicUrl,
-			clientId: tenant.auth.clientId,
-			scopes: PLANE_SCOPES,
-		});
-	}
-
 	const web = createWeb(deps.assets);
 
 	/** Only failures are logged, by route and tenant: never the query string nor headers (they carry keys). */
@@ -178,7 +166,10 @@ export function createHandler(deps: ServerDeps): (req: Request) => Promise<Respo
 		}
 		if (path === '/plane/setup' || path === '/plane/oauth/callback') {
 			if (req.method !== 'GET') return text('method not allowed', 405);
-			return path === '/plane/setup' ? setup(url) : planeOauthCallback(url, log);
+			if (path === '/plane/oauth/callback') return planeOauthCallback(url, log);
+			const { planeUrl, publicUrl } = config;
+			const tenants = config.tenants.values();
+			return planeSetupRedirect(url, { planeUrl, publicUrl, tenants, scopes: PLANE_SCOPES });
 		}
 		if (path !== '/plane/webhook') return text('not found', 404);
 		if (req.method !== 'POST') return text('method not allowed', 405);

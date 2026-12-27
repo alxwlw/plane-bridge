@@ -7,16 +7,22 @@ const text = (body: string, status: number): Response =>
 		headers: { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' },
 	});
 
-/** 302 to the Plane consent screen of the app. */
-export function planeSetupRedirect(opts: {
-	planeUrl: string;
-	publicUrl: string;
-	clientId: string;
-	scopes: readonly string[];
-}): Response {
+/** GET /plane/setup?tenant=<id> → 302 to the Plane consent screen of that tenant's app; unknown tenant → 404. */
+export function planeSetupRedirect(
+	url: URL,
+	opts: {
+		planeUrl: string;
+		publicUrl: string;
+		tenants: Iterable<{ id: string; auth: { clientId: string } }>;
+		scopes: readonly string[];
+	},
+): Response {
+	const id = url.searchParams.get('tenant');
+	const tenant = [...opts.tenants].find((t) => t.id === id);
+	if (tenant === undefined) return text('not found', 404);
 	// Plane v3.3.0 answers invalid_scope without `scope`; %20, not '+', between scopes.
 	const params: Array<[string, string]> = [
-		['client_id', opts.clientId],
+		['client_id', tenant.auth.clientId],
 		['response_type', 'code'],
 		['redirect_uri', `${opts.publicUrl}/plane/oauth/callback`],
 		['scope', opts.scopes.join(' ')],

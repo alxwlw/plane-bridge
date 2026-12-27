@@ -1,9 +1,9 @@
+import { PlaneAuthError } from '@alxwlw/plane-app';
 import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
 import { createApi } from '../src/api.ts';
 import { MiroApiError, MiroNotConnected } from '../src/miro/rest.ts';
-import { PlaneAuthError } from '../src/plane/auth.ts';
 import { createRuntime } from '../src/runtime.ts';
 import {
 	BOARD,

@@ -1,7 +1,8 @@
 // What of the answers of a live Plane may lie in a public repository: a list of what stays, not a search for secrets.
 import { isDeepStrictEqual } from 'node:util';
 
-import { isRow, type Row } from '@alxwlw/plane-app/http';
+import type { Row } from '@alxwlw/plane-app/http';
+import { isRecord } from '@alxwlw/plane-kit/record';
 
 import { NEW_STATES } from './contract.ts';
 import { NO_DESCRIPTION, stripped } from './routes/items.ts';
@@ -110,7 +111,7 @@ export function clean(tape: Tape, own: ReadonlySet<string>, allow: Allowed): Tap
 		if (typeof value === 'string') return text(value, field);
 		if (typeof value === 'number') return NUMBERS.has(field) ? value : 0;
 		if (Array.isArray(value)) return value.map((element) => cleaned(element, field));
-		if (!isRow(value)) return value;
+		if (!isRecord(value)) return value;
 		const row = Object.fromEntries(
 			Object.entries(value).map(([name, inner]) => [
 				FIELD.test(name) ? name : text(name, ''),
@@ -155,7 +156,7 @@ export function foreign(tape: Tape, allow: Allowed): string[] {
 		else if (typeof value === 'number' && value !== 0 && !NUMBERS.has(field))
 			found.push(`${field} ${value}`);
 		else if (Array.isArray(value)) for (const element of value) look(element, field);
-		else if (isRow(value)) {
+		else if (isRecord(value)) {
 			const counters = counted(value);
 			for (const [name, inner] of Object.entries(value)) {
 				if (!FIELD.test(name)) text(name, '');
@@ -216,11 +217,11 @@ function ownRows(value: unknown, mine: ReadonlySet<unknown>): unknown {
 	if (Array.isArray(value))
 		return value
 			.filter((element: unknown) => {
-				if (isRow(element)) return mine.has(element.id);
+				if (isRecord(element)) return mine.has(element.id);
 				return typeof element !== 'string' || !ONE_UUID.test(element) || mine.has(element);
 			})
 			.map((element) => ownRows(element, mine));
-	if (!isRow(value)) return value;
+	if (!isRecord(value)) return value;
 	return Object.fromEntries(
 		Object.entries(value).map(([name, field]) => [name, ownRows(field, mine)]),
 	);
@@ -251,7 +252,7 @@ function onePage(steps: readonly Exchange[]): Exchange[] {
 
 /** The rows of a page; null for anything else. */
 const rowsIn = (page: unknown): unknown[] | null =>
-	isRow(page) && Array.isArray(page.results) ? page.results : null;
+	isRecord(page) && Array.isArray(page.results) ? page.results : null;
 
 /** The texts of a request: the parts of its path, the values of its query and body. */
 const askedIn = ({ path, query, body }: Exchange): string[] => [

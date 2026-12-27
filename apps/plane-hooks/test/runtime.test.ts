@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { CYRILLIC } from '@alxwlw/plane-kit/testing';
 import type { LogEntry } from '@alxwlw/plane-kit/log';
 import { describe, expect, test } from 'bun:test';
@@ -10,6 +14,7 @@ import {
 } from '../src/config.ts';
 import type { PullEvent } from '../src/delivery/index.ts';
 import type { GitHubApp } from '../src/github/app.ts';
+import { PLANE_HOOKS_SCOPES } from '../src/plane.ts';
 import { createRuntimes, type RuntimeDeps } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
 import { serviceConfigOf, tenantOf, TEST_KEY_PEM } from './config-fixture.ts';
@@ -25,14 +30,17 @@ const app = (name: string, appId: number, owner: string): Tenant['github'][numbe
 });
 
 /** One FakeGitHub per App, so a client tells which App it came from; `installed` lists repos per App. */
-function setup(tenants: Tenant[], installed: Record<string, string[]> = {}) {
+function setup(
+	tenants: Tenant[],
+	installed: Record<string, string[]> = {},
+	store: Store = new Store(':memory:'),
+) {
 	const logs: LogEntry[] = [];
 	const lookups: string[] = [];
 	const clientCalls: string[] = [];
 	const hubs = new Map<string, FakeGitHub>();
 	let clock = Date.parse('2026-10-28T12:00:00Z');
 	const plane = FakePlane.delivery();
-	const store = new Store(':memory:');
 	const githubApp = (config: GitHubAppConfig): GitHubApp => {
 		const hub = new FakeGitHub();
 		hubs.set(config.name, hub);
@@ -55,6 +63,8 @@ function setup(tenants: Tenant[], installed: Record<string, string[]> = {}) {
 		now: () => clock,
 		plane: () => plane,
 		githubApp,
+		// A retried job does not wait.
+		sleep: async () => {},
 	};
 	const runtimes = createRuntimes(serviceConfigOf(tenants), deps);
 	return {
@@ -180,6 +190,17 @@ describe('runtime: кеши и предупреждения', () => {
 		expect(w.plane.calls.filter((call) => call === 'listStates')).toHaveLength(2);
 		const stateOf = (id: string) => itemsOf(w.plane).find((item) => item.id === id)?.state;
 		expect([stateOf(eng), stateOf(qa)]).toEqual(['eng-in-review', 'qa-in-review']);
+	});
+
+	test('a failed read of the states is not kept', async () => {
+		const w = setup([tenantOf()], { acme: ['acme/api'] });
+		const { delivery } = acme(w);
+		const eng = w.plane.addWorkItem('ENG-1', 'In Progress');
+		w.plane.failNext('listStates');
+		await expect(delivery.pullRequest(pullEvent())).rejects.toMatchObject({ status: 500 });
+		await delivery.pullRequest(pullEvent());
+		expect(w.plane.calls.filter((call) => call === 'listStates')).toHaveLength(2);
+		expect(itemsOf(w.plane).find((item) => item.id === eng)?.state).toBe('eng-in-review');
 	});
 
 	test('a warning of delivery reaches the log of the runtime', async () => {
@@ -350,6 +371,51 @@ describe('runtime: release changelog locale', () => {
 	});
 });
 
+describe('runtime: inbox', () => {
+	test('a kind this build does not know is failed with its error, and the next job still runs', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'plane-hooks-inbox-'));
+		try {
+			const path = join(dir, 'hub.sqlite');
+			const at = '2026-10-28T10:00:00Z';
+			const old = new Store(path);
+			const unknown = old.inboxAdd('acme', 'vercel.preview', null, '{}', at) as number;
+			const report = {
+				event: 'incident.resolve',
+				signal: {
+					status: 'resolved',
+					source: 'github',
+					key: 'deploy:acme/api:staging',
+					at: '2026-10-28T10:00:00.000Z',
+					noteHtml: '<p>passes</p>',
+				},
+			};
+			old.inboxAdd('acme', 'incident', null, JSON.stringify(report), at);
+			old.close();
+
+			const w = setup([tenantOf()], {}, new Store(path));
+			await acme(w).queue.idle();
+
+			expect(w.store.inboxFailedList().map((job) => [job.id, job.error])).toEqual([
+				[unknown, 'inbox kind vercel.preview is unknown to this build'],
+			]);
+			expect(w.store.inboxPending()).toEqual([]);
+			// Dropped at the first attempt: a retry cannot teach the build the kind.
+			expect(
+				w.logs.filter((l) => l.event.startsWith('job.')).map((l) => [l.event, l.label, l.attempt]),
+			).toEqual([['job.dropped', 'vercel.preview#1', 1]]);
+			expect(
+				w.logs.filter((l) => l.event === 'incident.resolve').map((l) => [l.key, l.action]),
+			).toEqual([['deploy:acme/api:staging', 'noop']]);
+			// The body is kept: the failed job can be put back.
+			expect(w.store.inboxRetry(unknown)).toBe(true);
+			expect(w.store.inboxPending().map((job) => [job.id, job.payload])).toEqual([[unknown, '{}']]);
+			w.store.close();
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+});
+
 describe('runtime: настоящие клиенты', () => {
 	test('Plane — бот-токен установки тенанта со скоупами приложения, затем запрос в воркспейс', async () => {
 		const requests: Array<{ url: string; body: string; auth: string }> = [];
@@ -376,7 +442,7 @@ describe('runtime: настоящие клиенты', () => {
 		]);
 		const token = new URLSearchParams(requests[0]?.body);
 		expect(token.get('app_installation_id')).toBe('00000000-0000-4000-8000-000000000002');
-		expect(token.get('scope')?.split(' ')).toContain('projects.work_items.links:write');
+		expect(token.get('scope')).toBe(PLANE_HOOKS_SCOPES.join(' '));
 		// The tenant's client id and secret (Basic), then the bot token on the API call.
 		expect(requests.map((r) => r.auth)).toEqual([
 			`Basic ${Buffer.from('example-client-id:plane-secret').toString('base64')}`,

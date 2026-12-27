@@ -1,11 +1,11 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
+import type { Fetch } from '@alxwlw/plane-app';
 import { DEFAULT_LOCALE } from '@alxwlw/plane-kit/locale';
 import type { Log } from '@alxwlw/plane-kit/log';
 
 import type { Config } from '../config.ts';
 import { messages } from '../i18n.ts';
-import type { Fetch } from '../plane/auth.ts';
 import type { Store } from '../store.ts';
 import { idOf } from './jwt.ts';
 

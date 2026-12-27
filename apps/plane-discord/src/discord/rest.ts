@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 
+import type { Fetch } from '@alxwlw/plane-app';
 import { truncate } from '@alxwlw/plane-kit/html';
-
-import type { Fetch } from '../plane/auth.ts';
+import { isRecord } from '@alxwlw/plane-kit/record';
 
 export type Embed = {
 	title?: string;
@@ -154,8 +154,6 @@ export function deliveryNonce(label: string): string {
 }
 
 type Rec = Record<string, unknown>;
-const isRecord = (value: unknown): value is Rec =>
-	typeof value === 'object' && value !== null && !Array.isArray(value);
 
 function embedBody(embed: Embed): Rec {
 	return {

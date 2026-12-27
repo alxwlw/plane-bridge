@@ -1,10 +1,11 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 import { esc, link, p, truncate } from '@alxwlw/plane-kit/html';
+import { isRecord } from '@alxwlw/plane-kit/record';
 
 import type { Messages } from './i18n.ts';
 import type { IncidentSignal } from './incident.ts';
-import { BadPayload, isRecord, optString } from './payload.ts';
+import { BadPayload, optString } from './payload.ts';
 import type { Rollout } from './rollout.ts';
 
 const TITLE_MAX = 200;

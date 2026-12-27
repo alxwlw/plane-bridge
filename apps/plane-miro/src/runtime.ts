@@ -1,10 +1,10 @@
 // Adapted from apps/plane-discord/src/runtime.ts.
-import { planeHttp, type Upsert } from '@alxwlw/plane-app/http';
+import { type Fetch, installationHttp } from '@alxwlw/plane-app';
+import type { Upsert } from '@alxwlw/plane-app/http';
 import { cached, cachedBy } from '@alxwlw/plane-kit/cache';
 
-import type { Tenant } from './config.ts';
+import { PLANE_SCOPES, type Tenant } from './config.ts';
 import { type MiroApi, MiroClient } from './miro/rest.ts';
-import { botTokenAuth, type Fetch } from './plane/auth.ts';
 import {
 	type NewComment,
 	type NewWorkItem,
@@ -116,18 +116,12 @@ export function createRuntime(
 	const plane =
 		deps.plane ??
 		new PlaneClient(
-			planeHttp({
+			installationHttp({
 				planeUrl: deps.planeUrl,
-				workspace: tenant.workspace,
+				tenant,
+				scopes: PLANE_SCOPES,
 				fetch: deps.fetch,
-				auth: botTokenAuth({
-					planeUrl: deps.planeUrl,
-					clientId: tenant.auth.clientId,
-					clientSecret: tenant.auth.clientSecret,
-					appInstallationId: tenant.auth.appInstallationId,
-					fetch: deps.fetch,
-					now: deps.now,
-				}),
+				now: deps.now,
 			}),
 			tenant.auth.appInstallationId,
 		);

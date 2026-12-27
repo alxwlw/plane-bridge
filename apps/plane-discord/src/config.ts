@@ -7,6 +7,23 @@ import {
 } from '@alxwlw/plane-app/config';
 import type { Locale } from '@alxwlw/plane-kit/locale';
 
+/** The 13 scopes of the Plane App registration, sent space-separated as `scope`. */
+export const PLANE_SCOPES: readonly string[] = [
+	'projects:read',
+	'projects.work_items:read',
+	'projects.work_items:write',
+	'projects.work_items.comments:read',
+	'projects.work_items.comments:write',
+	'projects.states:read',
+	'projects.members:read',
+	'projects.modules:read',
+	'workspaces.members:read',
+	'agents.runs:read',
+	'agents.runs:write',
+	'agents.run_activities:read',
+	'agents.run_activities:write',
+];
+
 export type EventKind = 'created' | 'closed' | 'mention';
 export type ChannelRoute = {
 	channelId: string;

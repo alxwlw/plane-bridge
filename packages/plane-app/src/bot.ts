@@ -1,6 +1,26 @@
 import { ttl } from '@alxwlw/plane-kit/ttl';
 
-import { path, type PlaneHttp, str } from './http.ts';
+import { botTokenAuth, type Fetch } from './auth.ts';
+import type { PlaneTenant } from './config.ts';
+import { path, type PlaneHttp, planeHttp, str } from './http.ts';
+
+/** The API of a tenant's workspace under the bot token of its Plane App installation. */
+export function installationHttp(opts: {
+	planeUrl: string;
+	tenant: Pick<PlaneTenant, 'workspace' | 'auth'>;
+	/** Scopes of the app registration. */
+	scopes: readonly string[];
+	fetch?: Fetch;
+	/** Clock of the token's renewal. */
+	now?: () => number;
+	/** As in `planeHttp`. */
+	limiter?: { acquire: () => Promise<void> };
+	maxPages?: number;
+}): PlaneHttp {
+	const { planeUrl, tenant, scopes, fetch, now, limiter, maxPages } = opts;
+	const auth = botTokenAuth({ planeUrl, ...tenant.auth, scopes, fetch, now });
+	return planeHttp({ planeUrl, workspace: tenant.workspace, auth, fetch, limiter, maxPages });
+}
 
 /** app_bot of the installation; remembered after the first success, a failure is asked again. */
 export function installationBot(http: PlaneHttp, appInstallationId: string): () => Promise<string> {

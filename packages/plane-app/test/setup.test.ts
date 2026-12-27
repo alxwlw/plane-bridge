@@ -1,18 +1,26 @@
-// Adapted from apps/plane-discord/test/setup.test.ts.
 import { describe, expect, test } from 'bun:test';
 
 import { planeOauthCallback, planeSetupRedirect } from '../src/setup.ts';
 
 type Entry = { event: 'plane.installed'; appInstallationId: string };
 
+const tenant = (id: string, clientId: string) => ({ id, auth: { clientId } });
+
+const redirect = (query: string, scopes: string[], tenants = [tenant('acme', 'cid')]) =>
+	planeSetupRedirect(new URL(`http://x/plane/setup${query}`), {
+		planeUrl: 'https://plane.example.com',
+		publicUrl: 'https://hooks.example.com',
+		tenants,
+		scopes,
+	});
+
 describe('planeSetupRedirect', () => {
 	test('setup: 302 на authorize-app с client_id, redirect_uri и scope', () => {
-		const res = planeSetupRedirect({
-			planeUrl: 'https://plane.example.com',
-			publicUrl: 'https://hooks.example.com',
-			clientId: 'client&id',
-			scopes: ['projects:read', 'projects.work_items:read'],
-		});
+		const res = redirect(
+			'?tenant=acme',
+			['projects:read', 'projects.work_items:read'],
+			[tenant('acme', 'client&id')],
+		);
 		expect(res.status).toBe(302);
 		const location = res.headers.get('location')!;
 		expect(location.startsWith('https://plane.example.com/auth/o/authorize-app/?')).toBe(true);
@@ -26,15 +34,30 @@ describe('planeSetupRedirect', () => {
 	});
 
 	test('planeSetupRedirect кодирует пробел между скоупами как %20', () => {
-		const res = planeSetupRedirect({
-			planeUrl: 'https://plane.example.com',
-			publicUrl: 'https://hooks.example.com',
-			clientId: 'cid',
-			scopes: ['a:read', 'b:write'],
-		});
-		const location = res.headers.get('location')!;
+		const location = redirect('?tenant=acme', ['a:read', 'b:write']).headers.get('location')!;
 		expect(location).toEndWith('&scope=a%3Aread%20b%3Awrite');
 		expect(location).not.toContain('+');
+	});
+
+	test('setup: из двух тенантов берётся названный', () => {
+		const res = redirect(
+			'?tenant=initech',
+			['a:read'],
+			[tenant('acme', 'acme-client'), tenant('initech', 'initech-client')],
+		);
+		const location = new URL(res.headers.get('location')!);
+		expect(location.searchParams.get('client_id')).toBe('initech-client');
+	});
+
+	test('setup: неизвестный, пустой или не названный тенант → 404 text/plain с nosniff', async () => {
+		for (const query of ['?tenant=nobody', '?tenant=', '']) {
+			const res = redirect(query, ['a:read']);
+			expect(res.status).toBe(404);
+			expect(await res.text()).toBe('not found');
+			expect(res.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+			expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+			expect(res.headers.get('location')).toBeNull();
+		}
 	});
 });
 

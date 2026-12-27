@@ -1,14 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import { BadPayload, isRecord, isTimestamp, optString, stringMap } from '../src/payload.ts';
+import { BadPayload, isTimestamp, optString, stringMap } from '../src/payload.ts';
 
 describe('payload guards', () => {
-	test('isRecord: только простой объект', () => {
-		expect(isRecord({})).toBe(true);
-		expect(isRecord([])).toBe(false);
-		expect(isRecord(null)).toBe(false);
-		expect(isRecord('x')).toBe(false);
-	});
-
 	test('optString: пустая строка и не-строки → null', () => {
 		expect(optString('a')).toBe('a');
 		expect(optString('')).toBeNull();

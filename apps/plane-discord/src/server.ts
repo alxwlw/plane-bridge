@@ -1,7 +1,7 @@
+import { planeOauthCallback, planeSetupRedirect } from '@alxwlw/plane-app';
 import type { Log } from '@alxwlw/plane-kit/log';
 
-import type { Config } from './config.ts';
-import { oauthCallback, setupRedirect } from './plane/setup.ts';
+import { type Config, PLANE_SCOPES } from './config.ts';
 
 export type ServerDeps = {
 	/** POST /plane/webhook. */
@@ -21,7 +21,9 @@ export function createHandler(deps: ServerDeps): (req: Request) => Promise<Respo
 		if (path === '/plane/setup' || path === '/plane/oauth/callback') {
 			if (req.method !== 'GET') return new Response('method not allowed', { status: 405 });
 			const url = new URL(req.url);
-			return path === '/plane/setup' ? setupRedirect(deps.config, url) : oauthCallback(url, log);
+			if (path === '/plane/oauth/callback') return planeOauthCallback(url, log);
+			const { planeUrl, publicUrl, tenants } = deps.config;
+			return planeSetupRedirect(url, { planeUrl, publicUrl, tenants, scopes: PLANE_SCOPES });
 		}
 		if (path !== '/plane/webhook' && path !== '/discord/interactions')
 			return new Response('not found', { status: 404 });

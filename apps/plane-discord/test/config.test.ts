@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 
-import { describeTenants, loadConfig } from '../src/config.ts';
+import { describeTenants, loadConfig, PLANE_SCOPES } from '../src/config.ts';
 
 const EXAMPLE = readFileSync(new URL('../tenants.example.json', import.meta.url), 'utf8');
 
@@ -449,5 +449,25 @@ describe('loadConfig: несколько тенантов одного workspace
 			[[{ projectId: P1, labelId: L1, name: 'x' }], 'hiddenLabels[0].name is not a known key'],
 		] as const)
 			expect(failing(fileOf({ hiddenLabels }))).toBe(`plane-discord: tenants[0].${problem}`);
+	});
+});
+
+describe('PLANE_SCOPES', () => {
+	test('PLANE_SCOPES — тринадцать скоупов регистрации', () => {
+		expect(PLANE_SCOPES).toEqual([
+			'projects:read',
+			'projects.work_items:read',
+			'projects.work_items:write',
+			'projects.work_items.comments:read',
+			'projects.work_items.comments:write',
+			'projects.states:read',
+			'projects.members:read',
+			'projects.modules:read',
+			'workspaces.members:read',
+			'agents.runs:read',
+			'agents.runs:write',
+			'agents.run_activities:read',
+			'agents.run_activities:write',
+		]);
 	});
 });

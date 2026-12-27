@@ -1,6 +1,5 @@
 import { installationBot } from '@alxwlw/plane-app';
 import {
-	isRow,
 	num,
 	optStr,
 	path,
@@ -10,6 +9,7 @@ import {
 	str,
 	type Upsert,
 } from '@alxwlw/plane-app/http';
+import { isRecord } from '@alxwlw/plane-kit/record';
 
 /** archived: `archived_at` is set — GET /projects/ under the bot token returns archived projects too (probe 2026-10-26). */
 export type ProjectSummary = { id: string; identifier: string; name: string; archived: boolean };
@@ -135,10 +135,10 @@ export class PlaneClient implements PlaneApi {
 		const res = await this.#http.request('GET', path`/work-items/search/`, {
 			query: { search: query },
 		});
-		const issues = isRow(res.body) ? res.body.issues : undefined;
+		const issues = isRecord(res.body) ? res.body.issues : undefined;
 		if (!Array.isArray(issues))
 			throw new Error('Plane GET /work-items/search/: unexpected search shape');
-		return issues.filter(isRow).map((row) => {
+		return issues.filter(isRecord).map((row) => {
 			const sequenceId = num(row, 'sequence_id');
 			return {
 				id: str(row, 'id'),

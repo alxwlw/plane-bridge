@@ -1,9 +1,9 @@
 import { createSign } from 'node:crypto';
 
 import type { Fetch } from '@alxwlw/plane-app';
+import { isRecord } from '@alxwlw/plane-kit/record';
 
 import type { GitHubAppConfig } from '../config.ts';
-import { isRecord } from '../payload.ts';
 import { createGitHubClient, type GitHubApi, githubRequest, type Transport } from './client.ts';
 
 const JWT_BACKDATE_SECONDS = 60;

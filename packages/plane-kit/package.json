@@ -8,6 +8,7 @@
 		"./html": "./src/html.ts",
 		"./queue": "./src/queue.ts",
 		"./rate": "./src/rate.ts",
+		"./record": "./src/record.ts",
 		"./ttl": "./src/ttl.ts",
 		"./cache": "./src/cache.ts",
 		"./log": "./src/log.ts",
