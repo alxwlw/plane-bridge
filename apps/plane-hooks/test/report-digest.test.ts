@@ -370,7 +370,11 @@ describe('who did it', () => {
 	});
 
 	test('a comment outside the week is not counted', () => {
-		const result = digest(item(1, { comments: [comment(BEFORE), comment(AFTER)] }));
+		const result = digest(
+			item(1, {
+				comments: [comment(BEFORE), comment('2027-01-04T00:00:00Z'), comment(AFTER)],
+			}),
+		);
 		expect(result.people).toEqual([]);
 		expect(result.projects).toEqual([]);
 	});
