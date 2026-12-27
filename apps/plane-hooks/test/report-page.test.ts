@@ -166,6 +166,8 @@ test('a project with four zeros gets no row, any one number gives it one', () =>
 			row('td', 'Всего', 1, 1, 1, 1),
 		),
 	);
+	// Only the project with closed items has a heading among the closed ones.
+	expect(html.match(/<h3>[^<]*<\/h3>/g)).toEqual(['<h3>BBB · bbb</h3>']);
 });
 
 test('closed items of the incident project alone give no section of closed ones', () => {
@@ -320,6 +322,8 @@ describe('the days without movement take the right Russian form', () => {
 		[112, '112 дней'],
 		[114, '114 дней'],
 		[121, '121 день'],
+		[101, '101 день'],
+		[102, '102 дня'],
 		[122, '122 дня'],
 	] as const) {
 		test(text, () => {

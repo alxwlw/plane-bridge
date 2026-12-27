@@ -33,11 +33,17 @@ const projectName = (project: ProjectDigest) => `${esc(project.identifier)} · $
 function totals({ m }: Page, projects: readonly ProjectDigest[]): string {
 	const row = (tag: 'th' | 'td', cells: ReadonlyArray<string | number>) =>
 		`<tr>${cells.map((cell) => `<${tag}>${p(String(cell))}</${tag}>`).join('')}</tr>`;
+	const columns: ReadonlyArray<(project: ProjectDigest) => number> = [
+		(project) => project.closed.length,
+		(project) => project.cancelled,
+		(project) => project.created,
+		(project) => project.started.length,
+	];
 	const rows = projects.map((project) => ({
 		name: projectName(project),
-		numbers: [project.closed.length, project.cancelled, project.created, project.started.length],
+		numbers: columns.map((of) => of(project)),
 	}));
-	const sum = [0, 1, 2, 3].map((i) => rows.reduce((total, r) => total + (r.numbers[i] ?? 0), 0));
+	const sum = columns.map((of) => projects.reduce((total, project) => total + of(project), 0));
 	const body = [
 		row('th', [
 			m.reportProject,
