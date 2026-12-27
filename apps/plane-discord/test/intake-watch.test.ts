@@ -209,6 +209,14 @@ describe('the original of a duplicate', () => {
 		expect(w.told()).toEqual([[MAPPED, BARE, MSG]]);
 	});
 
+	test('is not left out on a refused token request: the decision waits', async () => {
+		const { w, request } = await duplicate();
+		w.plane.failNext('getWorkItem', new PlaneAuthError(403));
+		await w.tell();
+		expect(w.told()).toEqual([]);
+		expect(w.rows()).toEqual([request.workItemId]);
+	});
+
 	test('that Plane fails to read holds the decision back for the next round', async () => {
 		const { w, request } = await duplicate();
 		w.plane.failNext('getWorkItem', apiError(500));
@@ -320,16 +328,24 @@ describe('where the decision goes', () => {
 		expect(w.events('intake.undelivered')).toEqual([]);
 	});
 
-	test('a failure that is not a refusal of Discord does not close the row, whatever it carries', async () => {
-		const { w, request } = await accepted();
-		w.discord.sendMessage = async () => {
-			throw Object.assign(new Error('broken client'), { reason: 'no_access' });
-		};
-		await w.round();
-		await expect(w.jobs[0]!.run()).rejects.toThrow('broken client');
-		expect(w.rows()).toEqual([request.workItemId]);
-		expect(w.events('intake.undelivered')).toEqual([]);
-	});
+	for (const [where, bound] of [
+		['the thread', true],
+		['the reply', false],
+	] as const)
+		test(`a failure of ${where} that is not a refusal of Discord keeps the row, whatever it carries`, async () => {
+			const { w, request } = await accepted();
+			if (bound) w.bind(request.workItemId);
+			let sends = 0;
+			w.discord.sendMessage = async () => {
+				sends++;
+				throw Object.assign(new Error('broken client'), { reason: 'no_access' });
+			};
+			await w.round();
+			await expect(w.jobs[0]!.run()).rejects.toThrow('broken client');
+			expect(sends).toBe(1);
+			expect(w.rows()).toEqual([request.workItemId]);
+			expect(w.events('intake.undelivered')).toEqual([]);
+		});
 
 	test('a job that failed for good is made again by the next round', async () => {
 		const { w } = await accepted();
