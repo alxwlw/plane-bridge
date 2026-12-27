@@ -179,7 +179,10 @@ export function createApp(config: Config, deps: AppDeps): App {
 				name: 'prune',
 				everyMs: PRUNE_MS,
 				atStart: true,
-				run: () => store.deliveries.prune(now()),
+				run: () => {
+					store.deliveries.prune(now());
+					store.intakeRequests.prune(now());
+				},
 			},
 		],
 		sources: [gateway],
