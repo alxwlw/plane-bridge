@@ -6,7 +6,7 @@ FROM oven/bun:1.5.0-alpine
 WORKDIR /app
 COPY apps/plane-hooks/tsconfig.json ./
 COPY apps/plane-hooks/src ./src
-# scripts/ stays: runbooks run inbox.ts, journal.ts, replay.ts and probe-plane.ts through docker exec.
+# scripts/ stays: runbooks run inbox.ts, journal.ts, replay.ts, probe-plane.ts and weekly-report.ts through docker exec.
 COPY apps/plane-hooks/scripts ./scripts
 COPY packages/plane-app/package.json ./node_modules/@alxwlw/plane-app/package.json
 COPY packages/plane-app/src ./node_modules/@alxwlw/plane-app/src
