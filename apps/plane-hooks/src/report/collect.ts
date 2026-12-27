@@ -107,6 +107,7 @@ export async function buildReport(deps: ReportDeps, week: Week): Promise<BuiltRe
 			timeZone: tenant.weeklyReport.timeZone,
 			builtAt: deps.now(),
 			incidentProject: tenant.incidents?.project ?? null,
+			modules: null,
 		}),
 		digest,
 		items: data.items.length,

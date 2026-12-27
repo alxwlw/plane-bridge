@@ -94,7 +94,7 @@ Each app's Install checklist has the exact order, values and final check:
   limit), `html`, `queue`, `rate`, `record` (the check that a value is an object that is not null and not an array),
   `ttl`, `cache`, `log`, `service` (the process shell: start, ticks, stop, signals), `capture`
   (the request-capture script behind each app's `scripts/capture.ts`), `locale` (the tenant languages), `links` (work
-  item URLs) and `comment-id`, plus `testing` (test-only helpers for the apps' guard tests).
+  item and module URLs) and `comment-id`, plus `testing` (test-only helpers for the apps' guard tests).
 - [`packages/release`](packages/release) — the release tool: which app versions to release, their tags and notes;
   see [RELEASING.md](RELEASING.md). Each app keeps a `CHANGELOG.md` next to its `package.json`; a
   change its users will notice ships with a [changeset](RELEASING.md#changesets).

@@ -3,6 +3,14 @@ import { type Catalog, type Locale } from '@alxwlw/plane-kit/locale';
 
 /** `2026-12-28` as `28.12.2026`. */
 const dotted = (date: string) => date.split('-').reverse().join('.');
+const enDays = (days: number) => `${days} ${days === 1 ? 'day' : 'days'}`;
+/** The form of a Russian noun after the number `n`: of 1 and 21, of 2 and 22, of the rest. */
+function ruForm(n: number, one: string, few: string, many: string): string {
+	const last = n % 10;
+	const teen = n % 100 >= 11 && n % 100 <= 14;
+	if (last === 1 && !teen) return one;
+	return last >= 2 && last <= 4 && !teen ? few : many;
+}
 
 /** The English catalog: the keys and shapes every locale must have. Texts move in from the modules that send them. */
 export const en = {
@@ -90,6 +98,13 @@ export const en = {
 	reportStale: (days: number) => `no movement for ${days} days`,
 	reportStaleAssigned: 'Assigned and without movement for 14 days or more',
 	reportServices: 'Services',
+	reportModules: 'Modules at the time of the build',
+	reportUnfiled: (days: number, count: number) =>
+		`In no module for more than ${enDays(days)}: ${count}`,
+	reportDays: (days: number) => enDays(days),
+	reportIdle: (count: number) => `Open modules with no open work items: ${count}`,
+	reportLeftovers: (count: number) => `Closed modules with open work items: ${count}`,
+	reportModulesClean: 'Nothing to put in order.',
 	reportUnmarked:
 		'Plane did not mark actions made through a token that week: they are not told apart from the person’s own.',
 	reportFootnote: (builtAt: string) =>
@@ -168,16 +183,17 @@ export const ru: Messages = {
 	reportCommentedCount: 'комментариев',
 	reportCreatedCount: 'заведено',
 	reportToken: 'через токен',
-	reportStale: (days) => {
-		const last = days % 10;
-		const teen = days % 100 >= 11 && days % 100 <= 14;
-		let word = 'дней';
-		if (last === 1 && !teen) word = 'день';
-		if (last >= 2 && last <= 4 && !teen) word = 'дня';
-		return `без движения ${days} ${word}`;
-	},
+	reportStale: (days) => `без движения ${days} ${ruForm(days, 'день', 'дня', 'дней')}`,
 	reportStaleAssigned: 'Назначено и без движения 14 дней и больше',
 	reportServices: 'Сервисы',
+	reportModules: 'Порядок в модулях на момент сборки',
+	// "дольше" takes the genitive.
+	reportUnfiled: (days, count) =>
+		`Без модуля дольше ${days} ${ruForm(days, 'дня', 'дней', 'дней')}: ${count}`,
+	reportDays: (days) => `${days} ${ruForm(days, 'день', 'дня', 'дней')}`,
+	reportIdle: (count) => `Модуль открыт, а открытых задач в нём нет: ${count}`,
+	reportLeftovers: (count) => `Модуль закрыт, а в нём есть открытые задачи: ${count}`,
+	reportModulesClean: 'Замечаний нет.',
 	reportUnmarked:
 		'Plane в ту неделю ещё не отмечал действия через токен: они не отделены от сделанного вручную.',
 	reportFootnote: (builtAt) => {

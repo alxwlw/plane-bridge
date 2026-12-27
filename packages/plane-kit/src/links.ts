@@ -6,3 +6,14 @@
 export function workItemUrl(webUrl: string, workspace: string, key: string): string {
 	return `${webUrl.replace(/\/+$/, '')}/${encodeURIComponent(workspace)}/browse/${encodeURIComponent(key)}/`;
 }
+
+/** Link to a module in the Plane web app: `<web>/<workspace>/projects/<id>/modules/<id>/`; `webUrl` as of `workItemUrl`. */
+export function moduleUrl(
+	webUrl: string,
+	workspace: string,
+	projectId: string,
+	moduleId: string,
+): string {
+	const [ws, project, module] = [workspace, projectId, moduleId].map(encodeURIComponent);
+	return `${webUrl.replace(/\/+$/, '')}/${ws}/projects/${project}/modules/${module}/`;
+}
