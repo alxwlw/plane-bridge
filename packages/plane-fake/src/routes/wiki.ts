@@ -43,8 +43,8 @@ export const wikiRoutes: Route[] = [
 		method: 'GET',
 		path: '/pages/',
 		query: PAGE_QUERY,
-		// Every page, the archived too, newest first, as flat rows without `external_id`: recorded in 'report: a page of
-		// the week is found'. That a bot does not see a page of a private collection it is not in is not held here (probe of
+		// Every page, the archived too, as flat rows without `external_id`: recorded in 'report: a page of the week is
+		// found'. The three rows of that tape are newest first; Plane promises no order. That a bot does not see a page of a private collection it is not in is not held here (probe of
 		// 2026-12-27).
 		handle: ({ server, query }) =>
 			page(

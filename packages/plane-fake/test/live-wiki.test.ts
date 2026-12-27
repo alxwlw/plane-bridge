@@ -185,6 +185,52 @@ describe('the stage of the report', () => {
 		expect(names(plane)).toContain('ZZFAKE own');
 	});
 
+	for (const [kind, answer] of [
+		['no answer', () => 'lost' as const],
+		['504', () => Response.json({}, { status: 504 })],
+	] as const)
+		test(`a page made and answered by ${kind} is removed with the run, and no other page`, async () => {
+			const { plane, stage, http } = await staged();
+			const world = await stage.arrange({ collections: [{ ref: 'own', access: 'private' }] });
+			const [notes] = plane.server.collections.keys();
+			const theirs = plane.server.addPage({ collection_id: notes!, name: 'theirs' });
+			const own = idOf(world, 'own');
+			// The page is there, whatever the sender hears.
+			plane.instead = ({ method, path: to }) => {
+				if (method !== 'POST' || to !== '/pages/') return undefined;
+				plane.server.addPage({ collection_id: own, name: 'lost' });
+				return answer();
+			};
+			const body = { name: 'lost', collection_id: own };
+			const heard = await http.request('POST', path`/pages/`, { body }).then(() => 'made', String);
+			expect(heard).not.toBe('made');
+			plane.instead = () => undefined;
+			// The list holds the page of others too: it does not become the run's.
+			await http.listAll(path`/pages/`);
+			const deleted = http.request('DELETE', path`/pages/${theirs.id}/`);
+			expect(await deleted.then(() => 'sent', String)).not.toBe('sent');
+			expect(await stage.drop()).toEqual([]);
+			expect([...plane.server.pages.keys()]).toEqual([theirs.id]);
+			expect(plane.server.pages.get(theirs.id)?.archived_at).toBeNull();
+			expect(writes(plane).filter(({ path: to }) => to.includes(theirs.id))).toEqual([]);
+		});
+
+	test('without the list of pages every collection of the run is named for its pages', async () => {
+		const { plane, stage } = await staged();
+		const world = await stage.arrange({ collections: [{ ref: 'own', access: 'private' }] });
+		plane.instead = ({ method, path: to }) =>
+			method === 'GET' && to === '/pages/' ? Response.json({}, { status: 500 }) : undefined;
+		expect(await stage.drop()).toEqual([`pages of collection ${idOf(world, 'own')}`]);
+		expect(names(plane)).not.toContain('ZZFAKE own');
+	});
+
+	test('a run without a collection asks for no pages', async () => {
+		const { plane, stage } = await staged();
+		await stage.arrange({});
+		expect(await stage.drop()).toEqual([]);
+		expect(plane.asked.filter(({ path: to }) => to === '/pages/')).toEqual([]);
+	});
+
 	test('without the list of collections every one of the run is named', async () => {
 		const { plane, stage } = await staged();
 		const world = await stage.arrange({ collections: [{ ref: 'own', access: 'private' }] });

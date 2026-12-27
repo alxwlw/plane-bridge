@@ -167,8 +167,9 @@ export class ReportClient implements ReportPlane {
 			allowed: [403, 404],
 		});
 		if (status === 403 || status === 404) return null;
-		// 0 is a public collection; any other number is taken for a private one.
-		const isPrivate = num(body, 'access') !== 0;
+		// Recorded: 0 is a public collection, 1 a private one. A value nobody has seen is not taken for a private one:
+		// the page of the week is written into a private collection only.
+		const isPrivate = num(body, 'access') === 1;
 		// Plane does not list the owner among the members of every collection.
 		const owner = str(body, 'owned_by_id');
 		const members = await this.#http.listAll(path`/collections/${id}/members/`);

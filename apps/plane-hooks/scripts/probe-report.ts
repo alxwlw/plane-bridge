@@ -154,9 +154,16 @@ export async function run(
 	let botId: unknown;
 	/** The pages this run made: nothing else is removed. */
 	const made: string[] = [];
+	/** Creations after which a page may be there that nobody knows the id of. */
+	let doubtful = 0;
 	const stamp = new Date().toISOString();
 	const title = `Report probe ${stamp}`;
 	const externalId = `report-probe:${stamp}`;
+
+	const mayBeLeft = () => {
+		doubtful++;
+		print('a page may be left: look in the collection for «Report probe» and remove it by hand');
+	};
 
 	const create = async (name: string, external: string, html: string): Promise<Answer> => {
 		let answer: Answer;
@@ -172,11 +179,13 @@ export async function run(
 				},
 			});
 		} catch (error) {
-			print('a page may be left: look in the collection for «Report probe» and remove it by hand');
+			mayBeLeft();
 			throw error;
 		}
 		const id = idIn(answer.body);
-		if (answer.status < 300 && id !== null) made.push(id);
+		// From 500 on it may come from a gateway that stopped waiting while Plane went on.
+		if (answer.status >= 500 || (answer.status < 300 && id === null)) mayBeLeft();
+		else if (answer.status < 300 && id !== null) made.push(id);
 		return answer;
 	};
 	const sample = [
@@ -277,7 +286,7 @@ export async function run(
 		await guard('collection', async () => {
 			const { status, body } = await call('GET', path`/collections/${collection}/`);
 			const access = fieldOf(body, 'access');
-			const closed = typeof access === 'number' && access !== 0;
+			const closed = access === 1;
 			// The id of a person is never printed.
 			const owner = fieldOf(body, 'owned_by_id');
 			const owned = typeof owner === 'string' && owner !== '';
@@ -400,7 +409,12 @@ export async function run(
 			} catch (error) {
 				print(`LEFT: page ${id} (${failure(error)})`);
 			}
-		row('cleanup', deleted === made.length, `${deleted} of ${made.length} pages deleted`);
+		const unknown = doubtful === 0 ? '' : `, ${doubtful} may be left`;
+		row(
+			'cleanup',
+			deleted === made.length && doubtful === 0,
+			`${deleted} of ${made.length} pages deleted${unknown}`,
+		);
 	}
 	return failed === 0 ? 0 : 1;
 }

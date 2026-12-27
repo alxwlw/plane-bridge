@@ -287,4 +287,8 @@ describe('what the fake fills in', () => {
 		expect(comment).toMatchObject({ comment_html: '<p>note</p>', issue: idOf(world, 'task') });
 		expect(server.items.get(idOf(world, 'task'))?.last_activity_at).toBe(comment!.created_at);
 	});
+
+	test('a collection of an access nobody has seen is not taken for a private one', () => {
+		expect(seeded().addCollection({ name: 'odd', access: 2 }).members).toEqual([]);
+	});
 });

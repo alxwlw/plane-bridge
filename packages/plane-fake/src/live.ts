@@ -92,11 +92,21 @@ export function fenced(inner: Fetch, mine: Set<string>, pages = new Set<string>(
 		if (id !== null) for (const ids of into) ids.add(id);
 		return response;
 	};
+	/** A page listed in a collection of the run is the run's, also one whose creation got no answer. */
+	const listed = async (sent: Promise<Response>) => {
+		const response = await sent;
+		if (response.status !== 200) return response;
+		const body: unknown = await response.clone().json();
+		const rows: unknown = isRecord(body) ? body.results : body;
+		for (const row of Array.isArray(rows) ? rows : [])
+			if (mine.has(optStr(row, 'collection_id') ?? '')) mine.add(str(row, 'id'));
+		return response;
+	};
 	return (input, init) => {
 		const method = init.method ?? 'GET';
 		// The path as it is sent: a dot segment is already gone from it.
 		const { path: to } = apiPath(new URL(input).pathname);
-		if (method === 'GET') return inner(input, init);
+		if (method === 'GET') return to === '/pages/' ? listed(inner(input, init)) : inner(input, init);
 		if (method === 'POST' && to === '/projects/') return inner(input, init);
 		const body: unknown = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
 		const sent = isRecord(body) ? body : {};
@@ -109,7 +119,9 @@ export function fenced(inner: Fetch, mine: Set<string>, pages = new Set<string>(
 			if (['projects', 'collections', 'pages'].includes(root) && mine.has(id))
 				return inner(input, init);
 		}
-		return Promise.reject(saying('a write outside the projects of this run'));
+		return Promise.reject(
+			saying('a write outside the projects and collections and pages of this run'),
+		);
 	};
 }
 
@@ -126,7 +138,10 @@ export function until(http: PlaneHttp, stop?: AbortSignal): PlaneHttp {
 export class Told extends Error {
 	constructor(
 		message: string,
-		/** Projects this run made, or may have made, and did not remove: ids, or the identifier when no id is known. */
+		/**
+		 * What this run made, or may have made, and did not remove: ids of projects, or the identifier when no id is
+		 * known, and `collection <id>`, `page <id>` or `pages of collection <id>`.
+		 */
 		readonly left: readonly string[] = [],
 	) {
 		super(message);
@@ -160,13 +175,14 @@ export type Stage = {
 	arrange: (given: Given | undefined) => Promise<World>;
 	/**
 	 * Removes the pages, the collections and the projects of the run and nothing else, and goes on after `stop`; what is
-	 * still there: the id of a project, `collection <id>` or `page <id>`.
+	 * still there: the id of a project, `collection <id>`, `page <id>` or, when the pages cannot be listed,
+	 * `pages of collection <id>`.
 	 */
 	drop: () => Promise<string[]>;
 };
 
 /**
- * Two private projects of this run. Throws `Told`, with what is left, when they cannot be set up; what was made until
+ * The stage of this run: two private projects, and the collections and pages of wiki a scenario asks for. Throws `Told`, with what is left, when they cannot be set up; what was made until
  * then is removed. `made` hears of a project as soon as Plane names it. `pages`: the pages the run made, which `drop`
  * removes.
  */
@@ -250,7 +266,12 @@ export async function liveStage(
 	/** A page is archived before it is deleted; a collection one of whose removals is lost is named by the list. */
 	const dropWiki = async (): Promise<string[]> => {
 		const left: string[] = [];
-		for (const id of pages) {
+		// A page whose creation got no answer is known by its collection only.
+		const all = collections.length === 0 ? [] : await http.listAll(path`/pages/`).catch(() => null);
+		const found = (all ?? [])
+			.filter((row) => collections.includes(optStr(row, 'collection_id') ?? ''))
+			.map((row) => str(row, 'id'));
+		for (const id of new Set([...pages, ...found])) {
 			await http.request('POST', path`/pages/${id}/archive/`).catch(() => null);
 			await http.request('DELETE', path`/pages/${id}/`).catch(() => left.push(`page ${id}`));
 		}
@@ -259,7 +280,8 @@ export async function liveStage(
 		// There was none of this name at the start, so one that is there is the run's or may be.
 		const rows = await wikis(http).catch(() => null);
 		const there = rows === null ? collections : rows.map((row) => str(row, 'id'));
-		return [...left, ...there.map((id) => `collection ${id}`)];
+		const unlisted = all === null ? collections.map((id) => `pages of collection ${id}`) : [];
+		return [...left, ...unlisted, ...there.map((id) => `collection ${id}`)];
 	};
 
 	const drop = async (): Promise<string[]> => {

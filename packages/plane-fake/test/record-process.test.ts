@@ -226,6 +226,31 @@ export const sets = [{ dir: import.meta.dir + '/recordings', scenarios: [${Objec
 		expect(plane.identifiers()).toEqual(['ROAD']);
 	}, 30_000);
 
+	test('a failed scenario of the report is named by its own line', async () => {
+		const plane = new LivePlane();
+		scenarios({ holds: '' });
+		const report = join(repo, 'apps/plane-report/test');
+		mkdirSync(report, { recursive: true });
+		writeFileSync(
+			join(report, 'report-scenarios.ts'),
+			`export const client = (http) => http;
+const run = async (http, w) => {
+	await http.listAll('/members/');
+	if (w.identifier !== 'MAIN') throw new Error('not so');
+};
+export const sets = [{ dir: import.meta.dir + '/recordings', scenarios: [{ name: 'a report row', run }] }];
+`,
+		);
+		const { url, stop } = served(plane);
+		const { code, lines } = await start(starter, envOf(url)).done();
+		await stop();
+		rmSync(join(repo, 'apps/plane-report'), { recursive: true });
+		expect(named(lines.slice(2))).toContain(
+			`failed: a report row: not as expected at report-scenarios.ts:4${answers('a-report-row')}`,
+		);
+		expect(code).toBe(1);
+	}, 30_000);
+
 	test('an error outside the scenarios is not a success, though all are recorded', async () => {
 		const plane = new LivePlane();
 		const { url, stop } = served(plane);

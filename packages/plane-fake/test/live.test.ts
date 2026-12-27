@@ -692,7 +692,7 @@ describe('the way to Plane', () => {
 			['POST', `${ADDRESS}/api/v1/users/me/`],
 		] as const) {
 			const said = await fence(to, { method }).then(() => 'sent', String);
-			expect(said).toContain('a write outside the projects of this run');
+			expect(said).toContain('a write outside the projects and collections and pages of this run');
 		}
 		expect(sent).toHaveLength(open.length);
 	});

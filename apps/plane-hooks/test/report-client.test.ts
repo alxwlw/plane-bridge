@@ -228,6 +228,13 @@ describe('ReportClient', () => {
 		]);
 	});
 
+	test('an access nobody has seen is not a private collection', async () => {
+		for (const access of [2, -1]) {
+			const { client } = stub(ok({ id: 'c1', access, owned_by_id: 'u1' }), ok([]));
+			expect([access, (await client.collection('c1'))?.private]).toEqual([access, false]);
+		}
+	});
+
 	test('a collection without its owner is an error, not an empty owner', async () => {
 		for (const owned_by_id of [undefined, null, '']) {
 			const { client } = stub(ok({ id: 'c1', access: 1, owned_by_id }), ok([]));

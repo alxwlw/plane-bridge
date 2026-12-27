@@ -231,7 +231,7 @@ export class PlaneServer {
 		const access = row.access ?? 1;
 		const owner = row.owned_by_id ?? this.botId;
 		return keep(this.collections, {
-			members: access === 0 ? [] : [owner],
+			members: access === 1 ? [owner] : [],
 			...row,
 			access,
 			owned_by_id: owner,

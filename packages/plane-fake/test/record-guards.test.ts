@@ -22,7 +22,7 @@ describe('the guards of a run', () => {
 		const { code, lines, tapes } = await run(plane, { apps: [appOf(strays)] });
 		expect(plane.asked.filter(({ path: to }) => to.includes(plane.road))).toEqual([]);
 		expect(lines.slice(2)).toEqual([
-			'failed: a label is made elsewhere: no answer to POST /projects/:project/labels/: a write outside the projects of this run',
+			'failed: a label is made elsewhere: no answer to POST /projects/:project/labels/: a write outside the projects and collections and pages of this run',
 			'0 of 1 scenarios are recorded',
 		]);
 		expect([code, tapes.size]).toEqual([1, 0]);
