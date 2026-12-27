@@ -4,8 +4,8 @@ import { PlaneApiError, planeFailure } from '@alxwlw/plane-app/http';
 import { failure, type Log } from '@alxwlw/plane-kit/log';
 import { SlidingWindow } from '@alxwlw/plane-kit/rate';
 
+import { changed } from '../changed.ts';
 import type { ServiceConfig, Tenant } from '../config.ts';
-import { changed } from '../watchdog.ts';
 import { REPORT_SCOPES, ReportClient, type ReportPlane } from './client.ts';
 import type { ReportDeps } from './collect.ts';
 import { publishReport, ReportRefused } from './publish.ts';
