@@ -644,7 +644,7 @@ The report has a token of its own, so a missing scope stops only the report and 
 needed no new consent for newly ticked scopes on the Commercial Edition v4.2.1; it was not checked for this one. The
 sign that the token is refused is `report.failed` with `"reason":"token"` and a 4xx `status` (a `status` of `0` or 5xx
 is an outage): check that the ticks are saved and the client secret is right. `/plane/setup?tenant=<id>` asks consent
-for the hub's own scopes only, none of the report's.
+for the scopes of the first table only, not for those of the second.
 
 ### When it is built
 
