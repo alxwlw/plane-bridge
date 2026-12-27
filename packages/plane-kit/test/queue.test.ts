@@ -1,4 +1,4 @@
-import { isRetryable, type QueueLog, SerialQueue } from '@alxwlw/plane-kit/queue';
+import { isRetryable, type QueueLog, retried, SerialQueue } from '@alxwlw/plane-kit/queue';
 import { describe, expect, test } from 'bun:test';
 
 type Entry = Parameters<QueueLog>[0];
@@ -329,5 +329,69 @@ describe('isRetryable', () => {
 		expect(isRetryable('str')).toBe(false);
 		expect(isRetryable(null)).toBe(false);
 		expect(isRetryable(undefined)).toBe(false);
+	});
+});
+
+describe('retried', () => {
+	/** A job that fails with each of `failures` in turn, then answers. */
+	function job(...failures: unknown[]) {
+		const state = { calls: 0 };
+		const sleeps: number[] = [];
+		const run = async () => {
+			const failure = failures[state.calls++];
+			if (failure !== undefined) throw failure;
+			return `answer of call ${state.calls}`;
+		};
+		const sleep = async (ms: number) => {
+			sleeps.push(ms);
+		};
+		return { state, sleeps, run, sleep };
+	}
+
+	test('503, 429, status 0 and a timeout are repeated after 1, 5 and 30 seconds; the last one is thrown', async () => {
+		const last = new DOMException('late', 'TimeoutError');
+		const flaky = job(statusError(503), statusError(429), transportError(), last);
+		await expect(retried(flaky.run, { sleep: flaky.sleep })).rejects.toBe(last);
+		expect(flaky.state.calls).toBe(4);
+		expect(flaky.sleeps).toEqual([1000, 5000, 30000]);
+	});
+
+	test('a 403 is thrown at once', async () => {
+		const refused = statusError(403);
+		const flaky = job(refused);
+		await expect(retried(flaky.run, { sleep: flaky.sleep })).rejects.toBe(refused);
+		expect(flaky.state.calls).toBe(1);
+		expect(flaky.sleeps).toEqual([]);
+	});
+
+	test('the value of the call that succeeds is returned, and each repeat is told', async () => {
+		const first = statusError(503);
+		const second = statusError(500);
+		const flaky = job(first, second);
+		const told: unknown[] = [];
+		const value = await retried(flaky.run, {
+			sleep: flaky.sleep,
+			onRetry: (error, attempt) => told.push([error, attempt]),
+		});
+		expect(value).toBe('answer of call 3');
+		expect(flaky.sleeps).toEqual([1000, 5000]);
+		expect(told).toEqual([
+			[first, 1],
+			[second, 2],
+		]);
+	});
+
+	test('given delays replace the three default ones', async () => {
+		const failure = statusError(503);
+		const flaky = job(failure, failure);
+		await expect(retried(flaky.run, { delaysMs: [7], sleep: flaky.sleep })).rejects.toBe(failure);
+		expect(flaky.sleeps).toEqual([7]);
+	});
+
+	test('without a sleep it waits the delay', async () => {
+		const flaky = job(statusError(503));
+		const from = Date.now();
+		expect(await retried(flaky.run, { delaysMs: [20] })).toBe('answer of call 2');
+		expect(Date.now() - from).toBeGreaterThanOrEqual(15);
 	});
 });

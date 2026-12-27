@@ -12,6 +12,32 @@ type Job = { label: string; run: () => Promise<void> };
 
 const DEFAULT_DELAYS_MS: readonly number[] = [1_000, 5_000, 30_000];
 
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Runs `job` again after each delay while its failure is retryable, then throws the last one. SerialQueue repeats its jobs by it. */
+export async function retried<T>(
+	job: () => Promise<T>,
+	opts: {
+		delaysMs?: readonly number[];
+		sleep?: (ms: number) => Promise<void>;
+		/** Before the wait; `attempt`: the number of the call that failed. */
+		onRetry?: (error: unknown, attempt: number) => void;
+	} = {},
+): Promise<T> {
+	const delaysMs = opts.delaysMs ?? DEFAULT_DELAYS_MS;
+	const sleep = opts.sleep ?? wait;
+	for (let attempt = 1; ; attempt++) {
+		try {
+			return await job();
+		} catch (error) {
+			const delay = delaysMs[attempt - 1];
+			if (delay === undefined || !isRetryable(error)) throw error;
+			opts.onRetry?.(error, attempt);
+			await sleep(delay);
+		}
+	}
+}
+
 /** In-memory FIFO that runs one job at a time; a retryable failure is retried after each delay in turn. */
 export class SerialQueue {
 	readonly #log: QueueLog;
@@ -29,7 +55,7 @@ export class SerialQueue {
 	}) {
 		this.#log = opts.log;
 		this.#delaysMs = opts.delaysMs ?? DEFAULT_DELAYS_MS;
-		this.#sleep = opts.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+		this.#sleep = opts.sleep ?? wait;
 	}
 
 	push(label: string, job: () => Promise<void>): void {
@@ -53,19 +79,7 @@ export class SerialQueue {
 	async #drain(): Promise<void> {
 		try {
 			for (let job = this.#jobs.shift(); job; job = this.#jobs.shift()) {
-				const progress = { attempt: 0 };
-				try {
-					await this.#runJob(job, progress);
-				} catch (err) {
-					// unexpected (describe/isRetryable on a hostile error): drop this job, keep draining
-					this.#safeLog({
-						event: 'job.dropped',
-						level: 'error',
-						label: job.label,
-						attempt: progress.attempt,
-						error: describe(err),
-					});
-				}
+				await this.#runJob(job);
 			}
 		} finally {
 			this.#running = false;
@@ -75,31 +89,46 @@ export class SerialQueue {
 		}
 	}
 
+	/** Never rejects: a job that stays failed is dropped and the drain goes on. */
+	async #runJob({ label, run }: Job): Promise<void> {
+		let attempt = 0;
+		try {
+			await retried(
+				() => {
+					attempt++;
+					return run();
+				},
+				{
+					delaysMs: this.#delaysMs,
+					sleep: this.#sleep,
+					onRetry: (err) =>
+						this.#safeLog({
+							event: 'job.retry',
+							level: 'warn',
+							label,
+							attempt,
+							error: describe(err),
+						}),
+				},
+			);
+		} catch (err) {
+			// The last failure of the job, or an unexpected one (isRetryable on a hostile error).
+			this.#safeLog({
+				event: 'job.dropped',
+				level: 'error',
+				label,
+				attempt,
+				error: describe(err),
+			});
+		}
+	}
+
 	/** A throwing logger must not abort the drain: jobs still queued would never run. */
 	#safeLog(entry: Parameters<QueueLog>[0]): void {
 		try {
 			this.#log(entry);
 		} catch {
 			// logging is best-effort
-		}
-	}
-
-	async #runJob(job: Job, progress: { attempt: number }): Promise<void> {
-		for (let attempt = 1; ; attempt++) {
-			progress.attempt = attempt;
-			try {
-				await job.run();
-				return;
-			} catch (err) {
-				const error = describe(err);
-				const delay = this.#delaysMs[attempt - 1];
-				if (delay === undefined || !isRetryable(err)) {
-					this.#safeLog({ event: 'job.dropped', level: 'error', label: job.label, attempt, error });
-					return;
-				}
-				this.#safeLog({ event: 'job.retry', level: 'warn', label: job.label, attempt, error });
-				await this.#sleep(delay);
-			}
 		}
 	}
 }

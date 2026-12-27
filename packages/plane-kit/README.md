@@ -11,6 +11,12 @@ Not published: a workspace package, used through `"workspace:*"`.
 error: `error` (the class), `code` (only a string one) and `at` (the first frame that names a file, when it can be told
 apart from the message). The message itself is never a field: it may quote a request.
 
+## `queue`
+
+`retried(job, { delaysMs?, sleep?, onRetry? })` runs `job` again after each delay (1, 5 and 30 s) while its failure is
+retryable (`isRetryable`: no answer, 429, 5xx, a timeout), then throws the last one. `SerialQueue` runs its jobs one at
+a time and repeats each of them by it; a job that stays failed is dropped with a `job.dropped` entry.
+
 ## `service`
 
 The process shell of an app. The app says what it is made of (`App`): `fetch`, `longRequest` (a request that may
