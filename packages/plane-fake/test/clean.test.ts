@@ -438,6 +438,17 @@ describe('what the weekly report reads', () => {
 		expect(foreign(raw, allow)).toContain('Jane Roe');
 	});
 
+	test('a read of a collection without a body, and an access elsewhere, are left to the rules', () => {
+		const raw = tapeOf(
+			step({ path: collection, status: 404, answer: null }),
+			step({ path: '/projects/', answer: { id: main, access: 3 } }),
+		);
+		const tape = clean(raw, own, allow);
+		expect(tape.exchanges.map((e) => e.answer)).toEqual([null, { id: placeholder(1), access: 0 }]);
+		expect(foreign(tape, allow)).toEqual([]);
+		expect(foreign(raw, allow)).toContain('access 3');
+	});
+
 	for (const [field, word] of [
 		['kind', 'api_token'],
 		['kind', 'oauth_app'],

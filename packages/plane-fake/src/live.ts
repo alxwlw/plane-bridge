@@ -338,8 +338,10 @@ export async function liveStage(
 			if (item.archived) await post(path`/projects/${home.id}/work-items/${id}/archive/`);
 		}
 		for (const { ref, on, comment_html: html } of given?.comments ?? []) {
-			const { id } = homes[on] ?? main;
-			const route = path`/projects/${id}/work-items/${idOf(world, on)}/comments/`;
+			const item = idOf(world, on);
+			// `on` is an item, or idOf has thrown.
+			const { id } = homes[on] as Project;
+			const route = path`/projects/${id}/work-items/${item}/comments/`;
 			world.id[ref] = str(await post(route, { comment_html: html }), 'id');
 		}
 		for (const { ref, access } of given?.collections ?? []) {

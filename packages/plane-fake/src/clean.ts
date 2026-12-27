@@ -204,11 +204,9 @@ export function foreign(tape: Tape, allow: Allowed): string[] {
 
 /** `cleaned`, with the `access` of a read of a collection as Plane sent it. */
 const withAccess = ({ path, answer }: Exchange, cleaned: unknown): unknown =>
-	COLLECTION.test(path) &&
-	isRecord(answer) &&
-	typeof answer.access === 'number' &&
-	isRecord(cleaned)
-		? { ...cleaned, access: answer.access }
+	COLLECTION.test(path) && isRecord(answer) && typeof answer.access === 'number'
+		? // An object was cleaned into an object.
+			{ ...(cleaned as Row), access: answer.access }
 		: cleaned;
 
 function withoutAccess(answer: unknown): unknown {

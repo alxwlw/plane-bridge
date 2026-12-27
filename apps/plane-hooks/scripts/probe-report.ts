@@ -125,15 +125,14 @@ export async function run(
 			http.request(method, route, { ...opts, allowed: REFUSALS });
 
 	/** The status of a token request with `scopes`. */
-	const tokenOf = async (scopes: readonly string[]): Promise<number> => {
-		try {
-			await authOf('', scopes).headers();
-			return 200;
-		} catch (error) {
-			if (!(error instanceof PlaneAuthError)) throw error;
-			return error.status;
-		}
-	};
+	const tokenOf = (scopes: readonly string[]): Promise<number> =>
+		authOf('', scopes)
+			.headers()
+			.then(
+				() => 200,
+				// botTokenAuth throws nothing else.
+				(error: PlaneAuthError) => error.status,
+			);
 	const granted: string[] = [];
 	for (const scope of REPORT_SCOPES)
 		await guard(`token ${scope}`, async () => {

@@ -96,12 +96,26 @@ describe('the stage of the report', () => {
 			http.request('DELETE', path`/pages/${theirs.id}/`),
 			http.request('DELETE', path`/collections/${notes!}/`),
 			http.request('PATCH', path`/members/`),
+			// Only a POST makes a thing: the name and the collection of the body open no other method.
+			http.request('PATCH', path`/collections/`, { body: { name: 'ZZFAKE x' } }),
+			http.request('DELETE', path`/pages/`, { body: page(idOf(world, 'own')) }),
 		];
 		const failures = await Promise.all(refused.map((call) => call.then(() => 'sent', String)));
 		expect(failures.filter((failure) => failure === 'sent')).toEqual([]);
 		expect(plane.asked.length).toBe(before);
 		await http.request('POST', path`/pages/`, { body: page(idOf(world, 'own')) });
 		expect(plane.asked.length).toBe(before + 1);
+	});
+
+	test('a creation Plane refuses reaches its sender, and is not the run’s', async () => {
+		const { plane, stage, http, mine, pages } = await staged();
+		const world = await stage.arrange({ collections: [{ ref: 'own', access: 'private' }] });
+		const before = [mine.size, pages.size];
+		const body = { name: 'p', collection_id: idOf(world, 'own') };
+		plane.instead = () => Response.json({ id: 'taken' }, { status: 409 });
+		const answer = await http.request('POST', path`/pages/`, { body, allowed: [409] });
+		expect(answer).toEqual({ status: 409, body: { id: 'taken' } });
+		expect([mine.size, pages.size]).toEqual(before);
 	});
 
 	test('drop removes the pages and the collections of the run, and nothing else of the wiki', async () => {
