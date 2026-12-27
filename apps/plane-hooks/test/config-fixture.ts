@@ -59,6 +59,7 @@ export function tenantOf(overrides: Partial<Tenant> = {}): Tenant {
 			dokploy: 'dokploy-secret',
 		},
 		silenceHours: { vercel: 72, github: 24 },
+		weeklyReport: null,
 		...overrides,
 	};
 }
