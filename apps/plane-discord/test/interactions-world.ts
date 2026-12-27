@@ -63,13 +63,26 @@ export const tenant = (): Tenant => ({
 	auth: { clientId: 'cid', clientSecret: 'csecret', appInstallationId: 'inst' },
 	webhookSecret: 'whsec',
 	serviceChannelId: null,
+	createIn: 'project',
 	silenceHours: 72,
 	hiddenProjects: [P_HIDDEN],
 	projects: null,
 	hiddenLabels: [],
 	channels: [
-		{ channelId: MAPPED, projectId: P_LAB, moduleId: null, events: ['created'] },
-		{ channelId: FORUM, projectId: P_ENG, moduleId: null, events: ['created'] },
+		{
+			channelId: MAPPED,
+			projectId: P_LAB,
+			moduleId: null,
+			events: ['created'],
+			createIn: 'project',
+		},
+		{
+			channelId: FORUM,
+			projectId: P_ENG,
+			moduleId: null,
+			events: ['created'],
+			createIn: 'project',
+		},
 	],
 	users: [{ plane: 'plane-user-1', discord: LINKED }],
 });

@@ -110,6 +110,33 @@ describe('маршруты установки приложения', () => {
 		expect(logs).toEqual([{ event: 'plane.installed', appInstallationId: 'inst-1' }]);
 	});
 
+	test('/plane/setup просит скоупы того тенанта, что назван в запросе', async () => {
+		const config = configOf();
+		const [acme] = config.tenants;
+		const triaged = {
+			...acme!,
+			id: 'triaged',
+			createIn: 'intake' as const,
+			auth: { ...acme!.auth, clientId: 'triaged-client' },
+		};
+		const handler = createHandler({
+			webhook: async () => new Response('ok'),
+			interactions: async () => new Response('unused'),
+			config: { ...config, tenants: [acme!, triaged] },
+			log: () => {},
+		});
+		const asked = async (tenant: string) => {
+			const res = await handler(new Request(`http://x/plane/setup?tenant=${tenant}`));
+			const url = new URL(res.headers.get('location')!);
+			return [url.searchParams.get('client_id'), url.searchParams.get('scope')];
+		};
+		expect(await asked('acme')).toEqual(['client&id', PLANE_SCOPES.join(' ')]);
+		expect(await asked('triaged')).toEqual([
+			'triaged-client',
+			`${PLANE_SCOPES.join(' ')} projects.intakes:read projects.intakes:write`,
+		]);
+	});
+
 	test('не GET → 405', async () => {
 		const { handler } = build();
 		for (const path of ['/plane/setup?tenant=acme', '/plane/oauth/callback?app_installation_id=i'])

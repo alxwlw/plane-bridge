@@ -1,7 +1,7 @@
 import { planeOauthCallback, planeSetupRedirect } from '@alxwlw/plane-app';
 import type { Log } from '@alxwlw/plane-kit/log';
 
-import { type Config, PLANE_SCOPES } from './config.ts';
+import { type Config, scopesOf } from './config.ts';
 
 export type ServerDeps = {
 	/** POST /plane/webhook. */
@@ -23,7 +23,10 @@ export function createHandler(deps: ServerDeps): (req: Request) => Promise<Respo
 			const url = new URL(req.url);
 			if (path === '/plane/oauth/callback') return planeOauthCallback(url, log);
 			const { planeUrl, publicUrl, tenants } = deps.config;
-			return planeSetupRedirect(url, { planeUrl, publicUrl, tenants, scopes: PLANE_SCOPES });
+			// The consent asks for the scopes of the tenant the query names; an unknown one is the 404 of the redirect.
+			const tenant = tenants.find((t) => t.id === url.searchParams.get('tenant'));
+			const scopes = tenant === undefined ? [] : scopesOf(tenant);
+			return planeSetupRedirect(url, { planeUrl, publicUrl, tenants, scopes });
 		}
 		if (path !== '/plane/webhook' && path !== '/discord/interactions')
 			return new Response('not found', { status: 404 });

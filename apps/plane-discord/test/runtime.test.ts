@@ -412,7 +412,7 @@ describe('what the server may not see', () => {
 		expect(rt.project(A)?.projectId).toBe(A);
 	});
 
-	test('plane: только восемь методов, пара id берётся из пропуска', async () => {
+	test('plane: только девять методов, пара id берётся из пропуска', async () => {
 		const { rt, plane } = seen();
 		const asked: unknown[][] = [];
 		const record = (name: string, answer: unknown) =>
@@ -427,6 +427,7 @@ describe('what the server may not see', () => {
 		record('findWorkItemByExternalId', null);
 		record('createWorkItem', {});
 		record('createRunActivity', undefined);
+		record('createIntakeItem', {});
 		const project = rt.project(A)!;
 		const item = (await rt.item(project, 'plain'))!;
 		expect(await rt.plane.botUserId()).toBe('bot');
@@ -437,6 +438,7 @@ describe('what the server may not see', () => {
 		await rt.plane.findWorkItemByExternalId(project, 'src', 'x2');
 		await rt.plane.createWorkItem(project, NEW_ITEM);
 		await rt.plane.createRunActivity('run-1', 'body');
+		await rt.plane.createIntakeItem(project, NEW_ITEM);
 		expect(asked).toEqual([
 			['botUserId'],
 			['getWorkItemModules', A, 'plain', ['m1']],
@@ -446,6 +448,7 @@ describe('what the server may not see', () => {
 			['findWorkItemByExternalId', A, 'src', 'x2'],
 			['createWorkItem', A, NEW_ITEM],
 			['createRunActivity', 'run-1', 'body'],
+			['createIntakeItem', A, NEW_ITEM],
 		]);
 		expect(Object.keys(rt.plane)).toEqual(asked.map(([name]) => name as string));
 	});

@@ -19,6 +19,7 @@ const tenantOf = (id: string, over: Partial<Tenant> = {}): Tenant => ({
 	auth: { clientId: 'c', clientSecret: 's', appInstallationId: 'i' },
 	webhookSecret: 'h',
 	serviceChannelId: SERVICE,
+	createIn: 'project',
 	silenceHours: 72,
 	hiddenProjects: [],
 	projects: null,

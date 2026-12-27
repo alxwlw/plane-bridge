@@ -2,11 +2,13 @@ import { type Fetch, installationHttp } from '@alxwlw/plane-app';
 import { PlaneApiError, type Upsert } from '@alxwlw/plane-app/http';
 import { cached, cachedBy } from '@alxwlw/plane-kit/cache';
 
-import { PLANE_SCOPES, type Tenant } from './config.ts';
+import { scopesOf, type Tenant, usesIntake } from './config.ts';
 import {
 	type CommentDetail,
+	type IntakeStatus,
 	type MemberSummary,
 	type NewComment,
+	type NewIntakeItem,
 	type NewWorkItem,
 	type PlaneApi,
 	PlaneClient,
@@ -37,6 +39,7 @@ export type SeenPlane = {
 	): Promise<{ id: string } | null>;
 	createComment(item: VisibleItem, comment: NewComment): Promise<Upsert>;
 	createRunActivity(runId: string, body: string): Promise<void>;
+	createIntakeItem(project: VisibleProject, item: NewIntakeItem): Promise<{ id: string }>;
 };
 
 export type SeenWorkItem = WorkItem & VisibleItem;
@@ -56,8 +59,16 @@ export type TenantRuntime = {
 	offered(): ProjectSummary[] | null;
 	/** null: a hidden label. Reads the item only when its project has hidden labels. */
 	item(project: VisibleProject, workItemId: string): Promise<VisibleItem | null>;
-	/** The item as Plane has it now. null: a hidden label; an item Plane does not have throws its 404. */
+	/**
+	 * The item as Plane has it now; for a tenant that uses Intake, also that of a request not accepted. null: a hidden
+	 * label; an item Plane does not have throws its 404.
+	 */
 	read(project: VisibleProject, workItemId: string): Promise<SeenWorkItem | null>;
+	/** The Intake record of an item. null: Plane shows none, or the item is hidden from this server. */
+	request(
+		project: VisibleProject,
+		workItemId: string,
+	): Promise<{ status: IntakeStatus; duplicateOf: string | null; item: SeenWorkItem } | null>;
 	/** null: no such key, or hidden: the two look the same. */
 	readByKey(key: string): Promise<SeenWorkItem | null>;
 	/** The project that holds an item known only by its id, hidden or not: ask `project` before using it. */
@@ -90,6 +101,7 @@ function seenPlane(plane: PlaneApi): SeenPlane {
 			plane.findWorkItemByExternalId(project.projectId, source, externalId),
 		createWorkItem: (project, item) => plane.createWorkItem(project.projectId, item),
 		createRunActivity: (runId, body) => plane.createRunActivity(runId, body),
+		createIntakeItem: (project, item) => plane.createIntakeItem(project.projectId, item),
 	};
 }
 
@@ -111,7 +123,7 @@ export function createRuntime(
 			installationHttp({
 				planeUrl: options.planeUrl,
 				tenant,
-				scopes: PLANE_SCOPES,
+				scopes: scopesOf(tenant),
 				fetch: options.fetch,
 				now,
 			}),
@@ -127,8 +139,18 @@ export function createRuntime(
 	};
 	// The rule is asked at call time, of the tenant the runtime holds then.
 	const sight = () => sightOf(runtime.tenant);
-	const read = async (project: VisibleProject, workItemId: string) =>
-		sight().item(await plane.getWorkItem(project.projectId, workItemId));
+	// Plane does not show the work item of a request by id until it is accepted: the Intake record carries it.
+	const read = async (project: VisibleProject, workItemId: string) => {
+		try {
+			return sight().item(await plane.getWorkItem(project.projectId, workItemId));
+		} catch (error) {
+			if (!(error instanceof PlaneApiError) || error.status !== 404) throw error;
+			if (!usesIntake(runtime.tenant)) throw error;
+			const found = await plane.getIntakeItem(project.projectId, workItemId);
+			if (found === null) throw error;
+			return sight().item(found.item);
+		}
+	};
 	const runtime: Runtime = {
 		tenant,
 		plane: seenPlane(plane),
@@ -141,6 +163,21 @@ export function createRuntime(
 			return sight().item({ id: workItemId, projectId: project.projectId, labels: null });
 		},
 		read,
+		async request(project, workItemId) {
+			const found = await plane.getIntakeItem(project.projectId, workItemId);
+			if (found !== null) {
+				const item = sight().item(found.item);
+				return item === null ? null : { ...found, item };
+			}
+			// No record shown, yet the item reads: it was accepted (after its snooze had run out, for one).
+			try {
+				const item = sight().item(await plane.getWorkItem(project.projectId, workItemId));
+				return item === null ? null : { status: 'accepted', duplicateOf: null, item };
+			} catch (error) {
+				if (error instanceof PlaneApiError && error.status === 404) return null;
+				throw error;
+			}
+		},
 		async readByKey(key) {
 			const found = await plane.getWorkItemByKey(key);
 			return found === null ? null : sight().item(found);

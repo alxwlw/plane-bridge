@@ -17,6 +17,7 @@ export const configOf = (): Config => ({
 			auth: { clientId: 'client&id', clientSecret: 'sec', appInstallationId: 'inst' },
 			webhookSecret: 'hook',
 			serviceChannelId: null,
+			createIn: 'project',
 			silenceHours: 72,
 			hiddenProjects: [],
 			projects: null,
