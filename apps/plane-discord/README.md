@@ -396,8 +396,9 @@ What the person in Discord sees:
   duplicate also links what it repeats, unless this server may not see that item or Plane refuses to show it. A snoozed
   request is not decided yet.
 - The decision carries no reason. Whoever triages gives it as a comment on the request, which comes into the thread.
-  Where the request has no thread, its comments are not repeated there. As for any work item, a comment that mentions
-  the bot is still posted in the channels mapped for its `mention` events, and a person mentioned in a comment gets a DM.
+  Where the request has no thread, its comments are not repeated in the channel the command was called in. As for any
+  work item, a comment that mentions the bot is still posted in the channels mapped for its `mention` events, and a
+  person mentioned in a comment gets a DM.
 - `/plane KEY` shows the request without a state (`—`) before the decision, and also after a decline or a duplicate.
 
 The service asks Plane about the waiting requests every five minutes and once at the start, at most 20 of a tenant in
@@ -406,9 +407,13 @@ more than 20 requests waiting, and later with more. When Plane or its token endp
 requests wait for the next round. A request that could not be read is logged (`intake.check_failed`, `warn`) and asked
 about again.
 
+Plane also sends a webhook for each decision, with an `event` or `action` that is not a string, so each decision logs
+`plane.rejected` (`error`, `bad_payload`). The line is expected and nothing is lost: the service learns the decision by
+asking, not from the webhook.
+
 The decision goes to the thread of the request in the channel the command was called in. Without such a thread, or when
-it is deleted, locked, archived or closed to the bot, the decision comes as a reply to the original message. When the
-channel refuses the reply too, the decision is dropped (`intake.undelivered`, `warn`, with the reason).
+it is deleted, locked or closed to the bot, the decision comes as a reply to the original message. When the channel
+refuses the reply too, the decision is dropped (`intake.undelivered`, `warn`, with the reason).
 
 The service stops asking about a request 90 days after it was filed. One deleted in Plane, or one the server no longer
 sees, is told nothing. A tenant whose `createIn` is nowhere `intake` any more is not asked about at all.
@@ -459,9 +464,10 @@ docker exec <container> bun scripts/list-channels.ts       # id, type, parent an
   answer, a 429 that outlasts the waits Discord asks for, or a 5xx is tried three more times (after 1, 5 and
   30 seconds) and then dropped with `job.dropped`: a Discord outage longer than that loses the message. Any
   refusal not described here or under thread sync drops it at once. The decision on a request in Intake is not lost
-  with its delivery: the request stays on record until the decision is sent or reported as `intake.undelivered`, so a
-  later round queues it again ([Requests in Intake](#requests-in-intake)). A Discord form open in a modal is also in
-  memory; after a restart it answers "The form has expired, run the command again.", and the command is run again.
+  with its delivery: a later round queues it again, because the request stays on record until the decision is sent or
+  reported as `intake.undelivered`, or until 90 days have passed since it was filed
+  ([Requests in Intake](#requests-in-intake)). A Discord form open in a modal is also in memory; after a restart it
+  answers "The form has expired, run the command again.", and the command is run again.
 - **Retries do not post twice.** Discord may have done the work of an attempt whose answer was lost. A DM, a message
   into a text channel and a message into an existing forum post carry a nonce, by which Discord drops a repeat for a
   few minutes. A new forum post takes no nonce: the retry looks for it among the server's active threads (made by the
