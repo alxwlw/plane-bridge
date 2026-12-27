@@ -1,0 +1,241 @@
+// The message command of a tenant that files into Intake.
+import { PlaneApiError } from '@alxwlw/plane-app/http';
+import { describe, expect, test } from 'bun:test';
+
+import { DiscordApiError } from '../src/discord/rest.ts';
+import { messages } from '../src/i18n.ts';
+import {
+	FORUM,
+	GUILD,
+	MAPPED,
+	MSG,
+	msg,
+	open,
+	P_ENG,
+	P_LAB,
+	PLANE_URL,
+	setup,
+	submitCreate,
+	THREAD,
+	UNMAPPED,
+	type World,
+} from './interactions-world.ts';
+
+const TITLE = 'Починить вход';
+const URL_1 = `${PLANE_URL}/example-ws/browse/LAB-1/`;
+const REPLY = `→ [\`LAB-1\` «${TITLE}»](<${URL_1}>) · в Intake: решение придёт сюда`;
+const EXISTS = `Уже есть: [\`LAB-1\`](<${URL_1}>) «${TITLE}»`;
+
+/** The command on a message of `channel`, then its form sent. */
+async function file(
+	w: World,
+	channel: Record<string, unknown> = { id: MAPPED, type: 0 },
+	selects?: Record<string, string[]>,
+) {
+	const message = msg({
+		attachments: [{ url: 'https://cdn.example.com/a.png', filename: 'a.png' }],
+	});
+	const { customId } = await open(w, { channel, message });
+	await submitCreate(w, customId, { title: TITLE, description: 'Подробности' }, selects);
+	await w.settle();
+}
+
+const answers = (w: World) =>
+	w.discord.callsOf('editOriginal').map(([, body]) => (body as { content: string }).content);
+const replies = (w: World) =>
+	w.discord.callsOf('sendMessage').map(([channel, body]) => [channel, body]);
+const filed = (w: World) => w.store.intakeRequests.due('initech', 10);
+/** The work items behind the requests Plane holds, in the order they were filed. */
+const requested = (w: World) => [...w.plane.server.intakes.keys()];
+
+describe('a channel that files into Intake', () => {
+	test('the message becomes a request, answered in its channel, threaded and put on record', async () => {
+		const w = await setup({ intake: true });
+		await file(w);
+
+		const [id] = requested(w);
+		expect(requested(w)).toHaveLength(1);
+		expect(w.plane.server.createdItems).toEqual([]);
+		expect(w.plane.server.intakes.get(id!)?.project).toBe(P_LAB);
+		const item = w.plane.server.items.get(id!)!;
+		expect(item.name).toBe(TITLE);
+		expect(item.external_id ?? null).toBeNull();
+		expect(item.description_html).toContain(
+			`https://discord.com/channels/${GUILD}/${MAPPED}/${MSG}`,
+		);
+		expect(item.description_html).toContain('Подробности');
+		expect(item.description_html).toContain('Мира');
+		expect(item.description_html).toContain('<a href="https://cdn.example.com/a.png">a.png</a>');
+
+		expect(replies(w)).toEqual([[MAPPED, { content: REPLY, replyTo: MSG }]]);
+		expect(w.discord.callsOf('startThreadFromMessage')).toEqual([[MAPPED, 'd1', `LAB-1 ${TITLE}`]]);
+		expect(w.links.ofItem('initech', id!)).toEqual([
+			{ tenant: 'initech', workItemId: id!, channelId: MAPPED, threadId: 'd2' },
+		]);
+		expect(filed(w)).toEqual([
+			{ tenant: 'initech', workItemId: id!, projectId: P_LAB, channelId: MAPPED, messageId: MSG },
+		]);
+		expect(w.store.getDiscordItem('initech', MSG)).toEqual({ projectId: P_LAB, workItemId: id! });
+	});
+
+	test('the description of a request is that of a work item', async () => {
+		const asked = await setup({ intake: true });
+		await file(asked);
+		const made = await setup();
+		await file(made);
+		const described = asked.plane.server.items.get(requested(asked)[0]!)!.description_html;
+		expect(described).toBe(made.plane.server.createdItems[0]!.description_html);
+	});
+
+	test('a channel on `project` of a tenant on Intake creates the work item as before', async () => {
+		const w = await setup({ intake: true });
+		await file(w, { id: FORUM, type: 0 });
+		expect(w.plane.server.createdItems.map((i) => i.project)).toEqual([P_ENG]);
+		expect(requested(w)).toEqual([]);
+		expect(filed(w)).toEqual([]);
+		expect(replies(w)).toEqual([
+			[
+				FORUM,
+				{
+					content: `→ [\`ENG-1\` «${TITLE}»](<${PLANE_URL}/example-ws/browse/ENG-1/>)`,
+					replyTo: MSG,
+				},
+			],
+		]);
+	});
+
+	test('a channel without a project files into the chosen one, by the setting of the tenant', async () => {
+		const w = await setup({ intake: true });
+		await file(w, { id: UNMAPPED, type: 0 }, { project: [P_ENG] });
+		expect(w.plane.server.createdItems).toEqual([]);
+		const [id] = requested(w);
+		expect(filed(w)).toEqual([
+			{ tenant: 'initech', workItemId: id!, projectId: P_ENG, channelId: UNMAPPED, messageId: MSG },
+		]);
+	});
+
+	test('the same message again files nothing, before a decision and after a refusal', async () => {
+		const w = await setup({ intake: true });
+		await file(w);
+		await file(w);
+		expect(answers(w)).toEqual([EXISTS]);
+		w.plane.server.decide(requested(w)[0]!, -1);
+		await file(w);
+		expect(answers(w)).toEqual([EXISTS, EXISTS]);
+		expect(requested(w)).toHaveLength(1);
+		expect(filed(w)).toHaveLength(1);
+		expect(replies(w)).toHaveLength(1);
+	});
+
+	test('two forms of one message sent together file one request', async () => {
+		const w = await setup({ intake: true });
+		const first = await open(w);
+		const second = await open(w);
+		await submitCreate(w, first.customId, { title: TITLE });
+		await submitCreate(w, second.customId, { title: TITLE });
+		await w.settle();
+		expect(requested(w)).toHaveLength(1);
+		expect(filed(w)).toHaveLength(1);
+		expect(answers(w)).toEqual([EXISTS]);
+	});
+
+	test('a form that failed does not hold back the next one of the message', async () => {
+		const w = await setup({ intake: true });
+		w.plane.failNext('createIntakeItem');
+		const first = await open(w);
+		const second = await open(w);
+		await submitCreate(w, first.customId, { title: TITLE });
+		await submitCreate(w, second.customId, { title: TITLE });
+		await w.settle();
+		expect(requested(w)).toHaveLength(1);
+		expect(answers(w)).toEqual(['Не получилось: Plane ответил 500.']);
+		expect(replies(w)).toHaveLength(1);
+	});
+
+	test('a message that already has a work item of the project files no request', async () => {
+		const w = await setup({ intake: true });
+		w.plane.server.addItem({
+			id: 'w-old',
+			project: P_LAB,
+			sequence_id: 1,
+			name: TITLE,
+			external_id: MSG,
+			external_source: 'discord',
+		});
+		await file(w);
+		expect(answers(w)).toEqual([EXISTS]);
+		expect(requested(w)).toEqual([]);
+		expect(filed(w)).toEqual([]);
+	});
+
+	test('called in a thread: no new thread, and the record names the thread', async () => {
+		const w = await setup({ intake: true });
+		await file(w, { id: THREAD, type: 11, parent_id: MAPPED });
+		expect(w.discord.callsOf('startThreadFromMessage')).toEqual([]);
+		expect(filed(w).map((r) => [r.channelId, r.messageId])).toEqual([[THREAD, MSG]]);
+	});
+
+	test('a request Plane refuses with 400 is told as that, and nothing is recorded', async () => {
+		const w = await setup({ intake: true });
+		w.plane.server.projects.get(P_LAB)!.intake_view = false;
+		await file(w);
+		expect(answers(w)).toEqual([
+			'Не получилось: Plane не принял запрос, проверь, включён ли Intake в проекте.',
+		]);
+		expect(replies(w)).toEqual([]);
+		expect(w.store.getDiscordItem('initech', MSG)).toBeNull();
+		expect(filed(w)).toEqual([]);
+	});
+
+	test('another refusal keeps the text of its status', async () => {
+		const w = await setup({ intake: true });
+		w.plane.failNext('createIntakeItem', new PlaneApiError(403, 'POST', '/intake-issues/'));
+		await file(w);
+		expect(answers(w)).toEqual(['Не получилось: Plane ответил 403.']);
+		expect(filed(w)).toEqual([]);
+	});
+
+	test('a read that fails after filing leaves the request on record', async () => {
+		const w = await setup({ intake: true });
+		w.plane.failNext('getIntakeItem');
+		await file(w);
+		expect(answers(w)).toEqual(['Не получилось: Plane ответил 500.']);
+		expect(filed(w).map((r) => r.workItemId)).toEqual(requested(w));
+		expect(w.store.getDiscordItem('initech', MSG)?.workItemId).toBe(requested(w)[0]!);
+	});
+
+	test('a reply Discord refuses is told as before, and the request stays on record', async () => {
+		const w = await setup({ intake: true });
+		w.discord.failures.set('sendMessage', new DiscordApiError(403, 'POST', '/messages', 50_001));
+		await file(w);
+		expect(answers(w)).toEqual([
+			`Задача создана: [\`LAB-1\`](<${URL_1}>) «${TITLE}» — нет прав писать в канал.`,
+		]);
+		expect(filed(w)).toHaveLength(1);
+	});
+
+	test('an English tenant reads both texts in English', async () => {
+		const w = await setup({ intake: true, locale: 'en' });
+		await file(w);
+		expect(replies(w)).toEqual([
+			[
+				MAPPED,
+				{
+					content: `→ [\`LAB-1\` “${TITLE}”](<${URL_1}>) · in Intake: the decision will come here`,
+					replyTo: MSG,
+				},
+			],
+		]);
+		w.plane.server.projects.get(P_ENG)!.intake_view = false;
+		const { customId } = await open(w, {
+			channel: { id: UNMAPPED, type: 0 },
+			name: messages('en').createCommand,
+			message: msg({ id: '444444444444444442' }),
+		});
+		await submitCreate(w, customId, { title: TITLE }, { project: [P_ENG] });
+		await w.settle();
+		expect(answers(w)).toEqual([
+			'Failed: Plane did not take the request, check that Intake is on in the project.',
+		]);
+	});
+});

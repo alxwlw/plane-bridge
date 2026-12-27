@@ -10,6 +10,7 @@ import { workItemUrl } from '@alxwlw/plane-kit/links';
 import { DEFAULT_LOCALE } from '@alxwlw/plane-kit/locale';
 import type { Log } from '@alxwlw/plane-kit/log';
 
+import type { Destination } from '../config.ts';
 import { messages } from '../i18n.ts';
 import type { ProjectSummary } from '../plane/client.ts';
 import type { SeenWorkItem, TenantRuntime } from '../runtime.ts';
@@ -22,6 +23,7 @@ import {
 	describe,
 	ephemeral,
 	failedEntry,
+	Failure,
 	FILENAME_MAX,
 	FLAG_EPHEMERAL,
 	isThreadType,
@@ -91,6 +93,8 @@ type FormContext = {
 	channelType: number | null;
 	/** The mapped project of the routing channel; null when the form asks for one. */
 	projectId: string | null;
+	/** Where the work item goes: the setting of the routing channel, else that of the tenant. */
+	createIn: Destination;
 	/** Project ids the select offered: a submitted value outside it is refused. */
 	offered: ReadonlySet<string>;
 	messageId: string;
@@ -158,6 +162,21 @@ export function createInteractionHandler(
 	const nonce = deps.nonce ?? (() => crypto.randomUUID());
 	const { defer, log } = deps;
 	const forms = new Map<string, FormContext>();
+	/** The last filing into Intake of each message still running. */
+	const filings = new Map<string, Promise<void>>();
+
+	// Plane drops the `external_id` of a request: only our own record tells a second call of a message from the first,
+	// so the second waits until the first has written it.
+	async function inTurn(key: string, work: () => Promise<void>): Promise<void> {
+		const turn = (filings.get(key) ?? Promise.resolve()).then(work);
+		const settled = turn.catch(() => {});
+		filings.set(key, settled);
+		try {
+			await turn;
+		} finally {
+			if (filings.get(key) === settled) filings.delete(key);
+		}
+	}
 
 	function remember(id: string, context: FormContext): void {
 		for (const [key, value] of forms) {
@@ -241,6 +260,7 @@ export function createInteractionHandler(
 		if (item === null) {
 			const found = await rt.plane.findWorkItemByExternalId(project, SOURCE, ctx.messageId);
 			let workItemId: string;
+			let filedNow = false;
 			if (found) {
 				workItemId = found.id;
 			} else {
@@ -249,16 +269,42 @@ export function createInteractionHandler(
 					discordToPlaneHtml(m, description, mentionFor(rt, ctx)) +
 					`<p>${m.fromDiscordHtml(messageLink(ctx, m.message), authorHtml(rt, ctx))}</p>` +
 					attachmentsHtml(m, ctx.attachments);
-				const made = await rt.plane.createWorkItem(project, {
-					name: title,
-					description_html: html,
-					external_id: ctx.messageId,
-					external_source: SOURCE,
-				});
-				workItemId = made.id;
-				created = made.created;
+				if (ctx.createIn === 'intake') {
+					try {
+						({ id: workItemId } = await rt.plane.createIntakeItem(project, {
+							name: title,
+							description_html: html,
+						}));
+					} catch (error) {
+						if (error instanceof PlaneApiError && error.status === 400)
+							throw new Failure(m.intakeRefused);
+						throw error;
+					}
+					filedNow = true;
+					created = true;
+				} else {
+					const made = await rt.plane.createWorkItem(project, {
+						name: title,
+						description_html: html,
+						external_id: ctx.messageId,
+						external_source: SOURCE,
+					});
+					workItemId = made.id;
+					created = made.created;
+				}
 			}
 			deps.store.putDiscordItem(tenant.id, ctx.messageId, projectId, workItemId);
+			if (filedNow)
+				deps.store.intakeRequests.file(
+					{
+						tenant: tenant.id,
+						workItemId,
+						projectId,
+						channelId: ctx.channelId,
+						messageId: ctx.messageId,
+					},
+					now(),
+				);
 			// Before the key, the name and the link: the item may be one that was there already, or carry a hidden label.
 			item = await rt.read(project, workItemId);
 			if (item === null) return edit(token, m.itemMissing);
@@ -268,10 +314,11 @@ export function createInteractionHandler(
 		const target = `${itemLink(rt, key)} ${m.quoted(mdLabel(item.name))}`;
 		if (!created) return edit(token, m.alreadyExists(target));
 
+		const note = ctx.createIn === 'intake' ? ` · ${m.inIntake}` : '';
 		let reply: { id: string };
 		try {
 			reply = await deps.discord.sendMessage(ctx.channelId, {
-				content: `→ [\`${key}\` ${m.quoted(mdLabel(item.name))}](<${workItemUrl(deps.planeWebUrl, tenant.workspace, key)}>)`,
+				content: `→ [\`${key}\` ${m.quoted(mdLabel(item.name))}](<${workItemUrl(deps.planeWebUrl, tenant.workspace, key)}>)${note}`,
 				replyTo: ctx.messageId,
 			});
 		} catch (error) {
@@ -364,7 +411,10 @@ export function createInteractionHandler(
 		defer(async () => {
 			const base = { tenant: rt.tenant.id, interaction: id, kind: ctx.kind };
 			try {
-				await (ctx.kind === 'create' ? runCreate : runAppend)(rt, ctx, fields, token);
+				const work = () => (ctx.kind === 'create' ? runCreate : runAppend)(rt, ctx, fields, token);
+				await (ctx.kind === 'create' && ctx.createIn === 'intake'
+					? inTurn(JSON.stringify([ctx.tenantId, ctx.messageId]), work)
+					: work());
 				log({ event: 'ix.done', ...base, ms: now() - started });
 			} catch (error) {
 				log(failedEntry(base, error, now() - started));
@@ -443,6 +493,7 @@ export function createInteractionHandler(
 			channelId,
 			channelType: typeof channel?.type === 'number' ? channel.type : null,
 			projectId: mapped?.projectId ?? null,
+			createIn: mapped?.createIn ?? tenant.createIn,
 			offered: new Set(offered.map((p) => p.id)),
 			messageId,
 			author: {

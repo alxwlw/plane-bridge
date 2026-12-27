@@ -54,7 +54,8 @@ export const HIDDEN: ProjectSummary = {
 	archived: false,
 };
 
-export const tenant = (): Tenant => ({
+/** With `intake`: the tenant and `MAPPED` file into Intake, `FORUM` keeps creating work items. */
+export const tenant = (intake = false): Tenant => ({
 	id: 'initech',
 	guildId: GUILD,
 	workspace: 'example-ws',
@@ -63,7 +64,7 @@ export const tenant = (): Tenant => ({
 	auth: { clientId: 'cid', clientSecret: 'csecret', appInstallationId: 'inst' },
 	webhookSecret: 'whsec',
 	serviceChannelId: null,
-	createIn: 'project',
+	createIn: intake ? 'intake' : 'project',
 	silenceHours: 72,
 	hiddenProjects: [P_HIDDEN],
 	projects: null,
@@ -74,7 +75,7 @@ export const tenant = (): Tenant => ({
 			projectId: P_LAB,
 			moduleId: null,
 			events: ['created'],
-			createIn: 'project',
+			createIn: intake ? 'intake' : 'project',
 		},
 		{
 			channelId: FORUM,
@@ -112,6 +113,8 @@ export async function setup(
 		planeWebUrl?: string;
 		/** A Plane another world seeded: the same data behind a client of its own, nothing is seeded again. */
 		server?: PlaneServer;
+		/** A tenant that files into Intake (see `tenant`), over projects that have Intake switched on. */
+		intake?: boolean;
 	} = {},
 ) {
 	const signer = await makeSigner();
@@ -123,11 +126,13 @@ export async function setup(
 		// Every work item has a state: one made or seeded without one lands in this.
 		for (const { id } of projects)
 			plane.server.addState({ id: `todo-${id}`, project: id, name: 'Todo', group: 'unstarted' });
+		if (opts.intake === true)
+			for (const project of plane.server.projects.values()) project.intake_view = true;
 	}
 	const discord = new FakeDiscord();
 	const store = opts.store ?? new Store(':memory:');
 	const logs: LogEntry[] = [];
-	const t = { ...tenant(), locale: opts.locale ?? 'ru' };
+	const t = { ...tenant(opts.intake), locale: opts.locale ?? 'ru' };
 	let clock = 1_000_000;
 	const runtimeOf = (of: Tenant) =>
 		createRuntime(of, { planeUrl: PLANE_URL, plane, now: () => clock });

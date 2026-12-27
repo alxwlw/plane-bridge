@@ -61,7 +61,7 @@ export type TenantRuntime = {
 	item(project: VisibleProject, workItemId: string): Promise<VisibleItem | null>;
 	/**
 	 * The item as Plane has it now; for a tenant that uses Intake, also that of a request not accepted. null: a hidden
-	 * label; an item Plane does not have throws its 404.
+	 * label; an item Plane does not have throws its 404, a deleted one its 403.
 	 */
 	read(project: VisibleProject, workItemId: string): Promise<SeenWorkItem | null>;
 	/**

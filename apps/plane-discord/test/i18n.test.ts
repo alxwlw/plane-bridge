@@ -76,6 +76,8 @@ test('the English plain strings, pinned literally', () => {
 		priorityHigh: 'High',
 		priorityMedium: 'Medium',
 		priorityLow: 'Low',
+		inIntake: 'in Intake: the decision will come here',
+		intakeRefused: 'Plane did not take the request, check that Intake is on in the project',
 	});
 });
 
