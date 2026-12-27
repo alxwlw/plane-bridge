@@ -45,8 +45,8 @@
 				"parent": null,
 				"cycle_id": null,
 				"milestone_id": null,
-				"created_at": "2026-01-01T00:00:01Z",
-				"updated_at": "2026-01-01T00:00:02Z",
+				"created_at": "2026-01-01T00:00:00Z",
+				"updated_at": "2026-01-01T00:00:01Z",
 				"created_via": {
 					"id": "00000000-0000-4000-8000-000000000013",
 					"kind": "api_token"
@@ -64,7 +64,7 @@
 				"sort_order": 0,
 				"completed_at": null,
 				"archived_at": null,
-				"last_activity_at": "2026-01-01T00:00:00Z",
+				"last_activity_at": "2026-01-01T00:00:04Z",
 				"is_draft": false,
 				"external_source": "plane-fake",
 				"external_id": "found-item",
@@ -112,7 +112,7 @@
 				"parent": null,
 				"cycle_id": null,
 				"milestone_id": null,
-				"created_at": "2026-01-01T00:00:04Z",
+				"created_at": "2026-01-01T00:00:03Z",
 				"updated_at": "2026-01-01T00:00:06Z",
 				"created_via": {
 					"id": "00000000-0000-4000-8000-000000000013",
@@ -132,7 +132,7 @@
 				"target_date": null,
 				"sequence_id": 13,
 				"sort_order": 0,
-				"completed_at": "2026-01-01T00:00:03Z",
+				"completed_at": "2026-01-01T00:00:02Z",
 				"archived_at": "2026-01-01T00:00:05Z",
 				"last_activity_at": "2026-01-01T00:00:07Z",
 				"is_draft": false,
