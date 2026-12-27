@@ -124,23 +124,26 @@ function itemWeek(item: ReportItem, data: WeekData, week: Week): ItemWeek {
 	const group = stateOf(endState)?.group;
 	const closing = group === 'completed' ? 'closed' : group === 'cancelled' ? 'cancelled' : null;
 	const changed = before.filter((c) => inWeek(c.at));
-	// The last move into the group the item ends the week in.
-	const entered =
+	// The closing and the last move into its group within the week, if there was one.
+	const entry =
 		closing === null
 			? undefined
-			: changed.findLast(
-					(c) => stateOf(c.state.to)?.group === group && stateOf(c.state.from)?.group !== group,
-				);
+			: {
+					kind: closing,
+					change: changed.findLast(
+						(c) => stateOf(c.state.to)?.group === group && stateOf(c.state.from)?.group !== group,
+					),
+				};
 
 	const acts: Act[] = changed.map((c) =>
-		closing !== null && c === entered
-			? { kind: closing, by: c.by }
+		entry?.change === c
+			? { kind: entry.kind, by: c.by }
 			: { kind: 'moved', by: c.by, from: stateName(c.state.from), to: stateName(c.state.to) },
 	);
 	if (inWeek(item.createdAt)) {
 		acts.push({ kind: 'created', by: item.created });
-		if (closing !== null && !entered && stateOf(createdIn)?.group === group) {
-			acts.push({ kind: closing, by: item.created });
+		if (entry && !entry.change && stateOf(createdIn)?.group === group) {
+			acts.push({ kind: entry.kind, by: item.created });
 		}
 	}
 	for (const c of comments) if (inWeek(c.at)) acts.push({ kind: 'commented', by: c.by });
@@ -250,7 +253,7 @@ export function digestOf(data: WeekData, week: Week): Digest {
 				person.counts[act.kind]++;
 				if (act.kind === 'moved') person.moved.push({ ...ref, from: act.from, to: act.to });
 				// One line for an item, however many comments: the acts of an item come together.
-				else if (act.kind !== 'commented' || person.commented.at(-1)?.key !== ref.key) {
+				else if (person[act.kind].at(-1)?.key !== ref.key) {
 					person[act.kind].push(ref);
 				}
 			}

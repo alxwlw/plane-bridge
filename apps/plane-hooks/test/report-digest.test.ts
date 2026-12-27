@@ -215,6 +215,33 @@ describe('the state at the end of the week', () => {
 		expect(person(result, 'Anna')?.counts).toEqual({ ...none, closed: 1, moved: 1 });
 	});
 
+	test('a change before the week is not an act of it', () => {
+		const result = digest(
+			item(1, { stateId: 'doing', history: [move(BEFORE, 'todo', 'doing', boris)] }),
+		);
+		expect(result.people).toEqual([]);
+	});
+
+	test('with the record of the closing missing, no other move and no creation stand for it', () => {
+		const result = digest(
+			item(1, {
+				stateId: 'released',
+				createdAt: TUE,
+				created: boris,
+				history: [move(WED, 'todo', 'doing'), move(THU, 'done', 'released')],
+			}),
+		);
+		expect(app(result)?.closed).toEqual([]);
+		expect(person(result, 'Anna')?.counts).toEqual({ ...none, moved: 2 });
+		expect(person(result, 'Boris')?.counts).toEqual({ ...none, created: 1 });
+	});
+
+	test('an item whose records were not read is taken as it is now', () => {
+		const given = data(item(1, { stateId: 'done', createdAt: TUE }));
+		const result = digestOf({ ...given, records: new Map() }, week);
+		expect(app(result)?.closed.map((c) => c.key)).toEqual(['APP-1']);
+	});
+
 	test('cancelled goes by the same rules', () => {
 		const result = digest(
 			item(1, {
@@ -366,6 +393,12 @@ describe('who did it', () => {
 		expect(person(result, 'Anna')?.token).toEqual({ ...none, closed: 1 });
 	});
 
+	test('a marked act of our own bot shows nothing', () => {
+		const result = digest(closed(1, viaToken('u-anna')), closed(2, viaApp('b-hooks')));
+		expect(result.marked).toBe(true);
+		expect(person(result, 'Anna')?.token).toEqual({ ...none, closed: 1 });
+	});
+
 	test('acts of persons with no mark on any act are not split', () => {
 		const result = digest(closed(1, anna), closed(2, hand('b-one')));
 		expect(result.marked).toBe(false);
@@ -398,6 +431,28 @@ describe('who did it', () => {
 				...result.services.map((s) => s.counts.closed),
 			]),
 		).toBe(5);
+	});
+
+	test('people go by name whichever acted first, and namesakes by id', () => {
+		const given = data(
+			closed(1, hand('u-2')),
+			closed(2, hand('u-1')),
+			closed(3, hand('u-1')),
+			closed(4, hand('u-0')),
+		);
+		const named = (id: string, name: string) => [id, { id, name, bot: false }] as const;
+		const result = digestOf(
+			{
+				...given,
+				members: new Map([named('u-0', 'Boris'), named('u-1', 'Anna'), named('u-2', 'Anna')]),
+			},
+			week,
+		);
+		expect(result.people.map((p) => [p.name, p.counts.closed])).toEqual([
+			['Anna', 2],
+			['Anna', 1],
+			['Boris', 1],
+		]);
 	});
 
 	test('projects go by key, people by name, items by number', () => {
@@ -441,6 +496,7 @@ describe('without movement', () => {
 		['a comment of a bot', { comments: [comment(WED, viaApp('b-hooks'))] }],
 		['an edit of an unknown application', { history: [edit(WED, viaApp('x-app'))] }],
 		['a comment after the week', { comments: [comment(AFTER)] }],
+		['a comment at the very end of the week', { comments: [comment('2027-01-04T00:00:00Z')] }],
 	])('%s is not', (_, given) => {
 		expect(staleDays(given)).toBe(33);
 	});
