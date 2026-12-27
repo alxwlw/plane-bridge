@@ -67,7 +67,7 @@ function holdFiling(w: World, error?: Error): () => void {
 
 /** Lets the deferred work run until `done`, or for a bounded number of turns of the event loop. */
 async function until(done: () => boolean): Promise<void> {
-	for (let turn = 0; turn < 1000 && !done(); turn++)
+	for (let turn = 0; turn < 100_000 && !done(); turn++)
 		await new Promise<void>((resolve) => setImmediate(resolve));
 }
 
@@ -158,6 +158,70 @@ describe('a channel that files into Intake', () => {
 		expect(answers(w)).toEqual([EXISTS, EXISTS]);
 		expect(requested(w)).toHaveLength(1);
 		expect(filed(w)).toHaveLength(1);
+		expect(replies(w)).toHaveLength(1);
+	});
+
+	/** A deleted work item or request: Plane refuses its id with 403. */
+	const remove = (w: World, id: string) => {
+		w.plane.server.items.delete(id);
+		w.plane.server.intakes.delete(id);
+	};
+
+	test('a deleted request is filed again', async () => {
+		const w = await setup({ intake: true });
+		await file(w);
+		const [gone] = requested(w);
+		remove(w, gone!);
+		await file(w);
+
+		const [id] = requested(w);
+		expect(requested(w)).toHaveLength(1);
+		expect(id).not.toBe(gone);
+		expect(replies(w)).toHaveLength(2);
+		expect(replies(w)[1]).toEqual([
+			MAPPED,
+			{ content: REPLY.replaceAll('LAB-1', 'LAB-2'), replyTo: MSG },
+		]);
+		expect(filed(w).map((r) => r.workItemId)).toContain(id!);
+		expect(w.store.getDiscordItem('initech', MSG)).toEqual({ projectId: P_LAB, workItemId: id! });
+		expect(answers(w)).toEqual([]);
+	});
+
+	test('a 403 for a request of another project files nothing', async () => {
+		const w = await setup({ intake: true });
+		const channel = { id: UNMAPPED, type: 0 };
+		await file(w, channel, { project: [P_LAB] });
+		w.plane.server.forbidden.add(P_LAB);
+		await file(w, channel, { project: [P_ENG] });
+		expect(answers(w)).toEqual(['Не получилось: Plane ответил 403.']);
+		expect(requested(w)).toHaveLength(1);
+		expect(filed(w)).toHaveLength(1);
+		expect(replies(w)).toHaveLength(1);
+	});
+
+	test('a project the bot has lost refuses the lookup too, and nothing is filed', async () => {
+		const w = await setup({ intake: true });
+		await file(w);
+		const before = w.store.getDiscordItem('initech', MSG);
+		w.plane.server.forbidden.add(P_LAB);
+		w.planeCalls.length = 0;
+		await file(w);
+		expect(answers(w)).toEqual(['Не получилось: Plane ответил 403.']);
+		expect(w.planeCalls).toContain('findWorkItemByExternalId');
+		expect(w.planeCalls).not.toContain('createIntakeItem');
+		expect(requested(w)).toHaveLength(1);
+		expect(w.store.getDiscordItem('initech', MSG)).toEqual(before);
+	});
+
+	test('a channel on `project` answers a deleted item as before', async () => {
+		const w = await setup({ intake: true });
+		const channel = { id: FORUM, type: 0 };
+		await file(w, channel);
+		const [made] = w.plane.server.createdItems;
+		remove(w, made!.id);
+		await file(w, channel);
+		expect(answers(w)).toEqual(['Не получилось: Plane ответил 403.']);
+		expect(w.plane.server.createdItems).toHaveLength(1);
 		expect(replies(w)).toHaveLength(1);
 	});
 

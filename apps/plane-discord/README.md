@@ -386,13 +386,13 @@ docker exec <container> bun scripts/list-channels.ts       # id, type, parent an
 - **Logs** are one JSON line per event on stdout: `{ts, event, tenant?, …ids, ms?, error?, code?, at?}`. Secrets and
   the text of messages, descriptions and comments never reach them.
 - **State** is one SQLite file (`/data`, a named volume): deduplication keys, links between work items and
-  Discord threads or messages, the ids and tokens of the webhooks the bot created for thread messages, the
-  watchdog heartbeat. It is not backed up. Losing it costs the deduplication window (a webhook Plane sends again
-  can be posted twice), the thread links of existing posts (new events open new posts) and the links of threads bound
-  by `Create Plane work item` or `/plane-link`: their sync stops until `/plane-link` is run again. The bot
-  adopts its own webhook found in a channel, or creates a new one; webhooks created earlier stay in the
-  channels (Discord allows 15 per channel, so remove stale ones by hand). Nothing in Plane or Discord is
-  lost.
+  Discord threads or messages, the requests filed into Intake that wait for a decision, the ids and tokens of the
+  webhooks the bot created for thread messages, the watchdog heartbeat. It is not backed up. Losing it costs the
+  deduplication window (a webhook Plane sends again can be posted twice), the thread links of existing posts (new
+  events open new posts), the links of threads bound by `Create Plane work item` or `/plane-link` (their sync stops
+  until `/plane-link` is run again) and the waiting requests: their decision is not told. The bot adopts its own
+  webhook found in a channel, or creates a new one; webhooks created earlier stay in the channels (Discord allows
+  15 per channel, so remove stale ones by hand). Nothing in Plane or Discord is lost.
 - **Queue** is in memory: a restart drops the deliveries not sent within the 8 s of the stop. A send that gets no
   answer, a 429 that outlasts the waits Discord asks for, or a 5xx is tried three more times (after 1, 5 and
   30 seconds) and then dropped with `job.dropped`: a Discord outage longer than that loses the message. Any
