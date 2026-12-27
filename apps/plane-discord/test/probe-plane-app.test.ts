@@ -661,7 +661,7 @@ test('intake: where the answer holds the sent external_id, and whether it has th
 		[(sent) => ({ issue_detail: { external_id: sent } }), 'external_id: kept'],
 		// On the record itself, not on its work item.
 		[(sent) => ({ external_id: sent, issue_detail: { external_id: null } }), 'external_id: kept'],
-		[() => ({ issue_detail: {} }), 'external_id: no field'],
+		[() => ({ issue_detail: { id: 'item-9' } }), 'external_id: no field'],
 		[() => ({ issue_detail: null }), 'external_id: no field'],
 		[() => ({}), 'external_id: no field'],
 	];
