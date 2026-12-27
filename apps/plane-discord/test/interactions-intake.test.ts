@@ -1,4 +1,5 @@
 // The message command of a tenant that files into Intake.
+import { PlaneAuthError } from '@alxwlw/plane-app';
 import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
@@ -62,6 +63,12 @@ function holdFiling(w: World, error?: Error): () => void {
 		return real(project, item);
 	};
 	return () => gate.resolve();
+}
+
+/** Lets the deferred work run until `done`, or for a bounded number of turns of the event loop. */
+async function until(done: () => boolean): Promise<void> {
+	for (let turn = 0; turn < 1000 && !done(); turn++)
+		await new Promise<void>((resolve) => setImmediate(resolve));
 }
 
 /** Two forms of one message, both sent while the first filing is still running. */
@@ -179,12 +186,61 @@ describe('a channel that files into Intake', () => {
 		await submitCreate(w, forms[1]!.customId, { title: TITLE });
 		releaseFirst();
 		// The first form's answer is the sign that its turn is over.
-		while (answers(w).length === 0) await Promise.resolve();
+		await until(() => answers(w).length === 1);
 		await submitCreate(w, forms[2]!.customId, { title: TITLE });
 		releaseSecond();
 		await w.settle();
 		expect(requested(w)).toHaveLength(1);
 		expect(answers(w)).toEqual(['Не получилось: Plane ответил 500.', EXISTS]);
+	});
+
+	test('a comment on the message does not wait for its filing', async () => {
+		const w = await setup({ intake: true });
+		w.plane.server.addItem({ id: 'w50', project: P_LAB, sequence_id: 50, name: 'Old' });
+		const release = holdFiling(w);
+		const create = await open(w);
+		await submitCreate(w, create.customId, { title: TITLE });
+		const append = await open(w, { name: messages('ru').appendCommand });
+		await submitCreate(w, append.customId, { key: 'LAB-50', text: 'x' });
+		await until(() => answers(w).length === 1);
+		expect(answers(w)).toEqual([
+			`→ комментарий в [\`LAB-50\`](<${PLANE_URL}/example-ws/browse/LAB-50/>)`,
+		]);
+		release();
+		await w.settle();
+		expect(requested(w)).toHaveLength(1);
+	});
+
+	test('two forms of a channel on `project` do not wait for each other', async () => {
+		const w = await setup({ intake: true });
+		const gate = Promise.withResolvers<void>();
+		const real = w.plane.createWorkItem.bind(w.plane);
+		let held = false;
+		w.plane.createWorkItem = async (project, item) => {
+			if (!held) {
+				held = true;
+				await gate.promise;
+			}
+			return real(project, item);
+		};
+		const channel = { id: FORUM, type: 0 };
+		const first = await open(w, { channel });
+		const second = await open(w, { channel });
+		await submitCreate(w, first.customId, { title: TITLE });
+		await submitCreate(w, second.customId, { title: TITLE });
+		await until(() => replies(w).length === 1);
+		expect(replies(w)).toHaveLength(1);
+		gate.resolve();
+		await w.settle();
+		expect(w.plane.server.createdItems).toHaveLength(1);
+	});
+
+	test('a token request refused with 400 is not told as a refused request', async () => {
+		const w = await setup({ intake: true });
+		w.plane.failNext('createIntakeItem', new PlaneAuthError(400));
+		await file(w);
+		expect(answers(w)).toEqual(['Не получилось: внутренняя ошибка.']);
+		expect(filed(w)).toEqual([]);
 	});
 
 	test('a message that already has a work item of the project files no request', async () => {
