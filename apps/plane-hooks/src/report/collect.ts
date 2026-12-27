@@ -142,15 +142,14 @@ export async function buildReport(deps: ReportDeps, week: Week): Promise<BuiltRe
 	const data = await weekData(deps, week);
 	const { tenant } = deps;
 	const part = tenant.weeklyReport.modules;
-	const filed = part && (await filedModules(deps, data.projects));
+	const filed = part && { ...part, found: await filedModules(deps, data.projects) };
 	const digest = digestOf(data, week);
 	const builtAt = deps.now();
 	const modules =
-		part &&
 		filed &&
 		moduleOrderOf(
-			{ ...data, modules: filed },
-			{ now: builtAt, unfiledAfterDays: part.unfiledAfterDays },
+			{ ...data, modules: filed.found },
+			{ now: builtAt, unfiledAfterDays: filed.unfiledAfterDays },
 		);
 	return {
 		title: pageTitle(week, tenant.locale),
