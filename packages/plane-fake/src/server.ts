@@ -117,6 +117,7 @@ export class PlaneServer {
 			name: row.identifier,
 			archived_at: null,
 			intake_view: false,
+			module_view: true,
 			...row,
 		});
 	}
@@ -333,7 +334,12 @@ export class PlaneServer {
 	}
 
 	addModule(row: Partial<ModuleRow> & { project: string; name: string }): ModuleRow {
-		return keep(this.modules, { items: [], ...row, id: row.id ?? this.nextId('m') });
+		return keep(this.modules, {
+			items: [],
+			...row,
+			status: row.status ?? 'backlog',
+			id: row.id ?? this.nextId('m'),
+		});
 	}
 
 	/** Archives a work item, as the route does; whether its state allows that is for the route to say. */

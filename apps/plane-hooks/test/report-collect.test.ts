@@ -187,7 +187,7 @@ describe('buildReport', () => {
 			},
 		});
 		const { plane } = reportClient(server);
-		const listed = await plane.items({ id: 'p1', identifier: 'APP', name: 'app' });
+		const listed = await plane.items({ id: 'p1', identifier: 'APP', name: 'app', modules: null });
 		return { ids, listed: listed.map((item) => item.id) };
 	}
 

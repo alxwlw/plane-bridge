@@ -302,8 +302,12 @@ export class LivePlane {
 		[
 			/^POST \/projects\/([^/]+)\/modules\/$/,
 			([project = ''], body) => {
-				only(body, ['name']);
-				const module = this.server.addModule({ project, name: String(body.name) });
+				only(body, ['name', 'status']);
+				const module = this.server.addModule({
+					project,
+					name: String(body.name),
+					status: body.status as string | undefined,
+				});
 				return { status: 201, body: module };
 			},
 		],

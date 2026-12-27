@@ -30,7 +30,8 @@ export type Given = {
 	collections?: Array<{ ref: string; access: 'public' | 'private' }>;
 	/** Pages in the collections (`collection`: a `ref` above). */
 	pages?: Array<{ ref: string; collection: string; name: string; archived?: true }>;
-	modules?: Array<{ ref: string; name: string; items: string[] }>;
+	/** A module without `status` is as Plane makes it, in the backlog. */
+	modules?: Array<{ ref: string; name: string; status?: string; items: string[] }>;
 	relations?: Array<{ from: string; to: string; type: 'blocks' | 'relates' }>;
 	/**
 	 * Requests of Intake in `main`, made after the items; then each is decided. `of`: what a duplicate repeats, one of the

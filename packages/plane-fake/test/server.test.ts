@@ -297,13 +297,21 @@ describe('PlaneServer', () => {
 		const http = server.http();
 
 		expect(await http.listAll(path`/projects/`)).toEqual([
-			{ id: 'p', identifier: 'ENG', name: 'Engine', archived_at: null, intake_view: false },
+			{
+				id: 'p',
+				identifier: 'ENG',
+				name: 'Engine',
+				archived_at: null,
+				intake_view: false,
+				module_view: true,
+			},
 			{
 				id: 'q',
 				identifier: 'OPS',
 				name: 'OPS',
 				archived_at: '2026-10-01T00:00:00Z',
 				intake_view: false,
+				module_view: true,
 			},
 		]);
 		// Not a page: a bare array, whatever is asked of it.
@@ -331,7 +339,7 @@ describe('PlaneServer', () => {
 		]);
 		expect(module.id).toBe('fake-m-1');
 		expect(await http.listAll(path`/projects/p/modules/`)).toEqual([
-			{ id: 'fake-m-1', project: 'p', name: 'M1' },
+			{ id: 'fake-m-1', project: 'p', name: 'M1', status: 'backlog' },
 		]);
 		server.botId = 'bot-7';
 		const bot = await http.request('GET', path`/auth/o/app-installation/`, {
@@ -339,6 +347,20 @@ describe('PlaneServer', () => {
 			base: 'origin',
 		});
 		expect(bot.body).toEqual({ id: 'inst-3', app_bot: 'bot-7' });
+	});
+
+	test('a project is listed with the modules it was seeded with, a module with its status', async () => {
+		const server = new PlaneServer();
+		server.addProject({ id: 'p', identifier: 'ENG', module_view: false });
+		server.addModule({ id: 'mod-1', project: 'p', name: 'M1', status: 'paused' });
+		server.addModule({ id: 'mod-2', project: 'p', name: 'M2', status: undefined });
+		const http = server.http();
+
+		expect(await http.listAll(path`/projects/`)).toMatchObject([{ module_view: false }]);
+		expect(await http.listAll(path`/projects/p/modules/`)).toEqual([
+			{ id: 'mod-2', project: 'p', name: 'M2', status: 'backlog' },
+			{ id: 'mod-1', project: 'p', name: 'M1', status: 'paused' },
+		]);
 	});
 
 	test('labels and modules are listed newest first, states by their sequence', async () => {
