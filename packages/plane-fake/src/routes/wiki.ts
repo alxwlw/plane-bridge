@@ -72,12 +72,13 @@ export const wikiRoutes: Route[] = [
 		// Not recorded: a repeated `external_id` makes a second page, for Plane does not guard against one (probe of
 		// 2026-12-27). Nor an unknown collection: 403 is taken from the read of one.
 		handle: ({ server, body }) => {
-			const collection = text(body.collection_id) ?? '';
-			if (!server.collections.has(collection)) throw new Refused(403);
+			// A body without the id finds none.
+			const collection = server.collections.get(text(body.collection_id) as string);
+			if (collection === undefined) throw new Refused(403);
 			const made = server.addPage({
 				name: text(body.name) ?? '',
 				description_html: text(body.description_html) ?? '<p></p>',
-				collection_id: collection,
+				collection_id: collection.id,
 				is_locked: body.is_locked === true,
 				external_source: text(body.external_source),
 				external_id: text(body.external_id),
