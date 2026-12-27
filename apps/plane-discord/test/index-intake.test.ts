@@ -152,6 +152,8 @@ describe('startService: a request of Intake', () => {
 	test('goes from the message command to its decision, across a restart', async () => {
 		const { w, plane, env, tokens, calls, asks, posted } = intakeWorld();
 		const first = start(w, env);
+		const intake = () => w.ticks.filter((t) => t.ms === 5 * 60_000);
+		expect(intake()).toHaveLength(1);
 
 		await command(first.url(''), GUILD, CHANNEL, '90000000000000001');
 		await first.service.idle();
@@ -236,17 +238,16 @@ describe('startService: a request of Intake', () => {
 		expect(posted(THREAD)).toEqual([]);
 
 		plane.decide(id, 1);
-		const intake = w.ticks.filter((t) => t.ms === 5 * 60_000);
-		// One for each start.
-		expect(intake).toHaveLength(2);
-		intake[1]!.tick();
+		// The tick of the second start.
+		const round = intake()[1]!;
+		round.tick();
 		await w.until(() => posted(THREAD).length > 0);
 		await second.service.idle();
 		expect(posted(THREAD)).toEqual([`Запрос принят: ${link}`]);
 
 		// The request is closed: the next round asks Plane nothing and says nothing.
 		const asked = asks();
-		intake[1]!.tick();
+		round.tick();
 		await settle();
 		await second.service.idle();
 		expect(asks()).toBe(asked);
