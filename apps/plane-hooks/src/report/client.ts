@@ -52,7 +52,7 @@ export interface ReportPlane {
 	items(project: ReportProject): Promise<ReportItem[]>;
 	history(projectId: string, itemId: string): Promise<HistoryRecord[]>;
 	comments(projectId: string, itemId: string): Promise<ItemComment[]>;
-	/** null: Plane answers 404. */
+	/** null: Plane does not show the collection (403 or 404). */
 	collection(id: string): Promise<ReportCollection | null>;
 	/** Archived pages included. */
 	findPages(collection: string, title: string): Promise<Array<{ id: string; archived: boolean }>>;
@@ -163,9 +163,10 @@ export class ReportClient implements ReportPlane {
 
 	async collection(id: string): Promise<ReportCollection | null> {
 		const { status, body } = await this.#http.request('GET', path`/collections/${id}/`, {
-			allowed: [404],
+			// The key of a person is told 403 for an unknown collection, a bot outside a private one 404.
+			allowed: [403, 404],
 		});
-		if (status === 404) return null;
+		if (status === 403 || status === 404) return null;
 		// 0 is a public collection; any other number is taken for a private one.
 		const isPrivate = num(body, 'access') !== 0;
 		// Plane does not list the owner among the members of every collection.

@@ -50,7 +50,8 @@ const EPOCH = Date.parse('2026-10-06T00:00:00Z');
 /**
  * The mark of what is written without one of its own: a token of the API, as the key a recording is made with leaves it.
  * That a work item and a comment made with a key carry a mark is recorded in 'a work item is read by key' and
- * 'comments are listed newest first and edited'; that its kind is `api_token` was seen on a live Plane, in no recording.
+ * 'comments are listed newest first and edited'; that its kind is `api_token`, in 'report: a change of state is in the
+ * history'.
  */
 const TOKEN: Via = { id: 'fake-token', kind: 'api_token' };
 /** How long `decide` snoozes a request for. */
@@ -168,7 +169,7 @@ export class PlaneServer {
 			id,
 			sequence_id: number,
 		});
-		// The first record of a history: seen on a live Plane, in no recording.
+		// The first record of a history: recorded in 'report: a change of state is in the history'.
 		this.addActivity({
 			issue: id,
 			verb: 'created',
@@ -200,8 +201,9 @@ export class PlaneServer {
 	}
 
 	/**
-	 * Sets the state as a write does: a record of the history, and `last_activity_at` moves. The same state again is no
-	 * change. Seen on a live Plane, in no recording.
+	 * Sets the state as a write does: a record of the history, and `last_activity_at` moves (recorded in 'report: a change
+	 * of state is in the history'). Not recorded: the same state again is no change (no
+	 * source: nothing has tried it).
 	 */
 	move(itemId: string, stateId: string): void {
 		const item = this.items.get(itemId);
@@ -222,8 +224,8 @@ export class PlaneServer {
 	}
 
 	/**
-	 * A private one lists its owner among its members, a public one lists nobody. Not recorded: seen on a live Plane
-	 * 2026-12-27.
+	 * A private one lists its owner among its members, a public one lists nobody: recorded in 'report: a private collection
+	 * says so'.
 	 */
 	addCollection(row: Partial<CollectionRow> & { name: string }): CollectionRow {
 		const access = row.access ?? 1;
@@ -240,7 +242,8 @@ export class PlaneServer {
 	addPage(row: Partial<PageRow> & { collection_id: string; name: string }): PageRow {
 		return keep(this.pages, {
 			description_html: '<p></p>',
-			// Not recorded: seen on a live Plane 2026-12-27, without asking for it.
+			// A page of a private collection is private without being asked: recorded in 'report: a page of the week is
+			// found'. Not recorded: that of a public one is public (seen on a live Plane 2026-12-27).
 			access: this.collections.get(row.collection_id)?.access ?? 1,
 			is_locked: false,
 			archived_at: null,

@@ -68,7 +68,7 @@ export const IDENTIFIER = { main: 'ZZFAKE', other: 'ZZFAKEB' } as const;
 /** Every collection of a run begins so: the recorder refuses to start beside one. */
 export const COLLECTION_PREFIX = `${IDENTIFIER.main} `;
 export const collectionName = (ref: string): string => `${COLLECTION_PREFIX}${ref}`;
-/** The `access` of a collection: 0 is public, 1 private (seen on a live Plane 2026-12-27). */
+/** The `access` of a collection: 0 is public, 1 private (recorded in 'report: a private collection says so'). */
 export const ACCESS = { public: 0, private: 1 } as const;
 /** The `missing` of every World. */
 export const MISSING = 'ffffffff-ffff-4fff-8fff-ffffffffffff';

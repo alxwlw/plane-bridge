@@ -266,7 +266,7 @@ describe('the stage of the report', () => {
 		expect([collection.access, collection.owned_by_id]).toEqual([1, tape!.world.me]);
 		expect(members.map((row) => row.member)).toEqual([tape!.world.me]);
 		expect([pages.results.map((row) => row.name), pages.total_count]).toEqual([
-			['put away', 'p'],
+			['p', 'put away'],
 			2,
 		]);
 		expect(JSON.stringify(tape)).not.toContain('Jane');

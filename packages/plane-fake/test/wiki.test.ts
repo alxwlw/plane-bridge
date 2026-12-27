@@ -162,7 +162,7 @@ describe('the wiki', () => {
 		}
 	});
 
-	test('an unknown collection is 404 everywhere, and takes no page', async () => {
+	test('an unknown collection is 403 everywhere, and takes no page', async () => {
 		const server = seeded();
 		const http = server.http();
 		const calls = [
@@ -170,7 +170,7 @@ describe('the wiki', () => {
 			http.request('GET', path`/collections/none/members/`),
 			http.request('POST', PAGES, { body: page('none', 'w1') }),
 		];
-		expect(await Promise.all(calls.map(status))).toEqual([404, 404, 404]);
+		expect(await Promise.all(calls.map(status))).toEqual([403, 403, 403]);
 		expect(server.pages.size).toBe(0);
 	});
 
@@ -207,7 +207,7 @@ describe('the wiki', () => {
 		expect((second.body as { id: string }).id).not.toBe((first.body as { id: string }).id);
 	});
 
-	test('the list of pages has every page, the archived too, without its mark and body', async () => {
+	test('the list of pages has every page, newest first, the archived too, without its mark and body', async () => {
 		const server = seeded();
 		const kept = server.addPage({ collection_id: 'c1', name: 'open', external_id: 'w1' });
 		const gone = server.addPage({
@@ -216,8 +216,8 @@ describe('the wiki', () => {
 			archived_at: '2027-01-05T00:00:00Z',
 		});
 		expect(await server.http().listAll(PAGES)).toEqual([
-			{ id: kept.id, name: 'open', collection_id: 'c1', archived_at: null },
 			{ id: gone.id, name: 'gone', collection_id: 'c2', archived_at: '2027-01-05T00:00:00Z' },
+			{ id: kept.id, name: 'open', collection_id: 'c1', archived_at: null },
 		]);
 	});
 });

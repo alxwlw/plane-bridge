@@ -1,0 +1,282 @@
+{
+	"recorded": {
+		"edition": "PLANE_COMMERCIAL",
+		"version": "v4.2.1",
+		"at": "2026-12-27"
+	},
+	"world": {
+		"main": "00000000-0000-4000-8000-000000000001",
+		"other": "00000000-0000-4000-8000-000000000002",
+		"me": "00000000-0000-4000-8000-000000000003",
+		"missing": "00000000-0000-4000-8000-000000000004",
+		"identifier": "ZZFAKE",
+		"id": {
+			"report-weeks": "00000000-0000-4000-8000-000000000005",
+			"report-elsewhere": "00000000-0000-4000-8000-000000000006",
+			"report-old": "00000000-0000-4000-8000-000000000007",
+			"report-stray": "00000000-0000-4000-8000-000000000008"
+		},
+		"key": {},
+		"state": {
+			"backlog": "00000000-0000-4000-8000-000000000009",
+			"unstarted": "00000000-0000-4000-8000-000000000010",
+			"started": "00000000-0000-4000-8000-000000000011",
+			"completed": "00000000-0000-4000-8000-000000000012",
+			"cancelled": "00000000-0000-4000-8000-000000000013"
+		}
+	},
+	"exchanges": [
+		{
+			"method": "POST",
+			"path": "/pages/",
+			"query": {},
+			"body": {
+				"name": "Report: a week",
+				"description_html": "<p>report week</p>",
+				"collection_id": "00000000-0000-4000-8000-000000000005",
+				"is_locked": true,
+				"external_source": "plane-hooks",
+				"external_id": "report-scenario-week"
+			},
+			"status": 201,
+			"answer": {
+				"id": "00000000-0000-4000-8000-000000000014",
+				"name": "Report: a week",
+				"owned_by": "00000000-0000-4000-8000-000000000003",
+				"access": 1,
+				"color": "",
+				"is_locked": true,
+				"archived_at": null,
+				"workspace": "00000000-0000-4000-8000-000000000015",
+				"created_at": "2026-01-01T00:00:05Z",
+				"updated_at": "2026-01-01T00:00:06Z",
+				"created_by": "00000000-0000-4000-8000-000000000003",
+				"updated_by": null,
+				"view_props": {
+					"full_width": false
+				},
+				"logo_props": {},
+				"external_id": "report-scenario-week",
+				"external_source": "plane-hooks",
+				"parent_id": null,
+				"description_html": "<p>report week</p>"
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/pages/",
+			"query": {
+				"per_page": "100"
+			},
+			"status": 200,
+			"answer": {
+				"grouped_by": null,
+				"sub_grouped_by": null,
+				"total_count": 3,
+				"next_cursor": "text",
+				"prev_cursor": "text",
+				"next_page_results": false,
+				"prev_page_results": false,
+				"count": 3,
+				"total_pages": 1,
+				"total_results": 3,
+				"total_groups": null,
+				"next_group_offset": null,
+				"sub_total_groups": null,
+				"sub_next_group_offset": null,
+				"extra_stats": null,
+				"results": [
+					{
+						"id": "00000000-0000-4000-8000-000000000014",
+						"name": "Report: a week",
+						"owned_by": "00000000-0000-4000-8000-000000000003",
+						"access": 1,
+						"is_locked": true,
+						"archived_at": null,
+						"workspace": "00000000-0000-4000-8000-000000000015",
+						"created_at": "2026-01-01T00:00:05Z",
+						"updated_at": "2026-01-01T00:00:06Z",
+						"logo_props": {},
+						"parent_id": null,
+						"collection_id": "00000000-0000-4000-8000-000000000005",
+						"page_collection_id": "00000000-0000-4000-8000-000000000016"
+					},
+					{
+						"id": "00000000-0000-4000-8000-000000000008",
+						"name": "Report: a week",
+						"owned_by": "00000000-0000-4000-8000-000000000003",
+						"access": 1,
+						"is_locked": false,
+						"archived_at": null,
+						"workspace": "00000000-0000-4000-8000-000000000015",
+						"created_at": "2026-01-01T00:00:03Z",
+						"updated_at": "2026-01-01T00:00:04Z",
+						"logo_props": {},
+						"parent_id": null,
+						"collection_id": "00000000-0000-4000-8000-000000000006",
+						"page_collection_id": "00000000-0000-4000-8000-000000000017"
+					},
+					{
+						"id": "00000000-0000-4000-8000-000000000007",
+						"name": "Report: an old week",
+						"owned_by": "00000000-0000-4000-8000-000000000003",
+						"access": 1,
+						"is_locked": false,
+						"archived_at": "2026-01-01T00:00:01Z",
+						"workspace": "00000000-0000-4000-8000-000000000015",
+						"created_at": "2026-01-01T00:00:00Z",
+						"updated_at": "2026-01-01T00:00:02Z",
+						"logo_props": {},
+						"parent_id": null,
+						"collection_id": "00000000-0000-4000-8000-000000000005",
+						"page_collection_id": "00000000-0000-4000-8000-000000000018"
+					}
+				]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/pages/",
+			"query": {
+				"per_page": "100"
+			},
+			"status": 200,
+			"answer": {
+				"grouped_by": null,
+				"sub_grouped_by": null,
+				"total_count": 3,
+				"next_cursor": "text",
+				"prev_cursor": "text",
+				"next_page_results": false,
+				"prev_page_results": false,
+				"count": 3,
+				"total_pages": 1,
+				"total_results": 3,
+				"total_groups": null,
+				"next_group_offset": null,
+				"sub_total_groups": null,
+				"sub_next_group_offset": null,
+				"extra_stats": null,
+				"results": [
+					{
+						"id": "00000000-0000-4000-8000-000000000014",
+						"name": "Report: a week",
+						"owned_by": "00000000-0000-4000-8000-000000000003",
+						"access": 1,
+						"is_locked": true,
+						"archived_at": null,
+						"workspace": "00000000-0000-4000-8000-000000000015",
+						"created_at": "2026-01-01T00:00:05Z",
+						"updated_at": "2026-01-01T00:00:06Z",
+						"logo_props": {},
+						"parent_id": null,
+						"collection_id": "00000000-0000-4000-8000-000000000005",
+						"page_collection_id": "00000000-0000-4000-8000-000000000016"
+					},
+					{
+						"id": "00000000-0000-4000-8000-000000000008",
+						"name": "Report: a week",
+						"owned_by": "00000000-0000-4000-8000-000000000003",
+						"access": 1,
+						"is_locked": false,
+						"archived_at": null,
+						"workspace": "00000000-0000-4000-8000-000000000015",
+						"created_at": "2026-01-01T00:00:03Z",
+						"updated_at": "2026-01-01T00:00:04Z",
+						"logo_props": {},
+						"parent_id": null,
+						"collection_id": "00000000-0000-4000-8000-000000000006",
+						"page_collection_id": "00000000-0000-4000-8000-000000000017"
+					},
+					{
+						"id": "00000000-0000-4000-8000-000000000007",
+						"name": "Report: an old week",
+						"owned_by": "00000000-0000-4000-8000-000000000003",
+						"access": 1,
+						"is_locked": false,
+						"archived_at": "2026-01-01T00:00:01Z",
+						"workspace": "00000000-0000-4000-8000-000000000015",
+						"created_at": "2026-01-01T00:00:00Z",
+						"updated_at": "2026-01-01T00:00:02Z",
+						"logo_props": {},
+						"parent_id": null,
+						"collection_id": "00000000-0000-4000-8000-000000000005",
+						"page_collection_id": "00000000-0000-4000-8000-000000000018"
+					}
+				]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/pages/",
+			"query": {
+				"per_page": "100"
+			},
+			"status": 200,
+			"answer": {
+				"grouped_by": null,
+				"sub_grouped_by": null,
+				"total_count": 3,
+				"next_cursor": "text",
+				"prev_cursor": "text",
+				"next_page_results": false,
+				"prev_page_results": false,
+				"count": 3,
+				"total_pages": 1,
+				"total_results": 3,
+				"total_groups": null,
+				"next_group_offset": null,
+				"sub_total_groups": null,
+				"sub_next_group_offset": null,
+				"extra_stats": null,
+				"results": [
+					{
+						"id": "00000000-0000-4000-8000-000000000014",
+						"name": "Report: a week",
+						"owned_by": "00000000-0000-4000-8000-000000000003",
+						"access": 1,
+						"is_locked": true,
+						"archived_at": null,
+						"workspace": "00000000-0000-4000-8000-000000000015",
+						"created_at": "2026-01-01T00:00:05Z",
+						"updated_at": "2026-01-01T00:00:06Z",
+						"logo_props": {},
+						"parent_id": null,
+						"collection_id": "00000000-0000-4000-8000-000000000005",
+						"page_collection_id": "00000000-0000-4000-8000-000000000016"
+					},
+					{
+						"id": "00000000-0000-4000-8000-000000000008",
+						"name": "Report: a week",
+						"owned_by": "00000000-0000-4000-8000-000000000003",
+						"access": 1,
+						"is_locked": false,
+						"archived_at": null,
+						"workspace": "00000000-0000-4000-8000-000000000015",
+						"created_at": "2026-01-01T00:00:03Z",
+						"updated_at": "2026-01-01T00:00:04Z",
+						"logo_props": {},
+						"parent_id": null,
+						"collection_id": "00000000-0000-4000-8000-000000000006",
+						"page_collection_id": "00000000-0000-4000-8000-000000000017"
+					},
+					{
+						"id": "00000000-0000-4000-8000-000000000007",
+						"name": "Report: an old week",
+						"owned_by": "00000000-0000-4000-8000-000000000003",
+						"access": 1,
+						"is_locked": false,
+						"archived_at": "2026-01-01T00:00:01Z",
+						"workspace": "00000000-0000-4000-8000-000000000015",
+						"created_at": "2026-01-01T00:00:00Z",
+						"updated_at": "2026-01-01T00:00:02Z",
+						"logo_props": {},
+						"parent_id": null,
+						"collection_id": "00000000-0000-4000-8000-000000000005",
+						"page_collection_id": "00000000-0000-4000-8000-000000000018"
+					}
+				]
+			}
+		}
+	]
+}

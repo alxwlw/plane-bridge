@@ -1,12 +1,15 @@
-// The wiki of a workspace: collections of pages. «plane-sdk» in the `Not recorded:` comments is the Python SDK of Plane,
-// its `api/collections/` and `models/`.
+// The wiki of a workspace: collections of pages.
 import type { CollectionRow, PageRow } from '../rows.ts';
 import { type Context, created, ok, page, PAGE_QUERY, Refused, type Route, text } from './route.ts';
 
-/** Not recorded: an unknown collection is 404, as the plan of the weekly report expects. */
+/**
+ * An unknown collection is 403: recorded in 'report: a private collection says so'. A bot outside a private collection is
+ * told 404 (probe of 2026-12-27), which the fake, with one caller, does not answer.
+ * Not recorded: the same for its members, taken from that read.
+ */
 function collectionOf({ server, params }: Context): CollectionRow {
 	const found = server.collections.get(params.collection);
-	if (found === undefined) throw new Refused(404);
+	if (found === undefined) throw new Refused(403);
 	return found;
 }
 
@@ -18,8 +21,8 @@ export const wikiRoutes: Route[] = [
 	{
 		method: 'GET',
 		path: '/collections/:collection/',
-		// Not recorded: `access` is 0 for a public collection and 1 for a private one, and the owner stands in `owned_by_id`
-		// (seen on a live Plane 2026-12-27).
+		// `access` is 0 for a public collection and 1 for a private one, and the owner stands in `owned_by_id`: recorded in
+		// 'report: a private collection says so'.
 		handle: (context) => {
 			const row = collectionOf(context);
 			return ok({ id: row.id, name: row.name, access: row.access, owned_by_id: row.owned_by_id });
@@ -29,8 +32,8 @@ export const wikiRoutes: Route[] = [
 		method: 'GET',
 		path: '/collections/:collection/members/',
 		query: PAGE_QUERY,
-		// Not recorded: a bare array of memberships, each with an id of its own and the member (probe of 2026-12-27 and
-		// plane-sdk).
+		// A bare array of memberships, each with an id of its own and the member: recorded in 'report: a private collection
+		// says so'.
 		handle: (context) => {
 			const { id, members } = collectionOf(context);
 			return ok(members.map((member) => ({ id: `${id}-${member}`, member })));
@@ -40,12 +43,13 @@ export const wikiRoutes: Route[] = [
 		method: 'GET',
 		path: '/pages/',
 		query: PAGE_QUERY,
-		// Not recorded: every page the bot sees, the archived too, as flat rows without `external_id` (probe of
-		// 2026-12-27). In what order Plane lists them is not known.
+		// Every page, the archived too, newest first, as flat rows without `external_id`: recorded in 'report: a page of
+		// the week is found'. That a bot does not see a page of a private collection it is not in is not held here (probe of
+		// 2026-12-27).
 		handle: ({ server, query }) =>
 			page(
 				query,
-				[...server.pages.values()].map((row) => ({
+				[...server.pages.values()].toReversed().map((row) => ({
 					id: row.id,
 					name: row.name,
 					collection_id: row.collection_id,
@@ -64,11 +68,12 @@ export const wikiRoutes: Route[] = [
 			'external_source',
 			'external_id',
 		],
-		// Not recorded: all of this route. A repeated `external_id` makes a second page: Plane does not guard against one
-		// (probe of 2026-12-27). An unknown collection is 404.
+		// 201, locked, with `external_id` in the answer: recorded in 'report: a page of the week is found'.
+		// Not recorded: a repeated `external_id` makes a second page, for Plane does not guard against one (probe of
+		// 2026-12-27). Nor an unknown collection: 403 is taken from the read of one.
 		handle: ({ server, body }) => {
 			const collection = text(body.collection_id) ?? '';
-			if (!server.collections.has(collection)) throw new Refused(404);
+			if (!server.collections.has(collection)) throw new Refused(403);
 			const made = server.addPage({
 				name: text(body.name) ?? '',
 				description_html: text(body.description_html) ?? '<p></p>',
@@ -77,7 +82,7 @@ export const wikiRoutes: Route[] = [
 				external_source: text(body.external_source),
 				external_id: text(body.external_id),
 			});
-			// The answer does not name the collection: seen on a live Plane 2026-12-27.
+			// The answer does not name the collection: recorded in 'report: a page of the week is found'.
 			return created(without(made, ['collection_id']));
 		},
 	},

@@ -45,7 +45,7 @@ function inTriage(server: PlaneServer, item: ItemRow): boolean {
 
 /**
  * The rows of a list with the fields `fields` names, or whole without it.
- * Not recorded: that nothing else is in a row then.
+ * Nothing else is in a row then: recorded in 'report: an archived work item is listed'.
  */
 export function narrowed(query: URLSearchParams, rows: readonly ItemRow[]): readonly unknown[] {
 	const names = query.get('fields')?.split(',');

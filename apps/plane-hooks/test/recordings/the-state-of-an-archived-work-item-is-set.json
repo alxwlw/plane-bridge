@@ -45,10 +45,10 @@
 				"updated_at": "2026-01-01T00:00:03Z",
 				"created_via": {
 					"id": "00000000-0000-4000-8000-000000000011",
-					"kind": "text"
+					"kind": "api_token"
 				},
 				"updated_via": {
-					"kind": "text",
+					"kind": "api_token",
 					"id": "00000000-0000-4000-8000-000000000011"
 				},
 				"point": null,
@@ -109,11 +109,11 @@
 				"updated_at": "2026-01-01T00:00:05Z",
 				"created_via": {
 					"id": "00000000-0000-4000-8000-000000000011",
-					"kind": "text"
+					"kind": "api_token"
 				},
 				"updated_via": {
 					"id": "00000000-0000-4000-8000-000000000011",
-					"kind": "text"
+					"kind": "api_token"
 				},
 				"point": null,
 				"name": "State: archived",

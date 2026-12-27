@@ -72,6 +72,8 @@ helpers as functions outside the class, or as fields.
 
 - A request the fake does not know (route, query name, body field) throws, and the client sees a `PlaneApiError` with
   status 0 whose `reason` names it.
+- A read of a collection the server does not have, of its members, and a page made in one answer 403. A bot outside a
+  private collection is told 404 by a live Plane; the fake has one caller and does not.
 - A route under a project the server does not have answers 403. So does a route under a work item the project does not
   have: an unknown one, a deleted one, one of another project. A read by the key of an unknown or a deleted work item
   is 404.
@@ -114,8 +116,9 @@ helpers as functions outside the class, or as fields.
    `sets` of the `test/plane-scenarios.ts` of each of those apps; one of a single app goes into that app's file, or into
    its `test/report-scenarios.ts` when it has a client of its own for them. The
    names of work items, labels, modules and external ids are unique across all scenarios: on a live Plane they share a
-   project. A scenario is given requests of Intake in `requests`, comments in `comments`, wiki collections in `collections`, pages in them in `pages`
-   and a change of state after the making of an item in `moved`. Seeding a new kind of thing needs `Given` (`src/scenario.ts`), `staged` (`src/contract.ts`), the recorder's
+   project. A scenario is given requests of Intake in `requests`, comments in `comments`, wiki
+   collections in `collections`, pages in them in `pages` and a change of state after the making of an item in `moved`.
+   Seeding a new kind of thing needs `Given` (`src/scenario.ts`), `staged` (`src/contract.ts`), the recorder's
    `liveStage` (`src/live.ts`) and, for the request it sends, the stand-in for a live Plane that the tests of the
    recorder run over (`test/live-plane.ts`). That stand-in answers some routes itself, with closed lists of the fields
    they take: a new field of such a request is added there. A recording keeps only [what is

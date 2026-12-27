@@ -97,7 +97,12 @@
 						"updated_at": "2026-01-01T00:00:01Z",
 						"title": "Repeated link",
 						"url": "https://example.com/repeated-link",
-						"metadata": {},
+						"metadata": {
+							"url": "https://example.com/repeated-link",
+							"title": "text",
+							"favicon": "text",
+							"favicon_url": null
+						},
 						"created_by": "00000000-0000-4000-8000-000000000003",
 						"updated_by": null,
 						"project": "00000000-0000-4000-8000-000000000001",

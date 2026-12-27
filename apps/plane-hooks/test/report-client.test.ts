@@ -236,14 +236,20 @@ describe('ReportClient', () => {
 		}
 	});
 
-	test('no collection is null and asks for no members; a refusal is an error', async () => {
-		const missing = stub({ status: 404, body: { error: 'x' } });
-		expect(await missing.client.collection('c1')).toBeNull();
-		expect(missing.calls).toHaveLength(1);
-		const refused = stub({ status: 403, body: { detail: 'x' } });
-		const error: unknown = await refused.client.collection('c1').catch((e: unknown) => e);
+	test('a collection Plane does not show is null, 403 or 404, and asks for no members', async () => {
+		for (const status of [403, 404]) {
+			const hidden = stub({ status, body: { detail: 'x' } });
+			expect([status, await hidden.client.collection('c1')]).toEqual([status, null]);
+			expect(hidden.calls).toHaveLength(1);
+		}
+	});
+
+	test('another failure of the read of a collection is an error', async () => {
+		const { calls, client } = stub({ status: 500, body: {} });
+		const error: unknown = await client.collection('c1').catch((e: unknown) => e);
 		expect(error).toBeInstanceOf(PlaneApiError);
-		expect((error as PlaneApiError).status).toBe(403);
+		expect((error as PlaneApiError).status).toBe(500);
+		expect(calls).toHaveLength(1);
 	});
 
 	test('a collection without an access is not taken for a private one', async () => {
