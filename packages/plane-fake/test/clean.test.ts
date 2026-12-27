@@ -460,6 +460,12 @@ describe('what the weekly report reads', () => {
 		expect(foreign(raw, allow).filter((found) => found.startsWith('access '))).toEqual([]);
 	});
 
+	test('an access of a page that is no number goes by the rules of a text', () => {
+		expect(answered({ id: task, is_locked: true, access: 'Jane Roe' })).toMatchObject({
+			access: 'text',
+		});
+	});
+
 	test('a read of a collection without a body, and an access elsewhere, are left to the rules', () => {
 		const raw = tapeOf(
 			step({ path: collection, status: 404, answer: null }),

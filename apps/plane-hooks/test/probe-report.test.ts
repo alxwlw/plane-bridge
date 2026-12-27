@@ -485,14 +485,14 @@ describe('probe-report', () => {
 		[
 			'a collection without access',
 			page('/collections/col-1/'),
-			reply(200, {}),
-			'collection — 200, access: none, owned_by_id: none',
+			reply(200, { owned_by_id: 'u' }),
+			'collection — 200, access: none, owned_by_id is our bot: no',
 		],
 		[
 			'a collection refused',
 			page('/collections/col-1/'),
-			reply(403, { access: 1 }),
-			'collection — 403, access: 1, owned_by_id: none',
+			reply(403, { access: 1, owned_by_id: 'u' }),
+			'collection — 403, access: 1, owned_by_id is our bot: no',
 		],
 		[
 			'no collection member',
@@ -685,6 +685,35 @@ describe('probe-report', () => {
 			),
 		);
 		expect(got.line('create page')).toBe('✗ create page — 201, id: x, is_locked: true, access: 0');
+	});
+
+	test('an open collection is a failed row, whoever owns it', async () => {
+		const got = await probe(
+			plane((a) =>
+				a.path === '/collections/col-1/' && a.client === 'client-one'
+					? { status: 200, body: { access: 0, owned_by_id: 'u1' } }
+					: undefined,
+			),
+		);
+		expect(got.line('collection')).toBe(
+			'✗ collection — 200, access: 0, owned_by_id is our bot: no',
+		);
+	});
+
+	test('a page made with another status, or not locked, is a failed row though it is private', async () => {
+		for (const [status, is_locked] of [
+			[200, true],
+			[201, false],
+		] as const) {
+			const got = await probe(
+				plane((a) =>
+					a.path === '/pages/' ? { status, body: { id: 'x', is_locked, access: 1 } } : undefined,
+				),
+			);
+			expect(got.line('create page')).toBe(
+				`✗ create page — ${status}, id: x, is_locked: ${is_locked}, access: 1`,
+			);
+		}
 	});
 
 	test('the owner of the collection is said as ours or not, never by id', async () => {
