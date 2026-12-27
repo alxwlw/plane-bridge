@@ -574,8 +574,9 @@ Each incident has a key: for Grafana the alert fingerprint; for a failed GitHub 
 ## Weekly report
 
 With the `weeklyReport` key of a tenant the hub files one locked wiki page per finished week, by the bot, in one
-collection. It was checked on the Commercial Edition v4.2.1 and not on Plane Cloud; the links of a page are
-built from `PLANE_HOOKS_PLANE_URL`, which on Plane Cloud is the API host and not the web address.
+collection. The calls to Plane it is made of were checked on the Commercial Edition v4.2.1, not a whole report built by
+the service, and nothing on Plane Cloud; the links of a page are built from `PLANE_HOOKS_PLANE_URL`, which on Plane
+Cloud is the API host and not the web address.
 
 A week is Monday 00:00 to the next Monday 00:00 in the tenant's time zone. The page is in the tenant's `locale`:
 
@@ -584,7 +585,7 @@ A week is Monday 00:00 to the next Monday 00:00 in the tenant's time zone. The p
   the table and not listed here;
 - the work items in progress at the end of the week, marked when no person has moved them for 14 days or more;
 - a section per person who did something in the week (closed, cancelled, changed a state, commented, created), or who
-  is assigned a work item, not started or in progress, that has not moved for 14 days;
+  is assigned a work item, in progress or not started (the backlog does not count), that has not moved for 14 days;
 - one line per service with its numbers.
 
 The state of a work item is taken from its history, so one reopened after the week is still closed on its page.
@@ -601,11 +602,11 @@ not split: everything a person did is counted as their own, and the page says so
 
 ### Who sees it
 
-Everyone who has the collection: nothing else keeps a page private. Before it creates a page the hub
-checks that the collection is private and that its owner and every member is listed in `readers` or is the bot; if not,
-there is no page and `report.failed` says why. It cannot take anything back: **a member added to the collection later
-sees the older pages too**, and the hub only stops filing new ones. The page lists work items of every project the bot
-sees, also of projects a reader of the collection may not be a member of.
+Everyone who has the collection: nothing else keeps a page private. Before it creates a page the hub checks that the
+collection is private and that its owner and every member is listed in `readers` or is the bot; if not, there is no page
+and `report.failed` says why. It cannot take anything back: **a member added to the collection later sees the older pages
+too**, and the hub only stops filing new ones. The page lists work items of every project the bot sees, also of projects
+a reader of the collection may not be a member of.
 
 ### The key
 
@@ -638,27 +639,26 @@ sees, also of projects a reader of the collection may not be a member of.
    `docker exec <container> bun scripts/weekly-report.ts --tenant acme --week <its Monday> --dry-run`. It does not
    check the collection: the first filing does.
 
-The report has a token of its own, so a missing scope stops only the report and the rest of the hub works as
-before. Whether an installed app needs a new consent after cells are ticked was not checked on a live Plane for these
-scopes. The sign that the token is refused is `report.failed` with `"reason":"token"` and a 4xx `status` (a `status` of
-`0` or 5xx is an outage). Check the ticks and the client secret first. `/plane/setup?tenant=<id>` asks consent for the
-hub's own scopes only, so opening it again asks for none of the report's. A consent address with them can be made by
-hand: take the `location` that `/plane/setup` redirects to (`curl -sI`) and add the names of the second table to its
-`scope` parameter, `%20` between them. This was not checked either.
+The report has a token of its own, so a missing scope stops only the report and the rest of the hub works as before.
+[plane-discord](../plane-discord/README.md#turning-it-on-in-a-running-installation), another app of this repository,
+needed no new consent for newly ticked scopes on the Commercial Edition v4.2.1; it was not checked for this one. The
+sign that the token is refused is `report.failed` with `"reason":"token"` and a 4xx `status` (a `status` of `0` or 5xx
+is an outage): check that the ticks are saved and the client secret is right. `/plane/setup?tenant=<id>` asks consent
+for the hub's own scopes only, none of the report's.
 
 ### When it is built
 
 The hub looks at start and every 15 minutes. The page of the last finished week is due from Monday 06:00 of the
 tenant's zone, unless that week is before `from`; a hub that was down on Monday files it when it is back. It asks Plane
-for the page before it builds, so a restart makes no second one. An archived page counts: a report you removed does not
-come back. Older weeks that were missed are not caught up: use the command.
+for the page before it builds, so a restart makes no second one. An archived page counts: it does not come back, and no
+second one is made. A page that is deleted, renamed or moved out of the collection is filed again at the next start,
+while its week is the last finished one. It is found by its title, which is in the tenant's language: change `locale`
+after a week was filed and the next restart files a second page of that week. A missed older week needs the command.
 
-The page is found by its title, which is in the tenant's language: change `locale` after a week was filed and the next
-restart files a second page of that week.
-
-A build reads the history and the comments of the work items touched in the week, in progress or assigned and not
-started, at up to 300 requests per minute, and can take several minutes. A read that fails on a dropped connection, a 5xx or a 429 is repeated after 1, 5 and 30 s;
-a read that stays failed stops the whole build (there is no partial page), and the next look tries again.
+A build reads the history and the comments of every work item touched since the week began (so an older week costs
+more), of those in progress and of the assigned ones not started, at up to 300 requests per minute, and can take several
+minutes. A read that fails on a dropped connection, a 5xx or a 429 is repeated after 1, 5 and 30 s; a read that stays
+failed stops the whole build (there is no partial page), and the next look tries again.
 
 ### By hand
 

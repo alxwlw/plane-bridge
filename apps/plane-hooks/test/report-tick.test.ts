@@ -153,6 +153,29 @@ describe('the report tick', () => {
 		expect(second.reportLines()).toEqual([]);
 	});
 
+	test.each([
+		['deleted', (server, id) => server.pages.delete(id)],
+		['renamed', (server, id) => (server.pages.get(id)!.name = 'Old report')],
+		[
+			'moved out of the collection',
+			(server, id) => (server.pages.get(id)!.collection_id = 'other'),
+		],
+	] as Array<[string, (server: ReturnType<typeof reportServer>, id: string) => unknown]>)(
+		'a page of the week that was %s is filed again by the next start',
+		async (_name, spoil) => {
+			const { server, options, spied } = world();
+			const first = await start('2027-01-04T06:00:00Z', tenantsFile(REPORT), options);
+			await first.service.stop();
+			spoil(server, [...server.pages.keys()][0] ?? '');
+			spied.calls.length = 0;
+
+			const second = await start('2027-01-04T07:00:00Z', tenantsFile(REPORT), options);
+
+			expect(spied.calls.filter((call) => call === 'createPage')).toHaveLength(1);
+			expect(second.reportLines().map((line) => line.event)).toEqual(['report.created']);
+		},
+	);
+
 	test('a round that starts while another runs does nothing', async () => {
 		const { plane, options, spied, pages } = world();
 		const gate = Promise.withResolvers<void>();
