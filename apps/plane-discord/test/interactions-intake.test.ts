@@ -170,6 +170,23 @@ describe('a channel that files into Intake', () => {
 		expect(replies(w)).toHaveLength(1);
 	});
 
+	test('a third form waits for the second, which is still filing when the first has failed', async () => {
+		const w = await setup({ intake: true });
+		const releaseSecond = holdFiling(w);
+		const releaseFirst = holdFiling(w, new PlaneApiError(500, 'POST', '/intake-issues/'));
+		const forms = [await open(w), await open(w), await open(w)];
+		await submitCreate(w, forms[0]!.customId, { title: TITLE });
+		await submitCreate(w, forms[1]!.customId, { title: TITLE });
+		releaseFirst();
+		// The first form's answer is the sign that its turn is over.
+		while (answers(w).length === 0) await Promise.resolve();
+		await submitCreate(w, forms[2]!.customId, { title: TITLE });
+		releaseSecond();
+		await w.settle();
+		expect(requested(w)).toHaveLength(1);
+		expect(answers(w)).toEqual(['Не получилось: Plane ответил 500.', EXISTS]);
+	});
+
 	test('a message that already has a work item of the project files no request', async () => {
 		const w = await setup({ intake: true });
 		w.plane.server.addItem({

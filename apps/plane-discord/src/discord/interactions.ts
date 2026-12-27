@@ -166,7 +166,7 @@ export function createInteractionHandler(
 	const filings = new Map<string, Promise<void>>();
 
 	// Plane drops the `external_id` of a request: only our own record tells a second call of a message from the first,
-	// so the second waits until the first has written it.
+	// so the second waits until the first has written it. A message id is unique across Discord.
 	async function inTurn(key: string, work: () => Promise<void>): Promise<void> {
 		const turn = (filings.get(key) ?? Promise.resolve()).then(work);
 		const settled = turn.catch(() => {});
@@ -413,7 +413,7 @@ export function createInteractionHandler(
 			try {
 				const work = () => (ctx.kind === 'create' ? runCreate : runAppend)(rt, ctx, fields, token);
 				await (ctx.kind === 'create' && ctx.createIn === 'intake'
-					? inTurn(JSON.stringify([ctx.tenantId, ctx.messageId]), work)
+					? inTurn(ctx.messageId, work)
 					: work());
 				log({ event: 'ix.done', ...base, ms: now() - started });
 			} catch (error) {
