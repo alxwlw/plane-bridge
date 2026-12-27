@@ -79,10 +79,10 @@ of their modules.
   to be among them.
 - **`from`** — the Monday of the first week the hub files by itself.
 - **`timeZone`** — an IANA name, `UTC` by default.
+- Plane's API lists both kinds of id: `GET /api/v1/workspaces/<slug>/collections/` and `…/members/`.
 - **`modules`** — optional: `"modules": { "unfiledAfterDays": 7 }` adds [Modules out of order](#modules-out-of-order)
   to the page. `unfiledAfterDays` is a whole number from 1, 7 by default, so `"modules": {}` is enough. Without the key
   the page has no such section, and the hub neither asks for the scope of modules nor reads them.
-- Plane's API lists both kinds of id: `GET /api/v1/workspaces/<slug>/collections/` and `…/members/`.
 
 ## Turning it on
 

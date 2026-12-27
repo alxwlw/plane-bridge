@@ -693,9 +693,10 @@ Scripts that talk to live systems need real credentials, so they are run by hand
     PLANE_HOOKS_PROBE_INSTALLATION_ID=<uuid> bun scripts/probe-plane.ts
   ```
 
-- **`scripts/probe-report.ts`** checks the Plane calls of the weekly report on a temporary Plane App and a private
-  collection made for it, with a second app whose bot is not in the collection; it removes the pages it made. Run it
-  without env to see the variables it needs.
+- **`scripts/probe-report.ts`** checks, on a temporary Plane App and a private collection made for it, the calls of the
+  weekly report to the projects, work items with their history and comments, members, collection and pages, not those to
+  the states and the modules. A second app, whose bot is not in the collection, takes part; the script removes the pages
+  it made. Run it without env to see the variables it needs.
 - **`scripts/probe-app.ts`** probes the Plane App token and release scopes and the GitHub App calls (token,
   compare, PRs of a commit, deployments); `bun scripts/probe-app.ts --help` lists its commands and env.
 - **`scripts/replay.ts`** posts stdin to a running hub signed the way the real sender signs it:
