@@ -12,7 +12,12 @@ function startOf(date: Temporal.PlainDate, timeZone: string): number {
 	return date.toZonedDateTime(timeZone).epochMilliseconds;
 }
 
+/** A name of the IANA database or a fixed offset. */
+const ZONE = /^(?:[A-Za-z][\w+-]*(?:\/[\w+-]+)*|[+-]\d{2}(?::?\d{2})?)$/;
+
 export function isTimeZone(name: string): boolean {
+	// Temporal takes the zone out of a date with a time too.
+	if (!ZONE.test(name)) return false;
 	try {
 		startOf(Temporal.PlainDate.from('2000-01-01'), name);
 		return true;

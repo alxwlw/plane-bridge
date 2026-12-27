@@ -236,10 +236,15 @@ describe('the state at the end of the week', () => {
 		expect(person(result, 'Boris')?.counts).toEqual({ ...none, created: 1 });
 	});
 
-	test('an item whose records were not read is taken as it is now', () => {
-		const given = data(item(1, { stateId: 'done', createdAt: TUE }));
+	test('an item whose records are due and missing stops the report, by its key', () => {
+		const given = data(item(7, { stateId: 'done', createdAt: TUE }));
+		expect(() => digestOf({ ...given, records: new Map() }, week)).toThrow(/^No records of APP-7$/);
+	});
+
+	test('an item whose records are not due needs none', () => {
+		const given = data(item(1, { lastActivityAt: BEFORE }));
 		const result = digestOf({ ...given, records: new Map() }, week);
-		expect(app(result)?.closed.map((c) => c.key)).toEqual(['APP-1']);
+		expect([result.projects, result.people]).toEqual([[], []]);
 	});
 
 	test('cancelled goes by the same rules', () => {
@@ -293,6 +298,13 @@ describe('the state at the end of the week', () => {
 			}),
 		);
 		expect(app(laterDone)?.started.map((c) => c.key)).toEqual(['APP-3']);
+	});
+
+	test('an item created at the very end of the week is not in it', () => {
+		const result = digest(
+			item(1, { stateId: 'doing', createdAt: '2027-01-04T00:00:00Z', assignees: ['u-anna'] }),
+		);
+		expect([result.projects, result.people]).toEqual([[], []]);
 	});
 
 	test('an item created after the week is not in it', () => {
@@ -486,6 +498,10 @@ describe('without movement', () => {
 		expect(staleDays({ createdAt: '2026-12-21T01:00:00Z' })).toBeNull();
 		expect(staleDays({ createdAt: EDGE })).toBe(14);
 		expect(staleDays({ createdAt: '2026-12-19T01:00:00Z' })).toBe(15);
+	});
+
+	test('the creation is a movement even when a service made it', () => {
+		expect(staleDays({ created: hand('b-one'), createdAt: '2026-12-22T00:00:00Z' })).toBeNull();
 	});
 
 	test.each([

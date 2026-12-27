@@ -16,7 +16,7 @@ export type WeekData = {
 	states: ReadonlyMap<string, ReportState>;
 	members: ReadonlyMap<string, ReportMember>;
 	items: readonly ReportItem[];
-	/** Of the items `needsRecords` names. */
+	/** Of every item `needsRecords` names: digestOf throws when one is missing. */
 	records: ReadonlyMap<
 		string,
 		{ history: readonly HistoryRecord[]; comments: readonly ItemComment[] }
@@ -194,7 +194,16 @@ function got<V>(map: Map<string, V>, key: string, make: () => V): V {
 
 const names = new Intl.Collator('en');
 
+/** A history that was not read must not be guessed from the current state. */
+function requireRecords(data: WeekData, week: Week): void {
+	const missing = data.items.find(
+		(i) => needsRecords(i, week, data.states) && !data.records.has(i.id),
+	);
+	if (missing) throw new Error(`No records of ${missing.key}`);
+}
+
 export function digestOf(data: WeekData, week: Week): Digest {
+	requireRecords(data, week);
 	const number = (item: ReportItem) => Number(item.key.slice(item.key.lastIndexOf('-') + 1));
 	// Items of a project outside the list are left out of every number.
 	const projects = data.projects

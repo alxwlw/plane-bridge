@@ -77,9 +77,22 @@ describe('isTimeZone', () => {
 	test('takes a zone of the database', () => {
 		expect(isTimeZone('Europe/Berlin')).toBe(true);
 		expect(isTimeZone('UTC')).toBe(true);
+		expect(isTimeZone('Europe/Kyiv')).toBe(true);
+		expect(isTimeZone('Etc/GMT+2')).toBe(true);
 	});
 
-	test.each(['Europe/Nowhere', ''])('refuses %p', (name) => {
+	test('takes a fixed offset', () => {
+		expect(isTimeZone('+02:00')).toBe(true);
+		expect(isTimeZone('-0330')).toBe(true);
+	});
+
+	test.each([
+		'Europe/Nowhere',
+		'',
+		'2026-12-28T00:00Z',
+		'2026-12-28T00:00+02:00[Europe/Kyiv]',
+		'+002026-12-28T00:00Z',
+	])('refuses %p', (name) => {
 		expect(isTimeZone(name)).toBe(false);
 	});
 });
