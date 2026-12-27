@@ -1,6 +1,7 @@
 // The round over the requests of Intake that wait for a decision: what is told, where, and when the row is closed.
 import { PlaneAuthError } from '@alxwlw/plane-app';
 import { PlaneApiError } from '@alxwlw/plane-app/http';
+import type { LogEntry } from '@alxwlw/plane-kit/log';
 import { describe, expect, test } from 'bun:test';
 
 import { loadConfig } from '../src/config.ts';
@@ -319,6 +320,17 @@ describe('where the decision goes', () => {
 		expect(w.events('intake.undelivered')).toEqual([]);
 	});
 
+	test('a failure that is not a refusal of Discord does not close the row, whatever it carries', async () => {
+		const { w, request } = await accepted();
+		w.discord.sendMessage = async () => {
+			throw Object.assign(new Error('broken client'), { reason: 'no_access' });
+		};
+		await w.round();
+		await expect(w.jobs[0]!.run()).rejects.toThrow('broken client');
+		expect(w.rows()).toEqual([request.workItemId]);
+		expect(w.events('intake.undelivered')).toEqual([]);
+	});
+
 	test('a job that failed for good is made again by the next round', async () => {
 		const { w } = await accepted();
 		w.discord.failOnce.set('sendMessage', discordError(400));
@@ -538,16 +550,24 @@ test('the service asks every 5 minutes and at the start, and tells the decision 
 		{ tenant: 'acme', workItemId: 'w7', projectId: project, channelId: MAPPED, messageId: MSG },
 		1,
 	);
+	// A second request, of a channel that refuses the bot.
+	const refused = '222222222222222229';
+	store.intakeRequests.file(
+		{ tenant: 'acme', workItemId: 'w8', projectId: project, channelId: refused, messageId: MSG },
+		2,
+	);
 	const posted: unknown[] = [];
+	const logs: LogEntry[] = [];
 	const answer = (body: unknown) => new Response(JSON.stringify(body));
 	const app = createApp(config, {
 		store,
-		log: () => {},
+		log: (entry) => void logs.push(entry),
 		now: () => 1_800_000_000_000,
 		gateway: () => ({ start: () => {}, stop: async () => {} }),
 		fetch: async (url, init) => {
 			const { host, pathname } = new URL(url);
 			if (host === 'discord.com') {
+				if (pathname.includes(refused)) return new Response('{}', { status: 403 });
 				posted.push([pathname, JSON.parse(init.body as string)]);
 				return answer({ id: 'm1' });
 			}
@@ -584,6 +604,9 @@ test('the service asks every 5 minutes and at the start, and tells the decision 
 				message_reference: { message_id: MSG },
 			},
 		],
+	]);
+	expect(logs.filter((e) => e.event === 'intake.undelivered')).toMatchObject([
+		{ tenant: 'acme', item: 'w8', channel: refused },
 	]);
 	expect(store.intakeRequests.due('acme', 1)).toEqual([]);
 	store.close();
