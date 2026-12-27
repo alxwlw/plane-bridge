@@ -47,9 +47,13 @@ describe('weeklyReport', () => {
 	});
 
 	test('the whole key is read; the zone is UTC without one', () => {
-		expect(load(FULL).tenants[0]?.weeklyReport).toEqual({ ...FULL, timeZone: 'UTC' });
+		expect(load(FULL).tenants[0]?.weeklyReport).toEqual({
+			...FULL,
+			timeZone: 'UTC',
+			modules: null,
+		});
 		const zoned = { ...FULL, readers: [READER, OTHER], timeZone: 'Europe/Berlin' };
-		expect(load(zoned).tenants[0]?.weeklyReport).toEqual(zoned);
+		expect(load(zoned).tenants[0]?.weeklyReport).toEqual({ ...zoned, modules: null });
 	});
 
 	test('ids are taken in lower case', () => {
@@ -94,5 +98,27 @@ describe('weeklyReport', () => {
 
 	test('null is not an absent key', () => {
 		expect(refusal(null)).toBe(at('', 'must be an object'));
+	});
+
+	test.each([
+		[{}, 7],
+		[{ unfiledAfterDays: 1 }, 1],
+		[{ unfiledAfterDays: 30 }, 30],
+	])('modules %j turns the part on with %i days', (modules, unfiledAfterDays) => {
+		expect(load({ ...FULL, modules }).tenants[0]?.weeklyReport?.modules).toEqual({
+			unfiledAfterDays,
+		});
+	});
+
+	const days = '.modules.unfiledAfterDays';
+	const whole = 'must be an integer of 1 or more';
+	test.each([
+		['no days at all', { unfiledAfterDays: 0 }, days, whole],
+		['a fraction of a day', { unfiledAfterDays: 1.5 }, days, whole],
+		['days as a text', { unfiledAfterDays: '7' }, days, whole],
+		['an unknown key', { days: 7 }, '.modules.days', 'is not a known key'],
+		['null for the part', null, '.modules', 'must be an object'],
+	])('%s in modules is refused with its path', (_name, modules, path, message) => {
+		expect(refusal({ ...FULL, modules })).toBe(at(path, message));
 	});
 });

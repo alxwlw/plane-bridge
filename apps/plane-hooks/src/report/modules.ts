@@ -9,7 +9,10 @@ export type ModuleOrder = {
 	unfiledAfterDays: number;
 	/** Open, in no module, created more than `unfiledAfterDays` days before `now`; `days`: whole days since. */
 	unfiled: Array<ItemRef & { days: number }>;
-	/** Not closed, with no open work item. */
+	/**
+	 * Not closed, with no open work item, and either with a work item or `in-progress`. One with an id that is not among
+	 * `items` is left out.
+	 */
 	idle: ModuleRef[];
 	/** Closed, with open work items. */
 	leftovers: Array<ModuleRef & { open: ItemRef[] }>;

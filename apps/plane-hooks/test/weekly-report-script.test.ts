@@ -83,6 +83,31 @@ describe('scripts/weekly-report.ts', () => {
 		expect(w.pages()).toEqual([]);
 	});
 
+	test('--dry-run of a report with the modules part adds its numbers', async () => {
+		const w = world(reportTenant({}, { modules: { unfiledAfterDays: 7 } }));
+		const old = { created_at: BEFORE, last_activity_at: BEFORE, state: 'todo' };
+		// 3 in no module, 2 modules with nothing open, 1 finished module with open items.
+		for (let i = 0; i < 3; i++) addItem(w.server, old);
+		const [first, second] = [addItem(w.server, old), addItem(w.server, old)];
+		for (const name of ['One', 'Two'])
+			w.server.addModule({ project: 'p1', name, status: 'in-progress' });
+		w.server.addModule({
+			project: 'p1',
+			name: 'Three',
+			status: 'completed',
+			items: [first.id, second.id],
+		});
+
+		const { code, out } = await w.run([...ARGS, '--dry-run']);
+
+		expect(code).toBe(0);
+		expect(out[0]).toContain('Modules at the time of the build');
+		expect(out[1]).toBe(
+			'closed=1 cancelled=0 created=1 started=0 items=6 unfiled=3 idle=2 leftovers=1',
+		);
+		expect(w.writes()).toEqual([]);
+	});
+
 	test('files the page and prints its address; the next run names the same one', async () => {
 		const w = world();
 

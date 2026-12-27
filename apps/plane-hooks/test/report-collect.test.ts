@@ -2,12 +2,14 @@ import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { type PlaneServer, spy } from '@alxwlw/plane-fake';
 import { describe, expect, spyOn, test } from 'bun:test';
 
-import { REPORT_SCOPES } from '../src/report/client.ts';
+import type { Tenant } from '../src/config.ts';
+import { MODULES_SCOPE, REPORT_SCOPES } from '../src/report/client.ts';
 import { buildReport, publishReport, reportPlaneOf } from '../src/report/index.ts';
 import { serviceConfigOf, tenantOf } from './config-fixture.ts';
 import {
 	addItem,
 	BEFORE,
+	DUE,
 	IN_WEEK,
 	READER,
 	reportClient,
@@ -214,8 +216,211 @@ describe('buildReport', () => {
 	});
 });
 
+const HEADING = '<h2>Modules at the time of the build</h2>';
+const withModules = () => reportTenant({}, { modules: { unfiledAfterDays: 7 } });
+
+describe('buildReport with the modules part', () => {
+	/** An old item in no module, a running module of closed items and a finished one with an open item. */
+	function disordered() {
+		const server = reportServer();
+		const old = { created_at: BEFORE, last_activity_at: BEFORE };
+		addItem(server, { ...old, state: 'todo', name: 'Loose end' });
+		const closed = addItem(server, { ...old, name: 'Shipped' });
+		const open = addItem(server, { ...old, state: 'doing', name: 'Tail' });
+		const running = server.addModule({
+			project: 'p1',
+			name: 'Running',
+			status: 'in-progress',
+			items: [closed.id],
+		});
+		const finished = server.addModule({
+			project: 'p1',
+			name: 'Finished',
+			status: 'completed',
+			items: [open.id],
+		});
+		return { server, running, finished };
+	}
+
+	const moduleCalls = (calls: readonly string[]) =>
+		calls.filter((call) => call.includes('/modules/'));
+
+	test('reads the modules and puts what is out of order on the page', async () => {
+		const { server, running, finished } = disordered();
+		const { plane, calls } = reportClient(server);
+
+		const built = await buildReport(reportDeps(plane, { tenant: withModules() }).deps, WEEK);
+
+		const project = { id: 'p1', identifier: 'APP' };
+		expect(built.modules).toEqual({
+			unfiledAfterDays: 7,
+			unfiled: [{ key: 'APP-1', name: 'Loose end', days: 33 }],
+			idle: [{ project, id: running.id, name: 'Running' }],
+			leftovers: [
+				{ project, id: finished.id, name: 'Finished', open: [{ key: 'APP-3', name: 'Tail' }] },
+			],
+		});
+		expect(built.html).toContain(HEADING);
+		expect(built.html).toContain('Loose end');
+		expect(moduleCalls(calls).sort()).toEqual(
+			[
+				'GET /projects/p1/modules/',
+				`GET /projects/p1/modules/${running.id}/module-issues/`,
+				`GET /projects/p1/modules/${finished.id}/module-issues/`,
+			].sort(),
+		);
+	});
+
+	test('the threshold of the tenant is the one counted', async () => {
+		const { server } = disordered();
+		const { plane } = reportClient(server);
+		const tenant = reportTenant({}, { modules: { unfiledAfterDays: 34 } });
+
+		const built = await buildReport(reportDeps(plane, { tenant }).deps, WEEK);
+
+		expect(built.modules).toMatchObject({ unfiledAfterDays: 34, unfiled: [] });
+	});
+
+	/** A second project, WEB, with an old item in no module. */
+	function addWeb(server: PlaneServer, moduleView: boolean) {
+		server.addProject({ id: 'p2', identifier: 'WEB', name: 'web', module_view: moduleView });
+		server.addState({ id: 'web-todo', project: 'p2', name: 'Todo', group: 'unstarted' });
+		addItem(server, { project: 'p2', state: 'web-todo', created_at: BEFORE });
+		server.addModule({ project: 'p2', name: 'Hidden', status: 'in-progress' });
+	}
+
+	test('a project with modules off is neither asked nor listed', async () => {
+		const { server } = disordered();
+		addWeb(server, false);
+		const { plane, calls } = reportClient(server);
+
+		const built = await buildReport(reportDeps(plane, { tenant: withModules() }).deps, WEEK);
+
+		expect(moduleCalls(calls).filter((call) => call.includes('/projects/p2/'))).toEqual([]);
+		expect(built.modules?.unfiled.map((item) => item.key)).toEqual(['APP-1']);
+		expect(built.modules?.idle.map((module) => module.name)).toEqual(['Running']);
+	});
+
+	/** Plane that does not say whether WEB has modules on. */
+	function mute() {
+		const server = reportServer();
+		addWeb(server, true);
+		const { plane, calls } = reportClient(server);
+		const list = plane.projects.bind(plane);
+		plane.projects = async () =>
+			(await list()).map((project) =>
+				project.identifier === 'WEB' ? { ...project, modules: null } : project,
+			);
+		return { server, plane, calls };
+	}
+
+	test('a project Plane says nothing about fails the build and is named', async () => {
+		const { server, plane, calls } = mute();
+
+		await expect(
+			publishReport(reportDeps(plane, { tenant: withModules() }).deps, WEEK),
+		).rejects.toThrow('project WEB');
+
+		expect(server.pages.size).toBe(0);
+		expect(moduleCalls(calls)).toEqual([]);
+	});
+
+	test('without the part nobody looks at what Plane did not say', async () => {
+		const { plane } = mute();
+
+		const built = await buildReport(reportDeps(plane).deps, WEEK);
+
+		expect(built.modules).toBeNull();
+	});
+
+	test.each(['modules', 'moduleItems'] as const)(
+		'two 503 of one request of %s are repeated, that request only',
+		async (name) => {
+			const { server, running, finished } = disordered();
+			const { plane } = reportClient(server);
+			// The last id of the request that fails twice.
+			const target = name === 'modules' ? 'p1' : finished.id;
+			const asked = { modules: [] as string[], moduleItems: [] as string[] };
+			let failures = 2;
+			const told = <R>(of: keyof typeof asked, id: string, read: () => Promise<R>) => {
+				asked[of].push(id);
+				return of === name && id === target && failures-- > 0
+					? Promise.reject<R>(failure(503))
+					: read();
+			};
+			const [modules, moduleItems] = [plane.modules.bind(plane), plane.moduleItems.bind(plane)];
+			plane.modules = (project) => told('modules', project, () => modules(project));
+			plane.moduleItems = (project, id) => told('moduleItems', id, () => moduleItems(project, id));
+			const { deps, sleeps } = reportDeps(plane, { tenant: withModules() });
+
+			const built = await buildReport(deps, WEEK);
+
+			expect(built.modules?.leftovers).toHaveLength(1);
+			expect(sleeps).toEqual([1000, 5000]);
+			const again = [target, target];
+			expect(asked.modules.sort()).toEqual(['p1', ...(name === 'modules' ? again : [])]);
+			expect(asked.moduleItems.sort()).toEqual(
+				[running.id, finished.id, ...(name === 'modules' ? [] : again)].sort(),
+			);
+		},
+	);
+
+	test.each(['modules', 'moduleItems'] as const)(
+		'a read of %s that stays failed fails the build',
+		async (name) => {
+			const { server } = disordered();
+			const { plane } = reportClient(server);
+			const down = failure(503);
+			plane[name] = () => Promise.reject<never>(down);
+			const { deps } = reportDeps(plane, { tenant: withModules() });
+
+			await expect(publishReport(deps, WEEK)).rejects.toBe(down);
+
+			expect(server.pages.size).toBe(0);
+		},
+	);
+
+	test('no more than five requests for the modules are in flight', async () => {
+		const server = reportServer();
+		for (let i = 0; i < 12; i++) server.addModule({ project: 'p1', name: `Module ${i}` });
+		const { plane, calls, peak } = reportClient(server);
+
+		await buildReport(reportDeps(plane, { tenant: withModules() }).deps, WEEK);
+
+		expect(moduleCalls(calls)).toHaveLength(13);
+		expect(peak.most).toBe(5);
+	});
+
+	test('the part is counted at the moment the page says it was built', async () => {
+		const { server } = disordered();
+		const { plane } = reportClient(server);
+		let asked = 0;
+		// A day later at every look.
+		const now = () => DUE + asked++ * 86_400_000;
+
+		const built = await buildReport(reportDeps(plane, { tenant: withModules(), now }).deps, WEEK);
+
+		expect(asked).toBe(1);
+		expect(built.modules?.unfiled.map((item) => item.days)).toEqual([33]);
+		expect(built.html).toContain('Built 2027-01-04 06:00');
+	});
+
+	test('a report without the part asks nothing about modules and has no section', async () => {
+		const { server } = disordered();
+		const { plane, calls } = reportClient(server);
+		const spied = spy(plane);
+
+		const built = await buildReport(reportDeps(plane).deps, WEEK);
+
+		expect(moduleCalls(calls)).toEqual([]);
+		expect(spied.calls).not.toContain('modules');
+		expect(built.modules).toBeNull();
+		expect(built.html).not.toContain('Modules at the time');
+	});
+});
+
 /** A Plane whose list of pages has `pages` pages; `calls` are the requests of the API, `tokens` the scopes asked. */
-function pagedPlane(pages: number) {
+function pagedPlane(pages: number, tenant: Tenant = tenantOf()) {
 	const calls: string[] = [];
 	const tokens: string[] = [];
 	const fetch = async (input: string, init: RequestInit): Promise<Response> => {
@@ -228,8 +433,8 @@ function pagedPlane(pages: number) {
 		const page = calls.length;
 		return Response.json({ results: [], next_page_results: page < pages, next_cursor: `c${page}` });
 	};
-	const config = serviceConfigOf([tenantOf()]);
-	const plane = reportPlaneOf(config, tenantOf(), { fetch, now: () => 0 });
+	const config = serviceConfigOf([tenant]);
+	const plane = reportPlaneOf(config, tenant, { fetch, now: () => 0 });
 	return { plane, calls, tokens };
 }
 
@@ -253,6 +458,17 @@ describe('reportPlaneOf', () => {
 		expect(calls).toHaveLength(120);
 		expect(calls[0]).toBe('/api/v1/workspaces/example-ws/pages/');
 		expect(tokens).toEqual([REPORT_SCOPES.join(' ')]);
+	});
+
+	test.each([
+		['with the modules part', { unfiledAfterDays: 7 }, [...REPORT_SCOPES, MODULES_SCOPE]],
+		['without it', null, REPORT_SCOPES],
+	] as const)('a report %s asks for its own scopes', async (_name, modules, scopes) => {
+		const { plane, tokens } = pagedPlane(1, reportTenant({}, { modules }));
+
+		await plane.findPages('collection', 'title');
+
+		expect(tokens).toEqual([scopes.join(' ')]);
 	});
 
 	test('a list longer than 1000 pages is not taken for read', async () => {

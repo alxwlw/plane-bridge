@@ -4,6 +4,7 @@ import { retried } from '@alxwlw/plane-kit/queue';
 import type { Tenant, WeeklyReport } from '../config.ts';
 import type { HistoryRecord, ItemComment, ReportItem, ReportPlane, ReportState } from './client.ts';
 import { type Digest, digestOf, needsRecords, type WeekData } from './digest.ts';
+import { type FiledModule, type ModuleOrder, moduleOrderOf } from './modules.ts';
 import { pageHtml, pageTitle } from './page.ts';
 import type { Week } from './week.ts';
 
@@ -16,7 +17,14 @@ export type ReportDeps = {
 	sleep?: (ms: number) => Promise<void>;
 };
 
-export type BuiltReport = { title: string; html: string; digest: Digest; items: number };
+export type BuiltReport = {
+	title: string;
+	html: string;
+	digest: Digest;
+	/** null: the report has no modules part. */
+	modules: ModuleOrder | null;
+	items: number;
+};
 
 /** A read of Plane, repeated after a passing failure. Only reads go through it: a creation is never repeated. */
 export const readAgain = <T>(deps: Pick<ReportDeps, 'sleep'>, read: () => Promise<T>): Promise<T> =>
@@ -94,10 +102,56 @@ async function weekData(deps: ReportDeps, week: Week): Promise<WeekData> {
 	};
 }
 
+/** The modules of every project that has them on, each with its work items. */
+async function filedModules(
+	deps: ReportDeps,
+	projects: WeekData['projects'],
+): Promise<Map<string, FiledModule[]>> {
+	const { plane } = deps;
+	const read = <T>(of: () => Promise<T>) => readAgain(deps, of);
+
+	// Left out, its section would disappear without a word.
+	const untold = projects.find((project) => project.modules === null);
+	if (untold) {
+		throw new Error(`Plane did not say whether project ${untold.identifier} has modules on`);
+	}
+
+	const found = new Map<string, FiledModule[]>();
+	await run(
+		projects
+			.filter((project) => project.modules)
+			.map(({ id }) => async () => {
+				const modules = await read(() => plane.modules(id));
+				found.set(
+					id,
+					modules.map((module) => ({ ...module, items: [] })),
+				);
+			}),
+	);
+	await run(
+		[...found].flatMap(([projectId, modules]) =>
+			modules.map((module) => async () => {
+				module.items = await read(() => plane.moduleItems(projectId, module.id));
+			}),
+		),
+	);
+	return found;
+}
+
 export async function buildReport(deps: ReportDeps, week: Week): Promise<BuiltReport> {
 	const data = await weekData(deps, week);
-	const digest = digestOf(data, week);
 	const { tenant } = deps;
+	const part = tenant.weeklyReport.modules;
+	const filed = part && (await filedModules(deps, data.projects));
+	const digest = digestOf(data, week);
+	const builtAt = deps.now();
+	const modules =
+		part &&
+		filed &&
+		moduleOrderOf(
+			{ ...data, modules: filed },
+			{ now: builtAt, unfiledAfterDays: part.unfiledAfterDays },
+		);
 	return {
 		title: pageTitle(week, tenant.locale),
 		html: pageHtml(digest, {
@@ -105,11 +159,12 @@ export async function buildReport(deps: ReportDeps, week: Week): Promise<BuiltRe
 			workspace: tenant.workspace,
 			locale: tenant.locale,
 			timeZone: tenant.weeklyReport.timeZone,
-			builtAt: deps.now(),
+			builtAt,
 			incidentProject: tenant.incidents?.project ?? null,
-			modules: null,
+			modules,
 		}),
 		digest,
+		modules,
 		items: data.items.length,
 	};
 }

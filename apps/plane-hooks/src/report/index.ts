@@ -5,7 +5,7 @@ import { failure, type Log } from '@alxwlw/plane-kit/log';
 import { SlidingWindow } from '@alxwlw/plane-kit/rate';
 
 import type { ServiceConfig, Tenant } from '../config.ts';
-import { REPORT_SCOPES, ReportClient, type ReportPlane } from './client.ts';
+import { MODULES_SCOPE, REPORT_SCOPES, ReportClient, type ReportPlane } from './client.ts';
 import type { ReportDeps } from './collect.ts';
 import { publishReport, ReportRefused } from './publish.ts';
 import { dueWeek } from './week.ts';
@@ -28,7 +28,10 @@ const MAX_PAGES = 1000;
  */
 const TIMEOUT_MS = 60_000;
 
-/** The client of a tenant's report: its own token, REPORT_SCOPES and 300 requests per minute. */
+/**
+ * The client of a tenant's report: its own token and 300 requests per minute. The token has REPORT_SCOPES, and
+ * MODULES_SCOPE too when the report has the modules part.
+ */
 export function reportPlaneOf(
 	config: ServiceConfig,
 	tenant: Tenant,
@@ -37,7 +40,7 @@ export function reportPlaneOf(
 	const http = installationHttp({
 		planeUrl: config.planeUrl,
 		tenant,
-		scopes: REPORT_SCOPES,
+		scopes: tenant.weeklyReport?.modules ? [...REPORT_SCOPES, MODULES_SCOPE] : REPORT_SCOPES,
 		fetch: deps.fetch,
 		now: deps.now,
 		limiter: new SlidingWindow({ max: 300, windowMs: 60_000 }),
