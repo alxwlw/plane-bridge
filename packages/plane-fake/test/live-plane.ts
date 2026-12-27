@@ -315,7 +315,10 @@ export class LivePlane {
 			/^POST \/projects\/([^/]+)\/modules\/([^/]+)\/module-issues\/$/,
 			([, module = ''], body) => {
 				only(body, ['issues']);
-				this.server.modules.get(module)?.items.push(...(body.issues as string[]));
+				const issues = body.issues as string[];
+				// Plane v1 takes no empty list (makeplane/plane, apps/api/plane/api/views/module.py).
+				if (issues.length === 0) return { status: 400, body: { error: 'Issues are required' } };
+				this.server.modules.get(module)?.items.push(...issues);
 				return { status: 200, body: [] };
 			},
 		],
