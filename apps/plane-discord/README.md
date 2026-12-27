@@ -396,7 +396,8 @@ What the person in Discord sees:
   duplicate also links what it repeats, unless this server may not see that item or Plane refuses to show it. A snoozed
   request is not decided yet.
 - The decision carries no reason. Whoever triages gives it as a comment on the request, which comes into the thread.
-  Where the request has no thread, its comments are not repeated in the channel.
+  Where the request has no thread, its comments are not repeated there. As for any work item, a comment that mentions
+  the bot is still posted in the channels mapped for its `mention` events, and a person mentioned in a comment gets a DM.
 - `/plane KEY` shows the request without a state (`—`) before the decision, and also after a decline or a duplicate.
 
 The service asks Plane about the waiting requests every five minutes and once at the start, at most 20 of a tenant in
@@ -422,12 +423,15 @@ Known limits:
 
 ### Turning it on in a running installation
 
-1. In the Plane App form tick **Intakes** Read and Write and save.
-2. Set `createIn: "intake"` in `tenants.json` and restart the service.
+1. Update the service to the release that adds `createIn` ([CHANGELOG.md](CHANGELOG.md) names it). The `:0.1` tag does
+   not reach that release, so change the tag of the image ([Image](#image)).
+2. In the Plane App form tick **Intakes** Read and Write and save.
+3. Set `createIn: "intake"` in `tenants.json` and restart the service.
 
-Keep this order. Without the two marks Plane issues this tenant no token at all (`400 invalid_scope`), so everything it
-does with Plane stops until they are ticked; a repeated consent does not help. With the marks no new consent is needed
-and `appInstallationId` stays the same. This was checked on the Commercial Edition v4.2.1 and not on Plane Cloud.
+Keep this order. A release without `createIn` does not start with the key in `tenants.json`, for any tenant. Without
+the two marks Plane issues this tenant no token at all (`400 invalid_scope`), so everything it does with Plane stops
+until they are ticked; a repeated consent does not help. With the marks no new consent is needed and
+`appInstallationId` stays the same. This was checked on the Commercial Edition v4.2.1 and not on Plane Cloud.
 
 ## Scripts
 
@@ -454,8 +458,10 @@ docker exec <container> bun scripts/list-channels.ts       # id, type, parent an
 - **Queue** is in memory: a restart drops the deliveries not sent within the 8 s of the stop. A send that gets no
   answer, a 429 that outlasts the waits Discord asks for, or a 5xx is tried three more times (after 1, 5 and
   30 seconds) and then dropped with `job.dropped`: a Discord outage longer than that loses the message. Any
-  refusal not described here or under thread sync drops it at once. A Discord form open in a modal is also in memory;
-  after a restart it answers "The form has expired, run the command again.", and the command is run again.
+  refusal not described here or under thread sync drops it at once. The decision on a request in Intake is not lost
+  with its delivery: the request stays on record until the decision is sent or reported as `intake.undelivered`, so a
+  later round queues it again ([Requests in Intake](#requests-in-intake)). A Discord form open in a modal is also in
+  memory; after a restart it answers "The form has expired, run the command again.", and the command is run again.
 - **Retries do not post twice.** Discord may have done the work of an attempt whose answer was lost. A DM, a message
   into a text channel and a message into an existing forum post carry a nonce, by which Discord drops a repeat for a
   few minutes. A new forum post takes no nonce: the retry looks for it among the server's active threads (made by the
