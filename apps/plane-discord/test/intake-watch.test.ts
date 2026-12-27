@@ -319,6 +319,54 @@ describe('where the decision goes', () => {
 			]);
 		});
 
+	for (const [what, code] of [
+		['locked', 160005],
+		['archived', 50083],
+	] as const) {
+		test(`a thread that is ${what} keeps its binding, and the message is answered`, async () => {
+			const { w, request } = await accepted();
+			w.bind(request.workItemId);
+			w.discord.failOnce.set('sendMessage', discordError(400, code));
+			await w.tell();
+			expect(w.told()).toEqual([
+				[THREAD, TEXT, null],
+				[MAPPED, TEXT, MSG],
+			]);
+			expect(w.links.ofItem('initech', request.workItemId)).toHaveLength(1);
+			expect(w.rows()).toEqual([]);
+			expect(w.events('intake.undelivered')).toEqual([]);
+		});
+
+		// By the code, whatever the status: a 403 with it is told as locked too.
+		for (const status of [400, 403])
+			test(`a place of the reply that is ${what} (${status}) closes the row, once`, async () => {
+				const { w, request } = await accepted();
+				w.discord.failures.set('sendMessage', discordError(status, code));
+				await w.tell();
+				await w.tell();
+				expect(w.told()).toHaveLength(1);
+				expect(w.rows()).toEqual([]);
+				expect(w.events('intake.undelivered')).toMatchObject([
+					{ level: 'warn', item: request.workItemId, channel: MAPPED, reason: 'locked' },
+				]);
+			});
+	}
+
+	for (const [where, bound] of [
+		['the thread', true],
+		['the reply', false],
+	] as const)
+		test(`another refusal of ${where} leaves the row`, async () => {
+			const { w, request } = await accepted();
+			if (bound) w.bind(request.workItemId);
+			w.discord.failures.set('sendMessage', discordError(400, 50035));
+			await w.round();
+			await expect(w.jobs[0]!.run()).rejects.toThrow('50035');
+			expect(w.told()).toHaveLength(1);
+			expect(w.rows()).toEqual([request.workItemId]);
+			expect(w.events('intake.undelivered')).toEqual([]);
+		});
+
 	test('a reply Discord did not answer for leaves the row', async () => {
 		const { w, request } = await accepted();
 		w.discord.failOnce.set('sendMessage', discordError(500));

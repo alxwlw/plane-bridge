@@ -44,6 +44,8 @@ export const DISCORD_ERR = {
 	UNKNOWN_CHANNEL: 10003,
 	MISSING_PERMISSIONS: 50013,
 	UNKNOWN_WEBHOOK: 10015,
+	THREAD_LOCKED: 160005,
+	THREAD_ARCHIVED: 50083,
 } as const;
 
 /** What a refusal means to a caller. */

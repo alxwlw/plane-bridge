@@ -8,7 +8,7 @@ import { isRetryable } from '@alxwlw/plane-kit/queue';
 
 import { usesIntake } from './config.ts';
 import { mdLabel } from './discord/ix-common.ts';
-import { deliveryNonce, type DiscordApi, DiscordApiError } from './discord/rest.ts';
+import { deliveryNonce, DISCORD_ERR, type DiscordApi, DiscordApiError } from './discord/rest.ts';
 import { messages } from './i18n.ts';
 import type { FiledRequest, IntakeRequests } from './intake-requests.ts';
 import type { SeenWorkItem, TenantRuntime } from './runtime.ts';
@@ -17,6 +17,19 @@ import type { VisibleProject } from './visibility.ts';
 
 /** How many requests of a tenant one round asks about. */
 const PER_ROUND = 20;
+
+const LOCKED_CODES: ReadonlySet<number> = new Set([
+	DISCORD_ERR.THREAD_LOCKED,
+	DISCORD_ERR.THREAD_ARCHIVED,
+]);
+
+/** Why the place itself takes no message; null: any other failure. */
+function placeRefusal(error: unknown): 'locked' | 'no_channel' | 'no_access' | null {
+	if (!(error instanceof DiscordApiError)) return null;
+	// Discord does not document the HTTP status of these two codes: they are read whatever the status is.
+	if (error.code !== null && LOCKED_CODES.has(error.code)) return 'locked';
+	return error.reason === 'no_channel' || error.reason === 'no_access' ? error.reason : null;
+}
 
 /** One round over the requests that wait for a decision. A round that starts while another runs does nothing. */
 export function createIntakeWatch(deps: {
@@ -70,20 +83,16 @@ export function createIntakeWatch(deps: {
 				await discord.sendMessage(link.threadId, message);
 				return;
 			} catch (error) {
-				// A thread that only refuses the bot keeps its binding; the message is answered in both cases.
-				const gone = links.dropIfGone(link, error);
-				if (!gone && !(error instanceof DiscordApiError && error.reason === 'no_access'))
-					throw error;
+				// A thread that is gone loses its binding, one that only refuses keeps it; the message is answered in both cases.
+				links.dropIfGone(link, error);
+				if (placeRefusal(error) === null) throw error;
 			}
 		}
 		try {
 			await discord.sendMessage(request.channelId, { ...message, replyTo: request.messageId });
 		} catch (error) {
-			if (
-				!(error instanceof DiscordApiError) ||
-				(error.reason !== 'no_channel' && error.reason !== 'no_access')
-			)
-				throw error;
+			const reason = placeRefusal(error);
+			if (reason === null) throw error;
 			log({
 				event: 'intake.undelivered',
 				level: 'warn',
@@ -91,7 +100,7 @@ export function createIntakeWatch(deps: {
 				item: request.workItemId,
 				channel: request.channelId,
 				message: request.messageId,
-				reason: error.reason,
+				reason,
 			});
 		}
 	}
