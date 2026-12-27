@@ -1,2 +1,96 @@
 // What the rest of the service, and its scripts, see of the weekly report.
-export { isMonday, isTimeZone, weekOf } from './week.ts';
+import { type Fetch, installationHttp, PlaneAuthError } from '@alxwlw/plane-app';
+import { PlaneApiError, planeFailure } from '@alxwlw/plane-app/http';
+import { failure, type Log } from '@alxwlw/plane-kit/log';
+import { SlidingWindow } from '@alxwlw/plane-kit/rate';
+
+import type { ServiceConfig, Tenant } from '../config.ts';
+import { changed } from '../watchdog.ts';
+import { REPORT_SCOPES, ReportClient, type ReportPlane } from './client.ts';
+import type { ReportDeps } from './collect.ts';
+import { publishReport, ReportRefused } from './publish.ts';
+import { dueWeek } from './week.ts';
+
+export type { ReportPlane } from './client.ts';
+export { buildReport, type BuiltReport } from './collect.ts';
+export { dueWeek, isMonday, isTimeZone, type Week, weekOf } from './week.ts';
+export { publishReport, type ReportDeps, ReportRefused };
+
+/**
+ * Pages of 100 rows. `GET /pages/` lists every page of the workspace, and the items of a large project are long lists
+ * too: the default of 50 pages is too few. A list longer than this one throws, for an unread list must not be taken for
+ * "no page of the week".
+ */
+const MAX_PAGES = 1000;
+
+/** The client of a tenant's report: its own token, REPORT_SCOPES and 300 requests per minute. */
+export function reportPlaneOf(
+	config: ServiceConfig,
+	tenant: Tenant,
+	deps: { fetch?: Fetch; now: () => number },
+): ReportPlane {
+	const http = installationHttp({
+		planeUrl: config.planeUrl,
+		tenant,
+		scopes: REPORT_SCOPES,
+		fetch: deps.fetch,
+		now: deps.now,
+		limiter: new SlidingWindow({ max: 300, windowMs: 60_000 }),
+		maxPages: MAX_PAGES,
+	});
+	return new ReportClient(http, tenant.auth.appInstallationId);
+}
+
+/** The fields of a `report.failed` line: none of them holds a title, a name, a path or an id. */
+function whyFailed(error: unknown) {
+	if (error instanceof ReportRefused) return { reason: error.reason };
+	if (error instanceof PlaneApiError) return planeFailure(error);
+	if (error instanceof PlaneAuthError) return { status: error.status };
+	return failure(error);
+}
+
+/** One round over the tenants that have a report. A round that starts while another runs does nothing. */
+export function createReportRound(deps: {
+	reports: readonly ReportDeps[];
+	log: Log;
+	now: () => number;
+}): () => Promise<void> {
+	const { log } = deps;
+	/** tenant → the last week whose page is there. The truth is in Plane: a restart asks it once. */
+	const done = new Map<string, string>();
+	/** tenant → the last try made its page or found it. */
+	const healthy = new Map<string, boolean>();
+	let running = false;
+
+	async function turn(report: ReportDeps): Promise<void> {
+		const { id: tenant, weeklyReport } = report.tenant;
+		const week = dueWeek(deps.now(), weeklyReport.timeZone);
+		const { monday } = week;
+		if (monday < weeklyReport.from || done.get(tenant) === monday) return;
+		const lines = {
+			bad: { event: 'report.failed', level: 'error', tenant, week: monday },
+			good: { event: 'report.recovered', tenant, week: monday },
+		} as const;
+		try {
+			const { kind, pageId, items } = await publishReport(report, week);
+			done.set(tenant, monday);
+			changed({ log }, healthy, tenant, true, lines);
+			if (kind === 'created') log({ event: 'report.created', tenant, week: monday, items, pageId });
+		} catch (error) {
+			changed({ log }, healthy, tenant, false, {
+				...lines,
+				bad: { ...lines.bad, ...whyFailed(error) },
+			});
+		}
+	}
+
+	return async () => {
+		if (running) return;
+		running = true;
+		try {
+			for (const report of deps.reports) await turn(report);
+		} finally {
+			running = false;
+		}
+	};
+}

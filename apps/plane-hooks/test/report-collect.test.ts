@@ -1,0 +1,175 @@
+import { PlaneApiError } from '@alxwlw/plane-app/http';
+import { spy } from '@alxwlw/plane-fake';
+import { describe, expect, spyOn, test } from 'bun:test';
+
+import { REPORT_SCOPES } from '../src/report/client.ts';
+import { buildReport, publishReport, reportPlaneOf } from '../src/report/index.ts';
+import { serviceConfigOf, tenantOf } from './config-fixture.ts';
+import {
+	addItem,
+	BEFORE,
+	reportClient,
+	reportDeps,
+	reportServer,
+	reportTenant,
+	WEEK,
+} from './report-world.ts';
+
+/** The ids of the items whose `what` was read, sorted. */
+const readOf = (calls: readonly string[], what: 'activities' | 'comments') =>
+	calls.flatMap((call) => new RegExp(`/work-items/([^/]+)/${what}/$`).exec(call)?.[1] ?? []).sort();
+
+const failure = (status: number) => new PlaneApiError(status, 'GET', 'FAKE');
+
+describe('buildReport', () => {
+	test('reads the history and the comments of exactly the items that need them', async () => {
+		const server = reportServer();
+		const quiet = { created_at: BEFORE, last_activity_at: BEFORE };
+		const needed = [
+			addItem(server),
+			addItem(server, { ...quiet, state: 'doing' }),
+			addItem(server, { ...quiet, state: 'todo', assignees: ['someone'] }),
+			addItem(server, { created_at: '2027-01-04T01:00:00Z', last_activity_at: null }),
+		].map((item) => item.id);
+		addItem(server, { ...quiet, state: 'todo' });
+		addItem(server, quiet);
+		const { plane, calls } = reportClient(server);
+
+		const built = await buildReport(reportDeps(plane).deps, WEEK);
+
+		expect(readOf(calls, 'activities')).toEqual(needed.sort());
+		expect(readOf(calls, 'comments')).toEqual(needed);
+		expect(built.items).toBe(6);
+	});
+
+	test('the page is made of the week, the tenant and the workspace', async () => {
+		const server = reportServer();
+		addItem(server, { name: 'Ship the thing' });
+		const { plane } = reportClient(server);
+		const tenant = reportTenant({ incidents: null, locale: 'en' }, { timeZone: 'Europe/Berlin' });
+
+		const built = await buildReport(reportDeps(plane, { tenant }).deps, WEEK);
+
+		expect(built.title).toBe('Week 2026-12-28 – 2027-01-03');
+		expect(built.digest.week).toEqual(WEEK);
+		expect(built.html).toContain('href="https://plane.example.com/example-ws/browse/APP-1/"');
+		expect(built.html).toContain('Ship the thing');
+		// 06:00 UTC, the time of the build, in the zone of the tenant.
+		expect(built.html).toContain('Built 2027-01-04 07:00');
+	});
+
+	test('the closed items of the incident project are counted, not listed', async () => {
+		const server = reportServer();
+		addItem(server, { name: 'An alert' });
+		const { plane } = reportClient(server);
+		const tenant = reportTenant({ incidents: { project: 'APP', priority: {}, labels: [] } });
+
+		const built = await buildReport(reportDeps(plane, { tenant }).deps, WEEK);
+
+		expect(built.digest.projects[0]?.closed).toHaveLength(1);
+		expect(built.html).not.toContain('<h3>APP');
+	});
+
+	test('a read that fails twice with 503 is repeated and the report is built', async () => {
+		const server = reportServer();
+		addItem(server);
+		const { plane } = reportClient(server);
+		const spied = spy(plane);
+		spied.failNext('history', failure(503));
+		spied.failNext('history', failure(503));
+		const { deps, sleeps } = reportDeps(plane);
+
+		const built = await buildReport(deps, WEEK);
+
+		expect(built.digest.projects[0]?.closed).toHaveLength(1);
+		expect(sleeps).toEqual([1000, 5000]);
+	});
+
+	test('a final refusal of one history cancels the build and starts no more reads', async () => {
+		const server = reportServer();
+		for (let i = 0; i < 20; i++) addItem(server);
+		const { plane, calls } = reportClient(server);
+		const spied = spy(plane);
+		const refused = failure(403);
+		spied.failNext('history', refused);
+		const { deps, sleeps } = reportDeps(plane);
+
+		await expect(publishReport(deps, WEEK)).rejects.toBe(refused);
+
+		expect(server.pages.size).toBe(0);
+		expect(spied.calls).not.toContain('createPage');
+		// Those already started end; 40 reads were due.
+		expect(readOf(calls, 'activities').length + readOf(calls, 'comments').length).toBeLessThan(6);
+		expect(sleeps).toEqual([]);
+	});
+
+	test('a project the bot is refused cancels the build', async () => {
+		const server = reportServer();
+		addItem(server);
+		server.forbidden.add('p1');
+		const { plane } = reportClient(server);
+
+		await expect(publishReport(reportDeps(plane).deps, WEEK)).rejects.toMatchObject({
+			status: 403,
+		});
+		expect(server.pages.size).toBe(0);
+	});
+
+	test('no more than five requests of a build are in flight', async () => {
+		const server = reportServer();
+		for (let i = 0; i < 20; i++) addItem(server);
+		const { plane, peak } = reportClient(server);
+
+		await buildReport(reportDeps(plane).deps, WEEK);
+
+		expect(peak.most).toBe(5);
+	});
+});
+
+/** A Plane whose list of pages has `pages` pages; `calls` are the requests of the API, `tokens` the scopes asked. */
+function pagedPlane(pages: number) {
+	const calls: string[] = [];
+	const tokens: string[] = [];
+	const fetch = async (input: string, init: RequestInit): Promise<Response> => {
+		const url = new URL(input);
+		if (url.pathname === '/auth/o/token/') {
+			tokens.push(new URLSearchParams(String(init.body)).get('scope') ?? '');
+			return Response.json({ access_token: 't', expires_in: 36_000 });
+		}
+		calls.push(url.pathname);
+		const page = calls.length;
+		return Response.json({ results: [], next_page_results: page < pages, next_cursor: `c${page}` });
+	};
+	const config = serviceConfigOf([tenantOf()]);
+	const plane = reportPlaneOf(config, tenantOf(), { fetch, now: () => 0 });
+	return { plane, calls, tokens };
+}
+
+describe('reportPlaneOf', () => {
+	test('asks a token with the scopes of the report and reads a long list of pages', async () => {
+		const { plane, calls, tokens } = pagedPlane(120);
+
+		expect(await plane.findPages('collection', 'title')).toEqual([]);
+
+		expect(calls).toHaveLength(120);
+		expect(calls[0]).toBe('/api/v1/workspaces/example-ws/pages/');
+		expect(tokens).toEqual([REPORT_SCOPES.join(' ')]);
+	});
+
+	test('sends 300 requests in a minute and holds the next', async () => {
+		const held = Promise.withResolvers<number>();
+		const sleep = spyOn(Bun, 'sleep').mockImplementation((ms) => {
+			held.resolve(Number(ms));
+			return new Promise<void>(() => {});
+		});
+		try {
+			const { plane, calls } = pagedPlane(Number.POSITIVE_INFINITY);
+			const reading = plane.findPages('collection', 'title');
+			const wait = await Promise.race([held.promise, reading.then(() => 0)]);
+			expect(calls).toHaveLength(300);
+			expect(wait).toBeGreaterThan(50_000);
+		} finally {
+			sleep.mockRestore();
+		}
+	});
+});

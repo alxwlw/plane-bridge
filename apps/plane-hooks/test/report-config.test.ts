@@ -53,7 +53,11 @@ describe('weeklyReport', () => {
 	});
 
 	test('ids are taken in lower case', () => {
-		const upper = { ...FULL, collection: COLLECTION.toUpperCase(), readers: [READER.toUpperCase()] };
+		const upper = {
+			...FULL,
+			collection: COLLECTION.toUpperCase(),
+			readers: [READER.toUpperCase()],
+		};
 		expect(load(upper).tenants[0]?.weeklyReport).toMatchObject({
 			collection: COLLECTION,
 			readers: [READER],
@@ -66,7 +70,12 @@ describe('weeklyReport', () => {
 		['from that is no date', { from: '2026-02-30' }, '.from', monday],
 		['an unknown zone', { timeZone: 'Europe/Nowhere' }, '.timeZone', 'must be an IANA time zone'],
 		['no readers', { readers: [] }, '.readers', 'must list at least one reader'],
-		['a reader twice', { readers: [READER, READER.toUpperCase()] }, '.readers[1]', 'is a duplicate'],
+		[
+			'a reader twice',
+			{ readers: [READER, READER.toUpperCase()] },
+			'.readers[1]',
+			'is a duplicate',
+		],
 		['a reader that is no uuid', { readers: ['someone'] }, '.readers[0]', 'must be a UUID'],
 		['a collection that is no uuid', { collection: 'reports' }, '.collection', 'must be a UUID'],
 		['an extra key', { weekly: true }, '.weekly', 'is not a known key'],

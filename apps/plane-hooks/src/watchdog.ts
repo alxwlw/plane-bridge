@@ -100,7 +100,7 @@ export async function checkHealth(deps: {
 }
 
 /** Logs `bad` when the state turns bad (or is bad on the first check), `good` when it turns good again. */
-function changed<K>(
+export function changed<K>(
 	deps: { log: Log },
 	map: Map<K, boolean>,
 	key: K,
