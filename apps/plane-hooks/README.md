@@ -607,8 +607,7 @@ Everyone who has the collection: nothing else keeps a page private. Before it cr
 collection is private, that Plane lists its owner among its members (else the list is not whole) and that every member
 is listed in `readers` or is the bot; if not, there is no page and `report.failed` says why. It cannot take anything
 back: **a member added to the collection later sees the older pages too**, and the hub only stops filing new ones. The
-page lists work items of every project the bot sees, also of projects a reader of the collection may not be a member
-of.
+page lists work items of every project the bot sees, also those a reader is not a member of.
 
 ### The key
 
@@ -670,6 +669,7 @@ The command prints `created <address of the page>`, or `exists <address>` when a
 is there. **To build a week again, archive its page and run the command.** `--dry-run` prints the HTML and the numbers
 (`closed`, `cancelled`, `created`, `started`, `items`), titles and names included, and writes nothing. It exits 0, 1
 when no page could be made (`failed:` and the reason, as in the log) and 2 on bad usage or a week that is not over.
+
 ## State
 
 One SQLite file (`PLANE_HOOKS_DB`, `/data` on a named volume — the image hands `/data` to the `bun` user):
