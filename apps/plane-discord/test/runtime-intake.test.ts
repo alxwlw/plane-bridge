@@ -1,4 +1,5 @@
 // A request of Intake as the runtime reads it, and the token scopes of the assembled service.
+import { PlaneAuthError } from '@alxwlw/plane-app';
 import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
@@ -105,6 +106,14 @@ describe('read of a request', () => {
 		expect(calls).toEqual(['getWorkItem']);
 	});
 
+	test('a 404 of the token endpoint is no answer about the item: thrown as it is', async () => {
+		const { rt, plane, calls, project } = world();
+		const refused = new PlaneAuthError(404);
+		plane.failNext('getWorkItem', refused);
+		await expect(rt.read(project, 'asked')).rejects.toBe(refused);
+		expect(calls).toEqual(['getWorkItem']);
+	});
+
 	test('a request with a hidden label is null to read, item and request', async () => {
 		const { rt, request, project } = world({ hiddenLabels });
 		request('secret', 3, [SECRET_LABEL]);
@@ -158,6 +167,13 @@ describe('request', () => {
 	test('no record, and a refusal of the item other than 404 is thrown', async () => {
 		const { rt, project } = world();
 		expect((await failureOf(rt.request(project, 'gone'))).status).toBe(403);
+	});
+
+	test('no record, and a 404 of the token endpoint is thrown, not taken for no item', async () => {
+		const { rt, plane, project } = world();
+		const refused = new PlaneAuthError(404);
+		plane.failNext('getWorkItem', refused);
+		await expect(rt.request(project, 'gone')).rejects.toBe(refused);
 	});
 
 	test('no record, and the item that reads carries a hidden label: null', async () => {
