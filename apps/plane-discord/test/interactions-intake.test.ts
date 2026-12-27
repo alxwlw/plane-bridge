@@ -65,10 +65,9 @@ function holdFiling(w: World, error?: Error): () => void {
 	return () => gate.resolve();
 }
 
-/** Lets the deferred work run until `done`, or for a bounded number of turns of the event loop. */
+/** Lets the deferred work run until `done`; the timeout of the test runner is the only limit. */
 async function until(done: () => boolean): Promise<void> {
-	for (let turn = 0; turn < 100_000 && !done(); turn++)
-		await new Promise<void>((resolve) => setImmediate(resolve));
+	while (!done()) await new Promise<void>((resolve) => setImmediate(resolve));
 }
 
 /** Two forms of one message, both sent while the first filing is still running. */
