@@ -134,6 +134,7 @@ test('intake: every row ✓, 15 scopes asked, the request is made, decided and r
 		`GET ${record}`,
 		'GET /projects/p1/work-items/item-9/',
 		'GET /work-items/DX-12/',
+		'GET /work-items/DX-12/',
 		`DELETE ${record}`,
 		`GET ${record}`,
 		'GET /work-items/DX-12/',
@@ -228,7 +229,7 @@ test('intake: without the identifier or the number there is no key, and nothing 
 		expect(sequence(plane).filter((c) => c.startsWith('GET /work-items/'))).toEqual([]);
 		for (const row of ['✗ read', '✗ after decline', '✗ cleanup']) expect(out).toContain(row);
 		expect(out).toMatch(
-			/✗ cleanup — .*by key (DX-\?|\?-12) not read, the key never found it, left: work item item-9/,
+			/✗ cleanup — .*by key (DX-\?|\?-12) not read, the key did not find it before the removal, left: work item item-9/,
 		);
 		logs.length = 0;
 	}
@@ -299,7 +300,38 @@ test('intake: a key that never found the item does not show that it went', async
 	const plane = intakePlane({ 'GET /work-items/DX-12/': { status: 404 } });
 	expect(await intake(plane)).toBe(1);
 	expect(logs.join('\n')).toContain(
-		'✗ cleanup — DELETE → 204, then record 404, by key DX-12 404, the key never found it, left: work item item-9',
+		'✗ cleanup — DELETE → 204, then record 404, by key DX-12 404, the key did not find it before the removal, left: work item item-9',
+	);
+});
+
+test('intake: a key that finds the item only while it is pending does not show that it went', async () => {
+	const plane = intakePlane();
+	let declined = false;
+	const loses = async (url: string, init?: RequestInit): Promise<Response> => {
+		declined ||= init?.method === 'PATCH';
+		return declined && url.endsWith('/work-items/DX-12/')
+			? new Response('{}', { status: 404 })
+			: plane.fetchFn(url, init);
+	};
+	expect(await main(['intake'], intakeEnv, loses)).toBe(1);
+	const out = logs.join('\n');
+	expect(out).toContain('✓ read — record 200 status=-2, item by id 404, by key DX-12 200');
+	expect(out).toContain(
+		'✗ cleanup — DELETE → 204, then record 404, by key DX-12 404, the key did not find it before the removal, left: work item item-9',
+	);
+});
+
+test('intake: the request is removed though the read by key before the removal throws', async () => {
+	const plane = intakePlane();
+	let reads = 0;
+	const drops = async (url: string, init?: RequestInit): Promise<Response> =>
+		url.endsWith('/work-items/DX-12/') && ++reads === 3
+			? Promise.reject(new TypeError('boom'))
+			: plane.fetchFn(url, init);
+	expect(await main(['intake'], intakeEnv, drops)).toBe(1);
+	expect(deletes(plane)).toEqual(['/projects/p1/intake-issues/item-9/']);
+	expect(logs.join('\n')).toContain(
+		'✗ cleanup — DELETE → 204, then record 404, by key DX-12 404, the key did not find it before the removal, left: work item item-9',
 	);
 });
 
