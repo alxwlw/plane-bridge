@@ -1,9 +1,9 @@
 # Weekly report
 
 With the `weeklyReport` key of a tenant the hub files one locked wiki page per finished week, by the bot, in one
-collection. The calls to Plane the week is made of were checked on the Commercial Edition v4.2.1, not a whole report
-built by the service, and nothing on Plane Cloud; the links of a page are built from `PLANE_HOOKS_PLANE_URL`, which on
-Plane Cloud is the API host and not the web address.
+collection. The calls to Plane the page is made of, those of the modules too, were checked on the Commercial Edition
+v4.2.1, not a whole report built by the service, and nothing on Plane Cloud; the links of a page are built from
+`PLANE_HOOKS_PLANE_URL`, which on Plane Cloud is the API host and not the web address.
 
 A week is Monday 00:00 to the next Monday 00:00 in the tenant's time zone. The page is in the tenant's `locale`:
 
