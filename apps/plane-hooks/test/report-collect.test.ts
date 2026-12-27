@@ -70,6 +70,20 @@ describe('buildReport', () => {
 		expect(built.html).not.toContain('<h3>APP');
 	});
 
+	test('an unmarked act of our own bot says Plane did not mark tokens that week', async () => {
+		const server = reportServer();
+		const byToken = { id: 't', kind: 'api_token' };
+		addItem(server, { created_via: byToken });
+		const { plane } = reportClient(server);
+		const marked = await buildReport(reportDeps(plane).deps, WEEK);
+		expect(marked.digest.marked).toBe(true);
+
+		addItem(server, { created_by: server.botId, created_via: null });
+		const unmarked = await buildReport(reportDeps(plane).deps, WEEK);
+
+		expect(unmarked.digest.marked).toBe(false);
+	});
+
 	test('a read that fails twice with 503 is repeated and the report is built', async () => {
 		const server = reportServer();
 		addItem(server);
