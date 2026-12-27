@@ -67,13 +67,25 @@ const digest = digestWith({
 			started: [
 				{ ...ref('APP-640'), staleDays: 16 },
 				{ ...ref('APP-641'), staleDays: null },
+				{ ...ref('APP-642'), staleDays: null },
 			],
 		}),
 		project('INC', {
 			closed: [{ ...ref('INC-7'), by: anna }],
 			cancelled: 4,
 			created: 20,
-			started: [{ ...ref('INC-9'), staleDays: null }],
+			started: [
+				{ ...ref('INC-9'), staleDays: null },
+				{ ...ref('INC-10'), staleDays: null },
+			],
+		}),
+		project('WEB', {
+			closed: [{ ...ref('WEB-12'), by: anna }],
+			created: 6,
+			started: [
+				{ ...ref('WEB-13'), staleDays: null },
+				{ ...ref('WEB-14'), staleDays: null },
+			],
 		}),
 	],
 	people: [
@@ -109,15 +121,26 @@ test('the whole page, section by section', () => {
 			'<h2>Итог</h2>',
 			table(
 				head,
-				row('td', 'APP · app', 2, 1, 12, 2),
-				row('td', 'INC · inc', 1, 4, 20, 1),
-				row('td', 'Всего', 3, 5, 32, 3),
+				row('td', 'APP · app', 2, 1, 12, 3),
+				row('td', 'INC · inc', 1, 4, 20, 2),
+				row('td', 'WEB · web', 1, 0, 6, 2),
+				row('td', 'Всего', 4, 5, 38, 7),
 			),
 			'<h2>Закрыто</h2>',
 			'<h3>APP · app</h3>',
 			li(`${t('APP-598')} — plane-hooks`, `${t('APP-617')} — Anna (через токен)`),
+			'<h3>WEB · web</h3>',
+			li(`${t('WEB-12')} — Anna`),
 			'<h2>В работе на конец недели</h2>',
-			li(`${t('APP-640')} — без движения 16 дней`, t('APP-641'), t('INC-9')),
+			li(
+				`${t('APP-640')} — без движения 16 дней`,
+				t('APP-641'),
+				t('APP-642'),
+				t('INC-9'),
+				t('INC-10'),
+				t('WEB-13'),
+				t('WEB-14'),
+			),
 			'<h2>Anna</h2>',
 			'<p>Закрыто: 2 · отменено: 1 · сменено состояний: 4 · комментариев: 3 · заведено: 5</p>',
 			li(
@@ -282,7 +305,7 @@ test('an English page has no Cyrillic but the titles of the work items', () => {
 			marked: false,
 			projects: [
 				...digest.projects,
-				project('WEB', { closed: [{ ...ref('WEB-1', 'Задача'), by: { ...anna, token: true } }] }),
+				project('OPS', { closed: [{ ...ref('OPS-1', 'Задача'), by: { ...anna, token: true } }] }),
 			],
 		},
 		{ ...opts, locale: 'en' },
