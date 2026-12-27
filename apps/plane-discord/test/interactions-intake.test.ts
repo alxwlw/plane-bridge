@@ -48,6 +48,33 @@ const filed = (w: World) => w.store.intakeRequests.due('initech', 10);
 /** The work items behind the requests Plane holds, in the order they were filed. */
 const requested = (w: World) => [...w.plane.server.intakes.keys()];
 
+/** Holds the first filing of a request until the returned call; it then fails with `error`, when one is given. */
+function holdFiling(w: World, error?: Error): () => void {
+	const gate = Promise.withResolvers<void>();
+	const real = w.plane.createIntakeItem.bind(w.plane);
+	let held = false;
+	w.plane.createIntakeItem = async (project, item) => {
+		if (!held) {
+			held = true;
+			await gate.promise;
+			if (error !== undefined) throw error;
+		}
+		return real(project, item);
+	};
+	return () => gate.resolve();
+}
+
+/** Two forms of one message, both sent while the first filing is still running. */
+async function sendTwice(w: World, error?: Error): Promise<void> {
+	const release = holdFiling(w, error);
+	const first = await open(w);
+	const second = await open(w);
+	await submitCreate(w, first.customId, { title: TITLE });
+	await submitCreate(w, second.customId, { title: TITLE });
+	release();
+	await w.settle();
+}
+
 describe('a channel that files into Intake', () => {
 	test('the message becomes a request, answered in its channel, threaded and put on record', async () => {
 		const w = await setup({ intake: true });
@@ -129,11 +156,7 @@ describe('a channel that files into Intake', () => {
 
 	test('two forms of one message sent together file one request', async () => {
 		const w = await setup({ intake: true });
-		const first = await open(w);
-		const second = await open(w);
-		await submitCreate(w, first.customId, { title: TITLE });
-		await submitCreate(w, second.customId, { title: TITLE });
-		await w.settle();
+		await sendTwice(w);
 		expect(requested(w)).toHaveLength(1);
 		expect(filed(w)).toHaveLength(1);
 		expect(answers(w)).toEqual([EXISTS]);
@@ -141,12 +164,7 @@ describe('a channel that files into Intake', () => {
 
 	test('a form that failed does not hold back the next one of the message', async () => {
 		const w = await setup({ intake: true });
-		w.plane.failNext('createIntakeItem');
-		const first = await open(w);
-		const second = await open(w);
-		await submitCreate(w, first.customId, { title: TITLE });
-		await submitCreate(w, second.customId, { title: TITLE });
-		await w.settle();
+		await sendTwice(w, new PlaneApiError(500, 'POST', '/intake-issues/'));
 		expect(requested(w)).toHaveLength(1);
 		expect(answers(w)).toEqual(['Не получилось: Plane ответил 500.']);
 		expect(replies(w)).toHaveLength(1);
