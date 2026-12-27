@@ -594,13 +594,12 @@ not see; edits of names, labels, links and relations are not counted. A page is 
 and assignees as of the time of its build.
 
 **By hand, through a token, services.** An action of a member who is not a bot is that person's: listed by item when
-Plane records no token or app for it (`created_via` is empty), and counted on a line "through a token" otherwise,
-which is what an agent working with the person's token looks like. An action Plane names nobody for is under `?`.
-Members that are bots, built-in automations among them, are services. So is `Plane` itself: a change of state recorded
-without the old state, as the auto-close of a project is, whoever Plane names for it. Plane began to record
-`created_via` in November 2026 and did not fill it in for older records. A week in which the hub's bot has an action
-without the mark, or in which people acted and no action carries it, is not split: everything a person did is counted
-as their own, and the page says so.
+Plane records no token or app for it (`created_via` is empty), and counted on a line "through a token" otherwise, as
+the acts of an agent with that token are. An action Plane names nobody for is under `?`. Members that are bots,
+built-in automations among them, are services. So is `Plane` itself: a change of state recorded without the old state,
+as the auto-close of a project is, whoever Plane names for it. Plane began to record `created_via` in November 2026 and
+did not fill it in for older records. A week in which the hub's bot has an action without the mark, or in which people
+acted and no action carries it, is not split: everything counts as a person's own, and the page says so.
 
 ### Who sees it
 
@@ -659,9 +658,9 @@ while its week is the last finished one. It is found by its title, which is in t
 after a week was filed and the next restart files a second page of that week. A missed older week needs the command.
 
 A build reads the history and the comments of every work item touched since the week began (so an older week costs
-more), of those in progress and of the assigned ones not started, at up to 300 requests per minute, and can take several
-minutes. A read that fails on a dropped connection, a 5xx or a 429 is repeated after 1, 5 and 30 s; a read that stays
-failed stops the whole build (there is no partial page), and the next look tries again.
+more), of those in progress and of the assigned ones not started, at up to 300 requests per minute, and can take
+several minutes. A read that fails on a dropped connection, a 5xx or a 429 is repeated after 1, 5 and 30 s; a read that
+stays failed stops the whole build (there is no partial page), and the next look tries again.
 
 ### By hand
 
@@ -671,7 +670,6 @@ The command prints `created <address of the page>`, or `exists <address>` when a
 is there. **To build a week again, archive its page and run the command.** `--dry-run` prints the HTML and the numbers
 (`closed`, `cancelled`, `created`, `started`, `items`), titles and names included, and writes nothing. It exits 0, 1
 when no page could be made (`failed:` and the reason, as in the log) and 2 on bad usage or a week that is not over.
-
 ## State
 
 One SQLite file (`PLANE_HOOKS_DB`, `/data` on a named volume — the image hands `/data` to the `bun` user):
