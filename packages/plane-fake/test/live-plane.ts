@@ -86,7 +86,7 @@ export class LivePlane {
 			});
 		server.addLabel({ project: this.road, name: `${JANE}: urgent` });
 		server.addModule({ project: this.road, name: `${JANE}: first quarter` });
-		server.addCollection({ name: `${JANE}: notes`, members: [this.jane] });
+		server.addCollection({ name: `${JANE}: notes`, owned_by_id: this.jane });
 	}
 
 	addProject(id: string, identifier: string, name: string): void {
@@ -190,7 +190,7 @@ export class LivePlane {
 			/^POST \/collections\/$/,
 			(_ids, body) => {
 				only(body, ['name', 'access']);
-				const row = { name: String(body.name), access: body.access as number, members: [this.me] };
+				const row = { name: String(body.name), access: body.access as number };
 				return { status: 201, body: this.server.addCollection(row) };
 			},
 		],

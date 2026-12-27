@@ -100,13 +100,21 @@ export type HistoryRow = {
 	created_at: string;
 	created_via: Via | null;
 };
-/** `access`: 0 is public, 1 private. `members`: ids of the members of the workspace. */
-export type CollectionRow = { id: string; name: string; access: number; members: string[] };
+/** `access`: 0 is public, 1 private. `members`: ids of the members of the workspace, as the list of them gives. */
+export type CollectionRow = {
+	id: string;
+	name: string;
+	access: number;
+	owned_by_id: string;
+	members: string[];
+};
 export type PageRow = {
 	id: string;
 	name: string;
 	description_html: string;
 	collection_id: string;
+	/** That of its collection when it was made: 0 is public, 1 private. */
+	access: number;
 	is_locked: boolean;
 	archived_at: string | null;
 	external_source: string | null;

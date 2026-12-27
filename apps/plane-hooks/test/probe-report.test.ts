@@ -22,6 +22,7 @@ type Page = {
 	name: string;
 	description_html: string;
 	external_id: string;
+	access?: number;
 	archived_at: string | null;
 };
 type Asked = {
@@ -69,21 +70,30 @@ function plane(instead: (asked: Asked) => Reply | 'lost' | undefined = () => und
 				],
 			};
 		if (path === '/collections/col-1/')
-			return { status: 200, body: { id: 'col-1', name: 'Jane', access: 1 } };
+			return scope.startsWith('client-two')
+				? { status: 404 }
+				: { status: 200, body: { id: 'col-1', name: 'Jane', access: 1, owned_by_id: 'u1' } };
 		if (path === '/collections/col-1/members/')
 			return { status: 200, body: [{ id: 'm', member: 'u1' }] };
-		if (path === '/collections/col-1/pages/')
-			return {
-				status: 200,
-				body: { results: [...pages.values()].map((page) => ({ page_collection_id: 'x', page })) },
-			};
+		if (path === '/collections/col-1/pages/') {
+			const results = [...pages.values()].map((page) => {
+				const { external_id: _mark, description_html: _html, ...shown } = page;
+				return { page_collection_id: 'x', page: shown };
+			});
+			return { status: 200, body: { results } };
+		}
 		if (path === '/pages/') {
 			const taken = [...pages.values()].find(
 				(p) => p.external_id === body?.external_id && p.archived_at === null,
 			);
 			if (taken) return { status: 409, body: { id: taken.id } };
 			const id = `page-${++next}`;
-			const made = { ...(body as Omit<Page, 'id' | 'archived_at'>), id, archived_at: null };
+			const made = {
+				access: 1,
+				...(body as Omit<Page, 'id' | 'archived_at'>),
+				id,
+				archived_at: null,
+			};
 			pages.set(id, made);
 			return { status: 201, body: made };
 		}
@@ -98,7 +108,7 @@ function plane(instead: (asked: Asked) => Reply | 'lost' | undefined = () => und
 			pages.delete(id);
 			return { status: 204 };
 		}
-		return scope.startsWith('client-two') ? { status: 403 } : { status: 200, body: page };
+		return scope.startsWith('client-two') ? { status: 404 } : { status: 200, body: page };
 	};
 	const fetch = async (input: string, init: RequestInit): Promise<Response> => {
 		const url = new URL(input);
@@ -198,13 +208,13 @@ describe('probe-report', () => {
 			'✓ history — 200, 1 records, with created_via: 1, fields: created_via,verb',
 			'✓ comments — 200, 0 records, with created_via: 0, fields: none',
 			'✓ members — 200, 2 members, bots: 1, is_bot: yes',
-			'✓ collection — 200, access: 1',
+			'✓ collection — 200, access: 1, owned_by_id is our bot: no',
 			'✓ collection members — 200, 1 members, fields: id,member',
-			'✓ create page — 201, id: page-1, is_locked: true',
+			'✓ create page — 201, id: page-1, is_locked: true, access: 1',
 			'✓ same external_id again — 409, id: the first',
-			'✓ find page — found: yes; row: page,page_collection_id, page: archived_at,collection_id,description_html,external_id,external_source,id,is_locked,name',
+			'✓ find page — found: yes; row: page,page_collection_id, page: access,archived_at,collection_id,external_source,id,is_locked,name',
 			'✓ find archived page — archive 204, found: yes, archived: yes, its external_id again: 201',
-			'✓ other bot reads the page — 403, our bot reads it: 200',
+			'✓ other bot reads the page — page 404, collection 404, our bot reads it: 200',
 			'✓ page with 700 links — 201, read 200: 45993 of 45993 characters, links 700 of 700',
 			'✓ cleanup — 3 of 3 pages deleted',
 		]);
@@ -229,6 +239,7 @@ describe('probe-report', () => {
 			['GET', '/collections/col-1/pages/'],
 			['GET', '/pages/page-1/'],
 			['GET', '/pages/page-1/'],
+			['GET', '/collections/col-1/'],
 			['POST', '/pages/page-1/archive/'],
 			['GET', '/collections/col-1/pages/'],
 			['GET', '/collections/col-1/pages/'],
@@ -325,8 +336,8 @@ describe('probe-report', () => {
 			}),
 		);
 		expect(got.failed.map((l) => l.slice(2))).toEqual([
-			'collection — 200, access: 0',
-			'other bot reads the page — 200, our bot reads it: 200',
+			'collection — 200, access: 0, owned_by_id: none',
+			'other bot reads the page — page 200, collection 200, our bot reads it: 200',
 		]);
 	});
 
@@ -475,13 +486,13 @@ describe('probe-report', () => {
 			'a collection without access',
 			page('/collections/col-1/'),
 			reply(200, {}),
-			'collection — 200, access: none',
+			'collection — 200, access: none, owned_by_id: none',
 		],
 		[
 			'a collection refused',
 			page('/collections/col-1/'),
 			reply(403, { access: 1 }),
-			'collection — 403, access: 1',
+			'collection — 403, access: 1, owned_by_id: none',
 		],
 		[
 			'no collection member',
@@ -548,7 +559,7 @@ describe('probe-report', () => {
 			plane((a) => (a.path === '/pages/' ? reply(403, { id: 'none' }) : undefined)),
 		);
 		expect(got.failed.map((l) => l.slice(2))).toEqual([
-			'create page — 403, id: none, is_locked: undefined',
+			'create page — 403, id: none, is_locked: undefined, access: undefined',
 			'same external_id again — 403, id: none',
 			'find page — no page',
 			'find archived page — no page',
@@ -577,21 +588,19 @@ describe('probe-report', () => {
 			return reply(200, { ...made, is_locked: true });
 		});
 		const ok = await probe(stub);
-		expect(ok.line('create page')).toBe('✗ create page — 200, id: p200, is_locked: true');
+		expect(ok.line('create page')).toBe(
+			'✗ create page — 200, id: p200, is_locked: true, access: undefined',
+		);
 		expect(removed(ok.asked)).toContain('/pages/p200/');
 		const open = await probe(
 			plane((a) => (a.path === '/pages/' ? reply(201, { id: 'x' }) : undefined)),
 		);
-		expect(open.line('create page')).toBe('✗ create page — 201, id: x, is_locked: undefined');
+		expect(open.line('create page')).toBe(
+			'✗ create page — 201, id: x, is_locked: undefined, access: undefined',
+		);
 	});
 
 	test('what the other bot, the search and the archive answer is said', async () => {
-		const gone = await probe(
-			plane((a) => (a.client === 'client-two' && a.method === 'GET' ? reply(404) : undefined)),
-		);
-		expect(gone.line('other bot reads the page')).toBe(
-			'✓ other bot reads the page — 404, our bot reads it: 200',
-		);
 		const blind = await probe(
 			plane((a) =>
 				a.client === 'client-one' && a.path === '/pages/page-1/' && a.method === 'GET'
@@ -600,7 +609,7 @@ describe('probe-report', () => {
 			),
 		);
 		expect(blind.line('other bot reads the page')).toBe(
-			'✗ other bot reads the page — 403, our bot reads it: 403',
+			'✗ other bot reads the page — page 404, collection 404, our bot reads it: 403',
 		);
 		const dropped = await probe(
 			plane((a) => (a.client === 'client-two' && a.method === 'GET' ? 'lost' : undefined)),
@@ -649,6 +658,50 @@ describe('probe-report', () => {
 		);
 		expect(lost.lines).toContain('LEFT: page page-1 (no answer (ECONNRESET))');
 		expect(lost.line('cleanup')).toContain('2 of 3');
+	});
+
+	test('a bot outside the collection is told 404 for the page and for the collection', async () => {
+		for (const [path, status, said] of [
+			['/pages/page-1/', 403, 'page 403, collection 404'],
+			['/pages/page-1/', 200, 'page 200, collection 404'],
+			['/collections/col-1/', 403, 'page 404, collection 403'],
+			['/collections/col-1/', 200, 'page 404, collection 200'],
+		] as const) {
+			const got = await probe(
+				plane((a) => (a.client === 'client-two' && a.path === path ? { status } : undefined)),
+			);
+			expect(got.failed.map((l) => l.slice(2))).toEqual([
+				`other bot reads the page — ${said}, our bot reads it: 200`,
+			]);
+		}
+	});
+
+	test('a page in the private collection that is not private is a failed row', async () => {
+		const got = await probe(
+			plane((a) =>
+				a.path === '/pages/' && a.method === 'POST'
+					? { status: 201, body: { id: 'x', is_locked: true, access: 0 } }
+					: undefined,
+			),
+		);
+		expect(got.line('create page')).toBe('✗ create page — 201, id: x, is_locked: true, access: 0');
+	});
+
+	test('the owner of the collection is said as ours or not, never by id', async () => {
+		const owned = (body: Record<string, unknown>) =>
+			plane((a) =>
+				a.path === '/collections/col-1/' && a.client === 'client-one'
+					? { status: 200, body }
+					: undefined,
+			);
+		const ours = await probe(owned({ access: 1, owned_by_id: 'bot-1' }));
+		expect(ours.line('collection')).toBe(
+			'✓ collection — 200, access: 1, owned_by_id is our bot: yes',
+		);
+		for (const owned_by_id of [undefined, '', 7]) {
+			const none = await probe(owned({ access: 1, owned_by_id }));
+			expect(none.line('collection')).toBe('✗ collection — 200, access: 1, owned_by_id: none');
+		}
 	});
 
 	test('a status Plane should not answer is named', async () => {

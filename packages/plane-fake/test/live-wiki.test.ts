@@ -72,6 +72,8 @@ describe('the stage of the report', () => {
 		]);
 		expect(plane.server.collections.get(id('shown'))?.access).toBe(0);
 		expect(plane.server.collections.get(id('hidden'))?.access).toBe(1);
+		const owned = plane.server.collections.get(id('hidden'));
+		expect([owned?.owned_by_id, owned?.members]).toEqual([plane.me, [plane.me]]);
 	});
 
 	test('nothing is made beside a collection of an earlier run', async () => {
@@ -216,7 +218,7 @@ describe('the stage of the report', () => {
 		const [tape] = [...tapes.values()];
 		const [history, collection, members, , pages] = tape!.exchanges.map((e) => e.answer) as [
 			{ results: Array<Record<string, unknown>> },
-			{ access: number },
+			{ access: number; owned_by_id: string },
 			Array<{ member: string }>,
 			unknown,
 			{ results: unknown[] },
@@ -225,7 +227,7 @@ describe('the stage of the report', () => {
 			['created', null],
 			['updated', 'state'],
 		]);
-		expect(collection.access).toBe(1);
+		expect([collection.access, collection.owned_by_id]).toEqual([1, tape!.world.me]);
 		expect(members.map((row) => row.member)).toEqual([tape!.world.me]);
 		expect(pages.results).toHaveLength(1);
 	});

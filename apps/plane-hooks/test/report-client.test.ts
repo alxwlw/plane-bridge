@@ -208,24 +208,32 @@ describe('ReportClient', () => {
 		]);
 	});
 
-	test('a public collection is not private; a private one lists its members', async () => {
+	test('the owner is among those who have a collection, listed by Plane or not', async () => {
 		const { calls, client } = stub(
-			ok({ id: 'c1', access: 0 }),
-			ok([{ id: 'row-1', member: 'u1' }]),
-			ok({ id: 'c2', access: 1 }),
+			ok({ id: 'c1', access: 0, owned_by_id: 'u0' }),
+			ok([]),
+			ok({ id: 'c2', access: 1, owned_by_id: 'u9' }),
 			ok([
 				{ id: 'row-2', member: 'u2' },
-				{ id: 'row-3', member: 'u3' },
+				{ id: 'row-3', member: 'u9' },
 			]),
 		);
-		expect(await client.collection('c1')).toEqual({ private: false, members: ['u1'] });
-		expect(await client.collection('c2')).toEqual({ private: true, members: ['u2', 'u3'] });
+		expect(await client.collection('c1')).toEqual({ private: false, members: ['u0'] });
+		expect(await client.collection('c2')).toEqual({ private: true, members: ['u9', 'u2'] });
 		expect(calls.map((c) => c.path)).toEqual([
 			'/collections/c1/',
 			'/collections/c1/members/',
 			'/collections/c2/',
 			'/collections/c2/members/',
 		]);
+	});
+
+	test('a collection without its owner is an error, not an empty owner', async () => {
+		for (const owned_by_id of [undefined, null, '']) {
+			const { client } = stub(ok({ id: 'c1', access: 1, owned_by_id }), ok([]));
+			const failed = await client.collection('c1').then(() => null, String);
+			expect(failed).toContain('no string field "owned_by_id"');
+		}
 	});
 
 	test('no collection is null and asks for no members; a refusal is an error', async () => {
@@ -239,29 +247,32 @@ describe('ReportClient', () => {
 	});
 
 	test('a collection without an access is not taken for a private one', async () => {
-		const { client } = stub(ok({ id: 'c1' }), ok([]));
+		const { client } = stub(ok({ id: 'c1', owned_by_id: 'u1' }), ok([]));
 		const failed = await client.collection('c1').then(() => null, String);
 		expect(failed).toContain('no number field "access"');
 	});
 
-	test('a page of a week is found by its external id, else by its exact title', async () => {
+	test('a page of a week is found by its exact title', async () => {
 		const nested = (page: unknown) => ({ page_collection_id: 'pc', page });
 		const { calls, client } = stub(
 			rows(
-				nested({ id: 'a', name: 'other title', external_id: 'week-1', archived_at: null }),
-				nested({ id: 'b', name: 'the title', external_id: 'week-2', archived_at: null }),
-				nested({ id: 'c', name: 'the title', external_id: null, archived_at: null }),
-				{ id: 'd', name: 'x', external_id: 'week-1', archived_at: '2027-01-05T00:00:00Z' },
-				{ id: 'e', name: 'the title' },
-				{ id: 'f', name: 'the title and more' },
+				nested({ id: 'a', name: 'the title', archived_at: null }),
+				nested({ id: 'b', name: 'the title and more', archived_at: null }),
+				nested({ id: 'c', name: 'the title', archived_at: '2027-01-05T00:00:00Z' }),
+				nested({ id: 'd', name: '', archived_at: null }),
 			),
 		);
-		expect(await client.findPages('c1', 'week-1', 'the title')).toEqual([
+		expect(await client.findPages('c1', 'the title')).toEqual([
 			{ id: 'a', archived: false },
-			{ id: 'd', archived: true },
-			{ id: 'e', archived: false },
+			{ id: 'c', archived: true },
 		]);
 		expect(calls[0]?.path).toBe('/collections/c1/pages/');
+	});
+
+	test('a row of a collection without a page is an error, not a week without one', async () => {
+		const { client } = stub(rows({ page_collection_id: 'pc', name: 'the title' }));
+		const failed = await client.findPages('c1', 'the title').then(() => null, String);
+		expect(failed).toContain('no string field "id"');
 	});
 
 	test('a page is created locked, in the collection, marked as ours', async () => {

@@ -34,7 +34,11 @@ export type ReportItem = {
 /** One record of the history. `state`: the ids a change of state went between. */
 export type HistoryRecord = { at: string; by: By; state: { from: string; to: string } | null };
 export type ItemComment = { at: string; by: By };
-export type ReportCollection = { private: boolean; members: string[] };
+export type ReportCollection = {
+	private: boolean;
+	/** Everyone who has the collection, its owner included, each once. */
+	members: string[];
+};
 export type NewPage = { title: string; html: string; collection: string; externalId: string };
 
 export interface ReportPlane {
@@ -51,11 +55,7 @@ export interface ReportPlane {
 	/** null: Plane answers 404. */
 	collection(id: string): Promise<ReportCollection | null>;
 	/** Archived pages included. */
-	findPages(
-		collection: string,
-		externalId: string,
-		title: string,
-	): Promise<Array<{ id: string; archived: boolean }>>;
+	findPages(collection: string, title: string): Promise<Array<{ id: string; archived: boolean }>>;
 	/** Locked, in the collection, with `external_source: 'plane-hooks'`. */
 	createPage(page: NewPage): Promise<{ id: string }>;
 }
@@ -168,26 +168,23 @@ export class ReportClient implements ReportPlane {
 		if (status === 404) return null;
 		// 0 is a public collection; any other number is taken for a private one.
 		const isPrivate = num(body, 'access') !== 0;
+		// Plane does not list the owner among the members of every collection.
+		const owner = str(body, 'owned_by_id');
 		const members = await this.#http.listAll(path`/collections/${id}/members/`);
-		return { private: isPrivate, members: members.map((row) => str(row, 'member')) };
+		const all = new Set([owner, ...members.map((row) => str(row, 'member'))]);
+		return { private: isPrivate, members: [...all] };
 	}
 
 	async findPages(
 		collection: string,
-		externalId: string,
 		title: string,
 	): Promise<Array<{ id: string; archived: boolean }>> {
 		const rows = await this.#http.listAll(path`/collections/${collection}/pages/`);
-		return (
-			rows
-				// A row of this list may hold the page beside its place in the collection.
-				.map((row) => (isRecord(row.page) ? row.page : row))
-				// A list that shows no external_id is searched by the exact title.
-				.filter((page) =>
-					'external_id' in page ? page.external_id === externalId : page.name === title,
-				)
-				.map((page) => ({ id: str(page, 'id'), archived: optStr(page, 'archived_at') !== null }))
-		);
+		// A row holds the page beside its place in the collection; the list shows no external_id.
+		return rows
+			.map((row) => ({ page: row.page, id: str(row.page, 'id') }))
+			.filter(({ page }) => optStr(page, 'name') === title)
+			.map(({ page, id }) => ({ id, archived: optStr(page, 'archived_at') !== null }));
 	}
 
 	async createPage(page: NewPage): Promise<{ id: string }> {

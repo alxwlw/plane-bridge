@@ -8,7 +8,7 @@ function seeded(): PlaneServer {
 	server.addProject({ id: 'p', identifier: 'ENG' });
 	server.addState({ id: 'st-todo', project: 'p', name: 'Todo', group: 'unstarted' });
 	server.addState({ id: 'st-done', project: 'p', name: 'Done', group: 'completed' });
-	server.addCollection({ id: 'c1', name: 'open', access: 0, members: ['u1'] });
+	server.addCollection({ id: 'c1', name: 'open', access: 0, owned_by_id: 'u1' });
 	server.addCollection({ id: 'c2', name: 'closed', members: ['u2', 'u3'] });
 	return server;
 }
@@ -145,14 +145,18 @@ describe('the wiki', () => {
 	const PAGES = path`/pages/`;
 	const listed = (collection: string) => path`/collections/${collection}/pages/`;
 
-	test('a collection says its access, and its members beside it', async () => {
-		const http = seeded().http();
-		for (const [id, name, access, members] of [
-			['c1', 'open', 0, ['u1']],
-			['c2', 'closed', 1, ['u2', 'u3']],
+	test('a collection says its access and its owner, and lists its members beside it', async () => {
+		const server = seeded();
+		server.addCollection({ id: 'c3', name: 'own', owned_by_id: 'u9' });
+		const http = server.http();
+		for (const [id, name, access, owner, members] of [
+			['c1', 'open', 0, 'u1', []],
+			['c2', 'closed', 1, server.botId, ['u2', 'u3']],
+			// A private one lists its owner.
+			['c3', 'own', 1, 'u9', ['u9']],
 		] as const) {
 			const read = await http.request('GET', path`/collections/${id}/`);
-			expect(read.body).toEqual({ id, name, access });
+			expect(read.body).toEqual({ id, name, access, owned_by_id: owner });
 			const rows = await http.listAll(path`/collections/${id}/members/`);
 			expect(rows.map((row) => row.member)).toEqual([...members]);
 			expect(new Set(rows.map((row) => row.id)).size).toBe(members.length);
@@ -178,26 +182,34 @@ describe('the wiki', () => {
 		const made = await http.request('POST', PAGES, { body: page('c2', 'w1') });
 		expect(made.status).toBe(201);
 		const id = (made.body as { id: string }).id;
-		expect(server.pages.get(id)).toEqual({
+		const row = {
 			id,
 			name: 'page w1',
-			description_html: '<p>text</p>',
-			collection_id: 'c2',
+			access: 1,
 			is_locked: true,
 			archived_at: null,
+			owned_by: server.botId,
+		};
+		// The answer to the POST carries the mark and not the collection.
+		expect(made.body).toEqual({
+			...row,
+			description_html: '<p>text</p>',
 			external_source: 'src',
 			external_id: 'w1',
-			owned_by: server.botId,
 		});
+		expect(server.pages.get(id)?.collection_id).toBe('c2');
+		// A row of the list carries neither the mark nor the body.
 		expect(await http.listAll(listed('c2'))).toEqual([
 			{
 				page_collection_id: expect.any(String),
 				collection_id: 'c2',
 				parent_id: null,
-				page: server.pages.get(id),
+				page: { ...row, collection_id: 'c2' },
 			},
 		]);
 		expect(await http.listAll(listed('c1'))).toEqual([]);
+		const open = await http.request('POST', PAGES, { body: page('c1', 'w2') });
+		expect(open.body).toMatchObject({ access: 0 });
 	});
 
 	test('a taken external id is 409 with the page; an archived page frees it and stays listed', async () => {

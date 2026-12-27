@@ -418,7 +418,7 @@ describe('what the weekly report reads', () => {
 	const collection = `/collections/${label}/`;
 
 	test('the access of a read collection stays, and no other number does', () => {
-		const answer = { id: label, access: 1, sort_order: 7 };
+		const answer = { id: label, access: 1, owned_by_id: me, sort_order: 7 };
 		const raw = tapeOf(
 			step({ path: collection, answer }),
 			step({ path: `/collections/${label}/members/`, answer: [{ id: stranger, access: 2 }] }),
@@ -427,7 +427,7 @@ describe('what the weekly report reads', () => {
 		);
 		const tape = clean(raw, own, allow);
 		expect(tape.exchanges.map((e) => e.answer)).toEqual([
-			{ id: placeholder(5), access: 1, sort_order: 0 },
+			{ id: placeholder(5), access: 1, owned_by_id: placeholder(3), sort_order: 0 },
 			[{ id: placeholder(8), access: 0 }],
 			[{ id: placeholder(1), access: 0 }],
 			{ id: placeholder(5), access: 'text' },
@@ -436,6 +436,28 @@ describe('what the weekly report reads', () => {
 		const numbers = foreign(raw, allow).filter((found) => / \d+$/.test(found));
 		expect(numbers).toEqual(['sort_order 7', 'access 2', 'access 3']);
 		expect(foreign(raw, allow)).toContain('Jane Roe');
+	});
+
+	test('the access of a page stays: in the answer to its making, its read and the list', () => {
+		const made = { id: label, access: 1, is_locked: true, sort_order: 7 };
+		const raw = tapeOf(
+			step({ method: 'POST', path: '/pages/', status: 201, answer: made }),
+			step({ path: `/pages/${label}/`, answer: made }),
+			step({
+				path: `/collections/${label}/pages/`,
+				answer: page([{ page_collection_id: stranger, sort_order: 3, page: made }]),
+			}),
+		);
+		const tape = clean(raw, own, allow);
+		const kept = { id: placeholder(5), access: 1, is_locked: true, sort_order: 0 };
+		const [post, read, list] = tape.exchanges.map((e) => e.answer) as [
+			unknown,
+			unknown,
+			{ results: Array<{ page: unknown }> },
+		];
+		expect([post, read, list.results[0]?.page]).toEqual([kept, kept, kept]);
+		expect(foreign(tape, allow)).toEqual([]);
+		expect(foreign(raw, allow).filter((found) => found.startsWith('access '))).toEqual([]);
 	});
 
 	test('a read of a collection without a body, and an access elsewhere, are left to the rules', () => {

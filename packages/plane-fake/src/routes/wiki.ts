@@ -1,6 +1,6 @@
 // The wiki of a workspace: collections of pages. «plane-sdk» in the `Not recorded:` comments is the Python SDK of Plane,
 // its `api/collections/` and `models/`.
-import type { CollectionRow } from '../rows.ts';
+import type { CollectionRow, PageRow } from '../rows.ts';
 import { type Context, created, ok, page, PAGE_QUERY, Refused, type Route, text } from './route.ts';
 
 /** Not recorded: an unknown collection is 404, as the plan of the weekly report expects. */
@@ -10,14 +10,19 @@ function collectionOf({ server, params }: Context): CollectionRow {
 	return found;
 }
 
+/** A page without the fields an answer of Plane does not have. */
+const without = (row: PageRow, names: readonly string[]) =>
+	Object.fromEntries(Object.entries(row).filter(([name]) => !names.includes(name)));
+
 export const wikiRoutes: Route[] = [
 	{
 		method: 'GET',
 		path: '/collections/:collection/',
-		// Not recorded: `access` is 0 for a public collection (seen on a live Plane) and 1 for a private one (plane-sdk).
+		// Not recorded: `access` is 0 for a public collection and 1 for a private one, and the owner stands in `owned_by_id`
+		// (seen on a live Plane 2026-12-27).
 		handle: (context) => {
-			const { id, name, access } = collectionOf(context);
-			return ok({ id, name, access });
+			const row = collectionOf(context);
+			return ok({ id: row.id, name: row.name, access: row.access, owned_by_id: row.owned_by_id });
 		},
 	},
 	{
@@ -36,8 +41,8 @@ export const wikiRoutes: Route[] = [
 		method: 'GET',
 		path: '/collections/:collection/pages/',
 		query: PAGE_QUERY,
-		// Not recorded: a row is a place in the collection with the page inside (plane-sdk). Nor that an archived page is
-		// listed, and in what order.
+		// Not recorded: a row is a place in the collection with the page inside, which shows no `external_id` and no body
+		// (seen on a live Plane 2026-12-27). Nor that an archived page is listed, and in what order.
 		handle: (context) => {
 			const { id } = collectionOf(context);
 			const rows = [...context.server.pages.values()]
@@ -46,7 +51,7 @@ export const wikiRoutes: Route[] = [
 					page_collection_id: `place-${row.id}`,
 					collection_id: id,
 					parent_id: null,
-					page: row,
+					page: without(row, ['description_html', 'external_source', 'external_id']),
 				}));
 			return page(context.query, rows);
 		},
@@ -77,16 +82,16 @@ export const wikiRoutes: Route[] = [
 					row.archived_at === null,
 			);
 			if (taken !== undefined) throw new Refused(409, { id: taken.id });
-			return created(
-				server.addPage({
-					name: text(body.name) ?? '',
-					description_html: text(body.description_html) ?? '<p></p>',
-					collection_id: collection,
-					is_locked: body.is_locked === true,
-					external_source: source,
-					external_id: externalId,
-				}),
-			);
+			const made = server.addPage({
+				name: text(body.name) ?? '',
+				description_html: text(body.description_html) ?? '<p></p>',
+				collection_id: collection,
+				is_locked: body.is_locked === true,
+				external_source: source,
+				external_id: externalId,
+			});
+			// The answer does not name the collection: seen on a live Plane 2026-12-27.
+			return created(without(made, ['collection_id']));
 		},
 	},
 ];

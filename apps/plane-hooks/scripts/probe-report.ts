@@ -150,6 +150,8 @@ export async function run(
 	const call = callOf(http);
 	const client = new ReportClient(http, set.PLANE_HOOKS_PROBE_INSTALLATION_ID);
 	const collection = set.PLANE_HOOKS_PROBE_COLLECTION;
+	/** Asked by the row of the bot, compared with the owner of the collection. */
+	let botId: unknown;
 	/** The pages this run made: nothing else is removed. */
 	const made: string[] = [];
 	const stamp = new Date().toISOString();
@@ -191,7 +193,8 @@ export async function run(
 				base: 'origin',
 			});
 			const answered = Array.isArray(body) ? body[0] : body;
-			const bot = typeof fieldOf(answered, 'app_bot') === 'string';
+			botId = fieldOf(answered, 'app_bot');
+			const bot = typeof botId === 'string';
 			row('bot id', status === 200 && bot, `${status}, app_bot: ${yes(bot)}`);
 		});
 
@@ -275,10 +278,13 @@ export async function run(
 			const { status, body } = await call('GET', path`/collections/${collection}/`);
 			const access = fieldOf(body, 'access');
 			const closed = typeof access === 'number' && access !== 0;
+			// The id of a person is never printed.
+			const owner = fieldOf(body, 'owned_by_id');
+			const owned = typeof owner === 'string' && owner !== '';
 			row(
 				'collection',
-				status === 200 && closed,
-				`${status}, access: ${typeof access === 'number' ? access : 'none'}`,
+				status === 200 && closed && owned,
+				`${status}, access: ${typeof access === 'number' ? access : 'none'}, ${owned ? `owned_by_id is our bot: ${yes(owner === botId)}` : 'owned_by_id: none'}`,
 			);
 		});
 
@@ -298,10 +304,11 @@ export async function run(
 			const { status, body } = await create(title, externalId, sample);
 			first = status < 300 ? idIn(body) : null;
 			const locked = fieldOf(body, 'is_locked');
+			const access = fieldOf(body, 'access');
 			row(
 				'create page',
-				status === 201 && locked === true,
-				`${status}, id: ${first ?? 'none'}, is_locked: ${String(locked)}`,
+				status === 201 && locked === true && access === 1,
+				`${status}, id: ${first ?? 'none'}, is_locked: ${String(locked)}, access: ${String(access)}`,
 			);
 		});
 
@@ -314,7 +321,7 @@ export async function run(
 
 		/** Whether the client finds the first page, and how a row of the list looks. */
 		const look = async () => {
-			const found = await client.findPages(collection, externalId, title);
+			const found = await client.findPages(collection, title);
 			const { body } = await call('GET', path`/collections/${collection}/pages/`);
 			const [one] = rowsOf(body);
 			const page = fieldOf(one, 'page');
@@ -336,10 +343,13 @@ export async function run(
 			try {
 				const at = path`/pages/${first}/`;
 				const own = await call('GET', at);
-				const theirs = await callOf(httpOf(authOf('OTHER_', ['wiki.pages:read'])))('GET', at);
+				const theirs = callOf(httpOf(authOf('OTHER_', ['wiki.pages:read'])));
+				const page = await theirs('GET', at);
+				const around = await theirs('GET', path`/collections/${collection}/`);
+				// A bot outside a private collection is told there is no such thing.
 				other = {
-					ok: own.status === 200 && (theirs.status === 403 || theirs.status === 404),
-					detail: `${theirs.status}, our bot reads it: ${own.status}`,
+					ok: own.status === 200 && page.status === 404 && around.status === 404,
+					detail: `page ${page.status}, collection ${around.status}, our bot reads it: ${own.status}`,
 				};
 			} catch (error) {
 				other = { ok: false, detail: failure(error) };

@@ -159,7 +159,7 @@ export function staged(given: Given | undefined): { server: PlaneServer; world: 
 		if (item !== undefined) item.last_activity_at = at;
 	}
 	for (const { ref, access } of given?.collections ?? []) {
-		const row = { name: collectionName(ref), access: ACCESS[access], members: [ME] };
+		const row = { name: collectionName(ref), access: ACCESS[access] };
 		name(ref, server.addCollection(row));
 	}
 	for (const { ref, name: title, labels } of given?.requests ?? []) {

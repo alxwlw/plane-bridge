@@ -221,11 +221,18 @@ export class PlaneServer {
 		item.last_activity_at = at;
 	}
 
+	/**
+	 * A private one lists its owner among its members, a public one lists nobody. Not recorded: seen on a live Plane
+	 * 2026-12-27.
+	 */
 	addCollection(row: Partial<CollectionRow> & { name: string }): CollectionRow {
+		const access = row.access ?? 1;
+		const owner = row.owned_by_id ?? this.botId;
 		return keep(this.collections, {
-			access: 1,
-			members: [],
+			members: access === 0 ? [] : [owner],
 			...row,
+			access,
+			owned_by_id: owner,
 			id: row.id ?? this.nextId('n'),
 		});
 	}
@@ -233,6 +240,8 @@ export class PlaneServer {
 	addPage(row: Partial<PageRow> & { collection_id: string; name: string }): PageRow {
 		return keep(this.pages, {
 			description_html: '<p></p>',
+			// Not recorded: seen on a live Plane 2026-12-27, without asking for it.
+			access: this.collections.get(row.collection_id)?.access ?? 1,
 			is_locked: false,
 			archived_at: null,
 			external_source: null,

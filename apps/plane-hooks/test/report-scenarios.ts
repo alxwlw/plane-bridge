@@ -88,7 +88,8 @@ const collections: Scenario<ReportPlane> = {
 		],
 	},
 	async run(plane, w) {
-		// Not recorded: that the one who made a collection is its one member.
+		// The one who made a collection owns it: Plane lists the owner of a private one and nobody of an open one, and the
+		// client counts the owner in both.
 		expect(await plane.collection(idOf(w, 'report-open'))).toEqual({
 			private: false,
 			members: [w.me],
@@ -114,8 +115,8 @@ const pages: Scenario<ReportPlane> = {
 			collection,
 			externalId,
 		});
-		expect(await plane.findPages(collection, externalId, title)).toEqual([{ id, archived: false }]);
-		expect(await plane.findPages(collection, 'report-scenario-other', title)).toEqual([]);
+		expect(await plane.findPages(collection, title)).toEqual([{ id, archived: false }]);
+		expect(await plane.findPages(collection, 'Report: another week')).toEqual([]);
 	},
 };
 
