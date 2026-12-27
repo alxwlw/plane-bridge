@@ -71,8 +71,9 @@ helpers as functions outside the class, or as fields.
   is 404.
 - A label on the POST of a work item, or a state on its PATCH, that the project does not have is 400 and nothing is
   written. The work items of a module the project does not have are an empty page (both not recorded).
-- The work item of a request that is not accepted is not shown by id or by key (404), takes no edit, and is not in a
-  list or in the search; its comments, links and the lookup by `external_id` see it (not recorded).
+- The work item of a request that is not accepted is not shown by id (404), takes no edit, and is not in a list or in
+  the search; its comments, links and the lookup by `external_id` see it. The read by key shows it while the request has
+  no decision (pending or snoozed), and not after it is declined or a duplicate.
 - An archived work item of the project is not shown by id or by key (404) and is not in the list of work items or in
   the search. The lookup by `external_id` still finds it, and its comments, links and relations answer as those of an
   open one (not recorded).

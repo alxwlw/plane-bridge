@@ -7,7 +7,7 @@ import { created, ok, Refused, type Route, text } from './route.ts';
 
 /**
  * A request as Plane answers it: its work item beside it, `state` an object, labels and assignees ids.
- * Not recorded: the live list of requests of Commercial v4.1.0 had this shape (2026-12-27).
+ * Recorded in 'a request is filed into Intake'.
  */
 function answer(server: PlaneServer, row: IntakeRow, item: ItemRow): Record<string, unknown> {
 	const state = server.states.get(item.state);
@@ -28,13 +28,14 @@ export const intakeRoutes: Route[] = [
 		path: '/projects/:project/intake-issues/',
 		fields: ['issue'],
 		// A live Plane takes these of `issue` and drops any other silently; the fake refuses it, so that a client does not
-		// send what would be lost. Not recorded: (views/intake.py:202-217).
+		// send what would be lost. Read (live Commercial v4.2.1, 2026-12-27): `external_id` is dropped.
+		// Not recorded: which fields are taken (views/intake.py:202-217).
 		inside: { issue: ['name', 'description_html', 'priority'] },
 		handle: ({ server, params, body }) => {
 			const issue = (body.issue ?? {}) as Record<string, unknown>;
 			const name = text(issue.name);
-			// Not recorded: a request without a name is 400 (views/intake.py:157-158), and so is one for a project without
-			// Intake (views/intake.py:171-176).
+			// A project without Intake is 400: recorded in 'a request is filed into Intake'.
+			// Not recorded: so is a request without a name (views/intake.py:157-158).
 			if (!name || !server.projects.get(params.project)?.intake_view) throw new Refused(400);
 			const html = text(issue.description_html) ?? NO_DESCRIPTION;
 			const item = server.addRequest({
@@ -53,8 +54,9 @@ export const intakeRoutes: Route[] = [
 		handle: ({ server, params }) => {
 			const row = server.intakes.get(params.item);
 			const item = server.items.get(params.item);
-			// Not recorded: 404 for a request that is not there, one of a project without Intake, and one whose snooze has
-			// run out (views/intake.py:261-272,301).
+			// A request that is not there is 404: recorded in 'a request is filed into Intake'.
+			// Not recorded: so is one of a project without Intake, and one whose snooze has run out
+			// (views/intake.py:261-272,301).
 			if (
 				row === undefined ||
 				item === undefined ||

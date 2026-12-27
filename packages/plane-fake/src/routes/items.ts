@@ -30,14 +30,24 @@ export function listed(server: PlaneServer, project: string): ItemRow[] {
 }
 
 /**
- * Whether the work item is the one behind a request of Intake: in the state group `triage`. The routes of work items do
- * not show such a one, by id, by key, in a list or in the search, and do not edit it; its comments, links and the lookup
- * by `external_id` see it.
- * Not recorded: (Community source, api/views/issue.py:283,434,634,836,2491 read `Issue.issue_objects`, which leaves
- * triage out; :380,1464,1558 read `Issue.objects`). Hidden by id is 404, as an archived one.
+ * Whether the work item is the one behind a request of Intake: in the state group `triage`. The read by id, the list and
+ * the search do not show such a one, and it is not edited; its comments, links and the lookup by `external_id` see it.
+ * Hidden by id is 404: recorded in 'a request is filed into Intake', as its comments are.
+ * Not recorded: the list, the search, the edit and the lookup (Community source, api/views/issue.py:434,836,2491 read
+ * `Issue.issue_objects`, which leaves triage out; :380,1464,1558 read `Issue.objects`).
  */
 function inTriage(server: PlaneServer, item: ItemRow): boolean {
 	return server.states.get(item.state)?.group === 'triage';
+}
+
+/**
+ * Whether the read by key shows the work item: unlike the read by id, it shows that of a request with no decision yet.
+ * Read (live Commercial v4.2.1, 2026-12-27): a pending request is 200 by key, where the Community source hides it.
+ * Not recorded: that a snoozed one is shown too, as no decision, and that a declined and a duplicate one are not.
+ */
+function shownByKey(server: PlaneServer, item: ItemRow): boolean {
+	const status = server.intakes.get(item.id)?.status;
+	return !inTriage(server, item) || status === -2 || status === 0;
 }
 
 /** `description_html` of a work item made without one: recorded in 'a work item is read by key'. */
@@ -48,7 +58,7 @@ export const NO_DESCRIPTION = '<p></p>';
  * whole work item'). An archived one is not there (recorded in 'a work item is read by key').
  */
 function detail(server: PlaneServer, item: ItemRow): Record<string, unknown> {
-	if (item.archived_at !== null || inTriage(server, item)) throw new Refused(404);
+	if (item.archived_at !== null) throw new Refused(404);
 	const made = [...server.labels.keys()];
 	return {
 		...item,
@@ -138,7 +148,11 @@ export const itemRoutes: Route[] = [
 	{
 		method: 'GET',
 		path: '/projects/:project/work-items/:item/',
-		handle: (context) => ok(detail(context.server, itemOf(context))),
+		handle: (context) => {
+			const item = itemOf(context);
+			if (inTriage(context.server, item)) throw new Refused(404);
+			return ok(detail(context.server, item));
+		},
 	},
 	{
 		method: 'PATCH',
@@ -209,7 +223,7 @@ export const itemRoutes: Route[] = [
 			const item = [...server.items.values()].find(
 				(i) => i.project === project.id && i.sequence_id === Number(number),
 			);
-			if (item === undefined) throw new Refused(404);
+			if (item === undefined || !shownByKey(server, item)) throw new Refused(404);
 			return ok(detail(server, item));
 		},
 	},

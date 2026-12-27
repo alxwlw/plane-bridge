@@ -538,7 +538,10 @@ function intakePlane(over: Record<string, IntakeReply | null> = {}) {
 		if (key === 'GET /projects/p1/') return { status: 200, body: { identifier: 'DX' } };
 		if (key === 'GET /projects/p1/intake-issues/item-9/')
 			return status === null ? { status: 404 } : { status: 200, body: record() };
-		if (key === 'PATCH /projects/p1/intake-issues/item-9/') {
+		if (key === 'PATCH /projects/p1/intake-issues/item-9/')
+			return { status: 400, body: { error: 'Use the intake status endpoint' } };
+		if (key === 'GET /work-items/DX-12/') return { status: 200, body: {} };
+		if (key === 'PATCH /projects/p1/intake-issues/item-9/status/') {
 			status = -1;
 			return { status: 200, body: record() };
 		}
@@ -581,7 +584,7 @@ test('intake: every row ✓, 15 scopes asked, the request is made, decided and r
 	for (const line of [
 		'✓ token — variant «with scope» worked, prefix tok123…, expires_in=60, scopes granted 15 of 15',
 		'✓ create — 201, status=-2, source=IN_APP, external_id: dropped',
-		'✓ read — record 200 status=-2, item by id 404, by key DX-12 404',
+		'✓ read — record 200 status=-2, item by id 404, by key DX-12 200',
 		'✓ comment — POST → 201',
 		'✓ decline — PATCH → 200, status=-1',
 		'✓ after decline — record 200 status=-1, item by id 404',
@@ -603,7 +606,7 @@ test('intake: every row ✓, 15 scopes asked, the request is made, decided and r
 		'GET /projects/p1/work-items/item-9/',
 		'GET /work-items/DX-12/',
 		'POST /projects/p1/work-items/item-9/comments/',
-		`PATCH ${record}`,
+		`PATCH ${record}status/`,
 		`GET ${record}`,
 		'GET /projects/p1/work-items/item-9/',
 		`DELETE ${record}`,
@@ -690,16 +693,16 @@ test('intake: without the identifier and the number the key row asks for ?-? and
 	expect(logs.join('\n')).toContain('by key ?-? 404');
 });
 
-test('intake: a key that is found and a record that is not read fail their rows', async () => {
-	const shown = intakePlane({ 'GET /work-items/DX-12/': { status: 200, body: {} } });
-	expect(await intake(shown)).toBe(1);
+test('intake: a key that is not found and a record that is not read fail their rows', async () => {
+	const hidden = intakePlane({ 'GET /work-items/DX-12/': { status: 404 } });
+	expect(await intake(hidden)).toBe(1);
 	expect(logs.join('\n')).toContain(
-		'✗ read — record 200 status=-2, item by id 404, by key DX-12 200',
+		'✗ read — record 200 status=-2, item by id 404, by key DX-12 404',
 	);
 	logs.length = 0;
 	const unread = intakePlane({ 'GET /projects/p1/intake-issues/item-9/': { status: 500 } });
 	expect(await intake(unread)).toBe(1);
-	expect(logs.join('\n')).toContain('✗ read — record 500, item by id 404, by key DX-12 404');
+	expect(logs.join('\n')).toContain('✗ read — record 500, item by id 404, by key DX-12 200');
 	expect(logs.join('\n')).toContain('✗ after decline — record 500, item by id 404');
 });
 
@@ -718,7 +721,7 @@ test('intake: a row that fails or throws does not stop the next ones, and the re
 	const plane = intakePlane({
 		'GET /projects/p1/': null,
 		'POST /projects/p1/work-items/item-9/comments/': { status: 403 },
-		'PATCH /projects/p1/intake-issues/item-9/': { status: 403, body: { error: 'no role' } },
+		'PATCH /projects/p1/intake-issues/item-9/status/': { status: 403, body: { error: 'no role' } },
 	});
 	expect(await intake(plane)).toBe(1);
 	const out = logs.join('\n');
@@ -737,7 +740,7 @@ test('intake: a request that is shown as a work item is ✗ in both reads', asyn
 	});
 	expect(await intake(plane)).toBe(1);
 	expect(logs.join('\n')).toContain(
-		'✗ read — record 200 status=-2, item by id 200, by key DX-12 404',
+		'✗ read — record 200 status=-2, item by id 200, by key DX-12 200',
 	);
 	expect(logs.join('\n')).toContain('✗ after decline — record 200 status=-1, item by id 200');
 });

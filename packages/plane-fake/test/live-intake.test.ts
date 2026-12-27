@@ -60,13 +60,14 @@ describe('the stage of requests', () => {
 		expect(writes.filter(({ path: to }) => !to.startsWith(`/projects/${main}/`))).toEqual([]);
 		const id = (ref: string) => idOf(world, ref);
 		const at = (ref: string) => `/projects/${main}/intake-issues/${id(ref)}/`;
+		const status = (ref: string) => `${at(ref)}status/`;
 		const patches = writes.filter(({ method }) => method === 'PATCH');
 		expect(patches.map(({ path: to, body }) => [to, body])).toEqual([
 			[at('waiting'), { issue: { labels: [id('urgent one')] } }],
-			[at('yes'), { status: DECIDED.accepted }],
-			[at('no'), { status: DECIDED.declined }],
-			[at('later'), { status: DECIDED.snoozed, snoozed_till: expect.any(String) }],
-			[at('again'), { status: DECIDED.duplicate, duplicate_to: id('original') }],
+			[status('yes'), { status: DECIDED.accepted }],
+			[status('no'), { status: DECIDED.declined }],
+			[status('later'), { status: DECIDED.snoozed, snoozed_till: expect.any(String) }],
+			[status('again'), { status: DECIDED.duplicate, duplicate_to: id('original') }],
 		]);
 		const till = Date.parse(String(patches[3]!.body.snoozed_till)) - Date.now();
 		expect([till > 29 * DAY, till <= 30 * DAY]).toEqual([true, true]);
@@ -88,6 +89,22 @@ describe('the stage of requests', () => {
 			[0, null],
 			[2, id('original')],
 		]);
+	});
+
+	test('the stand-in refuses a decision on the plain PATCH, as a live Plane does', async () => {
+		const { plane, stage } = await staged();
+		const world = await stage.arrange({ requests: [{ ref: 'w', name: 'still waiting' }] });
+		const [main] = plane.made;
+		const at = `${ADDRESS}/api/v1/workspaces/${SLUG}/projects/${main}/intake-issues/${idOf(world, 'w')}/`;
+		for (const body of [{ status: -1 }, { duplicate_to: null }, { snoozed_till: null }]) {
+			const response = await plane.fetch(at, {
+				method: 'PATCH',
+				headers: { 'X-API-Key': KEY },
+				body: JSON.stringify(body),
+			});
+			expect([Object.keys(body)[0], response.status]).toEqual([Object.keys(body)[0], 400]);
+		}
+		expect(plane.server.intakes.get(idOf(world, 'w'))?.status).toBe(-2);
 	});
 
 	test('a request the scenario files is its own: what it reads of it stays in the tape', async () => {

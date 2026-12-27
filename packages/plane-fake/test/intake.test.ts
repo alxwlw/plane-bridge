@@ -52,6 +52,8 @@ async function shown(server: PlaneServer, id: string): Promise<unknown[]> {
 }
 
 const HIDDEN = [404, 404, false, false];
+/** With no decision yet: there by key, and only so. */
+const WAITING = [404, 200, false, false];
 const SHOWN = [200, 200, true, true];
 
 describe('Intake', () => {
@@ -158,7 +160,9 @@ describe('Intake', () => {
 	test('a request is no work item to any read or edit, and takes comments', async () => {
 		const server = seeded();
 		const item = server.addRequest({ project: 'p', name: 'waiting' });
-		expect(await shown(server, item.id)).toEqual(HIDDEN);
+		expect(await shown(server, item.id)).toEqual(WAITING);
+		server.decide(item.id, 0);
+		expect(await shown(server, item.id)).toEqual(WAITING);
 		const http = server.http();
 		const at = path`/projects/p/work-items/${item.id}/`;
 		expect(await refused(http.request('PATCH', at, { body: { state: 'st-todo' } }))).toBe(404);
@@ -196,6 +200,13 @@ describe('Intake', () => {
 			status: 2,
 			duplicate_to: original.id,
 		});
+	});
+
+	test('a work item in triage that is no request is not shown by key either', async () => {
+		const server = seeded();
+		const triage = server.addState({ id: 'st-tri', project: 'p', name: 'Triage', group: 'triage' });
+		const item = server.addItem({ project: 'p', name: 'bare', state: triage.id });
+		expect(await shown(server, item.id)).toEqual(HIDDEN);
 	});
 
 	test('one triage state per project, whatever a request is given', async () => {

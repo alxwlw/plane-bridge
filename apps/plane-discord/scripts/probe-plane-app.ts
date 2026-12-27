@@ -571,7 +571,7 @@ async function intakeRows(p: Probe, env: Env): Promise<void> {
 			const byKey = await p.call('GET', `${p.base}/work-items/${encodeURIComponent(key)}/`);
 			p.row(
 				'read',
-				record.status === 200 && byId.status === 404 && byKey.status === 404,
+				record.status === 200 && byId.status === 404 && byKey.status === 200,
 				`${record.said}, item by id ${byId.status}, by key ${key} ${byKey.status}`,
 			);
 		});
@@ -586,7 +586,8 @@ async function intakeRows(p: Probe, env: Env): Promise<void> {
 		});
 
 		await p.guard('decline', async () => {
-			const r = await p.call('PATCH', recordUrl(), { status: -1 });
+			// A decision has a route of its own: the plain PATCH refuses `status`.
+			const r = await p.call('PATCH', `${recordUrl()}status/`, { status: -1 });
 			const error = errorField(r.body);
 			p.row(
 				'decline',
