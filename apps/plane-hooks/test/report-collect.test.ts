@@ -391,6 +391,30 @@ describe('buildReport with the modules part', () => {
 		expect(peak.most).toBe(5);
 	});
 
+	test('no more than five module lists of different projects are in flight', async () => {
+		const server = reportServer();
+		// With APP, twelve projects with modules on.
+		for (let i = 2; i <= 12; i++)
+			server.addProject({ id: `p${i}`, identifier: `P${i}`, name: `project ${i}` });
+		const { plane } = reportClient(server);
+		// Of the module lists alone: the reads of states and items before them reach five by themselves.
+		const flight = { now: 0, most: 0, made: 0 };
+		const modules = plane.modules.bind(plane);
+		plane.modules = async (project) => {
+			flight.made++;
+			flight.most = Math.max(flight.most, ++flight.now);
+			try {
+				return await modules(project);
+			} finally {
+				flight.now--;
+			}
+		};
+
+		await buildReport(reportDeps(plane, { tenant: withModules() }).deps, WEEK);
+
+		expect(flight).toEqual({ now: 0, most: 5, made: 12 });
+	});
+
 	test('the part is counted at the moment the page says it was built', async () => {
 		const { server } = disordered();
 		const { plane } = reportClient(server);
