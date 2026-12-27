@@ -22,7 +22,8 @@ What it does:
   item in the tenant's incident project; a repeat comments on it, a closed one is reopened, the recovery adds
   "Resolved". Closing stays a human decision.
 - **Weekly report.** For a tenant that turns it on, one page per finished week in a private wiki collection: what
-  was closed and started per project, and what each person did (see [Weekly report](#weekly-report)).
+  was closed and started per project, what each person did and, where asked, what is out of order in modules (see
+  [Weekly report](#weekly-report)).
 
 Keys only mentioned in a PR description get the PR link, never a status change. The incident project is never
 touched by the status rules.
@@ -265,11 +266,12 @@ Save the **Client ID** and the **Client Secret** from the "App created" dialog a
 there. A tenant with a [weekly report](#weekly-report) needs more cells, for a second token of its own. **Only with
 `weeklyReport`** (its other scopes, four read ones, are among those of the first table):
 
-| Section of the grid | Row in the grid      | Read | Write | Scope names                           |
-| ------------------- | -------------------- | ---- | ----- | ------------------------------------- |
-| Projects            | Work Item Activities | yes  | no    | `projects.work_items.activities:read` |
-| Wiki                | Wiki Pages           | yes  | yes   | `wiki.pages:read`, `wiki.pages:write` |
-| Workspaces          | Workspace Members    | yes  | no    | `workspaces.members:read`             |
+| Section of the grid | Row in the grid      | Read | Write | Scope names                                               |
+| ------------------- | -------------------- | ---- | ----- | --------------------------------------------------------- |
+| Projects            | Work Item Activities | yes  | no    | `projects.work_items.activities:read`                     |
+| Wiki                | Wiki Pages           | yes  | yes   | `wiki.pages:read`, `wiki.pages:write`                     |
+| Workspaces          | Workspace Members    | yes  | no    | `workspaces.members:read`                                 |
+| Projects            | Modules              | yes  | no    | `projects.modules:read`, only with `weeklyReport.modules` |
 
 Put the Client ID in `tenants.json` (`plane.clientId`) and the Secret in `PLANE_HOOKS_<ID>_PLANE_SECRET`
 before you open the setup URL (checklist steps 2 to 4). Opening the setup URL (as a workspace admin) ends on the
@@ -505,7 +507,7 @@ This one is a fuller tenant:
 - **`silenceHours`** — per input (`grafana`, `vercel`, `dokploy`, and `github` for the deliveries of all the
   tenant's Apps), how long it may stay silent (1..720 h). `github` catches an App webhook switched off in GitHub,
   which neither fails a delivery nor breaks `GET /app`.
-- **`weeklyReport`** — the [weekly report](#weekly-report) of the tenant; see there for its four fields.
+- **`weeklyReport`** — the [weekly report](#weekly-report) of the tenant; see [The key](docs/weekly-report.md#the-key) for its five fields.
 
 ## Environment
 
