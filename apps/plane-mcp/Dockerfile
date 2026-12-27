@@ -3,7 +3,7 @@
 # third-party runtime dependencies (the MCP SDK and zod): pnpm installs them from the lockfile, bun bundles the app
 # into one file, and the final image carries that file only.
 FROM node:26.15.1-alpine AS deps
-RUN npm install -g pnpm@12.30.1
+RUN npm install -g pnpm@12.31.0
 WORKDIR /src
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 # Every workspace manifest, so the frozen lockfile matches the workspace (the dockerignore lets only these in).
