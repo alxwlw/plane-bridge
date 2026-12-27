@@ -527,11 +527,28 @@ describe('a round', () => {
 				}),
 			]);
 			expect(JSON.stringify(w.logs)).not.toContain(NAME);
-			// Not marked as asked: they stay ahead of a row filed now.
+			// The failed row goes to the back; the one not reached stays ahead of a row filed now.
 			const fresh = w.file();
-			expect(w.rows()).toEqual([first.workItemId, second.workItemId, fresh.workItemId]);
+			expect(w.rows()).toEqual([second.workItemId, fresh.workItemId, first.workItemId]);
 			expect(w.rows('umbrella')).toEqual([theirs.workItemId]);
 		});
+
+	test('a row Plane always fails does not keep back the decision behind it', async () => {
+		const w = await world();
+		const broken = w.file();
+		const decided = w.file();
+		w.plane.server.decide(decided.workItemId, ACCEPTED);
+		const ask = w.rt.request.bind(w.rt);
+		w.rt.request = async (project, workItemId) => {
+			if (workItemId === broken.workItemId) throw apiError(500);
+			return ask(project, workItemId);
+		};
+		await w.tell();
+		expect(w.told()).toEqual([]);
+		await w.tell();
+		expect(w.told()).toEqual([[MAPPED, `Запрос принят: ${linkMd(2, NAME)}`, MSG]]);
+		expect(w.rows()).toEqual([broken.workItemId]);
+	});
 
 	test('another refusal is logged, the row goes to the back and the rest are asked about', async () => {
 		const w = await world();

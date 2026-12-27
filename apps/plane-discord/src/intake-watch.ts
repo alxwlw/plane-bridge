@@ -152,11 +152,13 @@ export function createIntakeWatch(deps: {
 					...failure(error),
 					...planeFailure(error),
 				});
-				// Plane or its token endpoint is failing: the rest of the tenant waits for the next round, in this order.
+				// Plane or its token endpoint is failing: the rest of the tenant waits for the next round.
 				if (error instanceof PlaneAuthError || isRetryable(error)) return;
+			} finally {
+				// Also one with nothing to tell or one that failed: it goes to the back, so it neither holds a place in
+				// every round nor, failing every time, ends each one before the requests behind it.
+				requests.asked(request, deps.now());
 			}
-			// Also one with nothing to tell: it goes to the back, so it does not hold a place in every round.
-			requests.asked(request, deps.now());
 		}
 	}
 
