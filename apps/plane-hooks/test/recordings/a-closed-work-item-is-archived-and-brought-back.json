@@ -1,8 +1,8 @@
 {
 	"recorded": {
 		"edition": "PLANE_COMMERCIAL",
-		"version": "v4.1.0",
-		"at": "2026-12-26"
+		"version": "v4.2.1",
+		"at": "2026-12-27"
 	},
 	"world": {
 		"main": "00000000-0000-4000-8000-000000000001",
@@ -15,8 +15,8 @@
 			"closed": "00000000-0000-4000-8000-000000000006"
 		},
 		"key": {
-			"open": "ZZFAKE-35",
-			"closed": "ZZFAKE-36"
+			"open": "ZZFAKE-42",
+			"closed": "ZZFAKE-43"
 		},
 		"state": {
 			"backlog": "00000000-0000-4000-8000-000000000007",
@@ -51,6 +51,7 @@
 				"type_id": null,
 				"parent": null,
 				"cycle_id": null,
+				"milestone_id": null,
 				"created_at": "2026-01-01T00:00:01Z",
 				"updated_at": "2026-01-01T00:00:02Z",
 				"created_via": {
@@ -66,7 +67,7 @@
 				"priority": "none",
 				"start_date": null,
 				"target_date": null,
-				"sequence_id": 36,
+				"sequence_id": 43,
 				"sort_order": 0,
 				"completed_at": "2026-01-01T00:00:00Z",
 				"archived_at": null,
@@ -155,7 +156,7 @@
 						"priority": "none",
 						"start_date": null,
 						"target_date": null,
-						"sequence_id": 36,
+						"sequence_id": 43,
 						"sort_order": 0,
 						"completed_at": "2026-01-01T00:00:00Z",
 						"archived_at": "2026-01-01T00:00:04Z",
@@ -202,6 +203,7 @@
 				"type_id": null,
 				"parent": null,
 				"cycle_id": null,
+				"milestone_id": null,
 				"created_at": "2026-01-01T00:00:01Z",
 				"updated_at": "2026-01-01T00:00:08Z",
 				"created_via": {
@@ -220,7 +222,7 @@
 				"priority": "none",
 				"start_date": null,
 				"target_date": null,
-				"sequence_id": 36,
+				"sequence_id": 43,
 				"sort_order": 0,
 				"completed_at": "2026-01-01T00:00:00Z",
 				"archived_at": null,
