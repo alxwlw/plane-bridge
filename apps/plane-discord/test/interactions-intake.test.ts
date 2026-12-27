@@ -213,6 +213,16 @@ describe('a channel that files into Intake', () => {
 		expect(w.store.getDiscordItem('initech', MSG)).toEqual(before);
 	});
 
+	test('a read that Plane fails otherwise does not file the message again', async () => {
+		const w = await setup({ intake: true });
+		await file(w);
+		w.plane.failNext('getWorkItem');
+		await file(w);
+		expect(answers(w)).toEqual(['Не получилось: Plane ответил 500.']);
+		expect(requested(w)).toHaveLength(1);
+		expect(replies(w)).toHaveLength(1);
+	});
+
 	test('a channel on `project` answers a deleted item as before', async () => {
 		const w = await setup({ intake: true });
 		const channel = { id: FORUM, type: 0 };
