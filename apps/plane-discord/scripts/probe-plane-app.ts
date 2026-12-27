@@ -527,6 +527,8 @@ async function intakeRows(p: Probe, env: Env): Promise<void> {
 	let refused = false;
 	let sequenceId: unknown;
 	let identifier: unknown;
+	/** Whether the key ever found the item: without that, its 404 after the removal shows nothing. */
+	let foundByKey = false;
 	const recordUrl = () => `${project}/intake-issues/${itemId}/`;
 	const itemUrl = () => `${project}/work-items/${itemId}/`;
 	const readRecord = async () => {
@@ -542,9 +544,10 @@ async function intakeRows(p: Probe, env: Env): Promise<void> {
 	const readByKey = async () => {
 		identifier ??= (await p.call('GET', `${project}/`)).body?.identifier;
 		const key = `${identifier ?? '?'}-${sequenceId ?? '?'}`;
-		if (identifier === undefined || sequenceId === undefined)
+		if (identifier == null || sequenceId == null)
 			return { status: null, said: `by key ${key} not read` };
 		const { status } = await p.call('GET', `${p.base}/work-items/${key}/`);
+		foundByKey ||= status === 200;
 		return { status, said: `by key ${key} ${status}` };
 	};
 
@@ -631,11 +634,13 @@ async function intakeRows(p: Probe, env: Env): Promise<void> {
 				const record = await readRecord();
 				// The record alone does not show that the work item went with it.
 				const byKey = await readByKey();
-				const gone = del.status === 204 && record.status === 404 && byKey.status === 404;
+				const gone =
+					del.status === 204 && record.status === 404 && foundByKey && byKey.status === 404;
+				const unseen = foundByKey ? '' : ', the key never found it';
 				p.row(
 					'cleanup',
 					gone,
-					`DELETE → ${del.status}, then record ${record.status}, ${byKey.said}${gone ? '' : `, left: work item ${itemId}`}`,
+					`DELETE → ${del.status}, then record ${record.status}, ${byKey.said}${gone ? '' : `${unseen}, left: work item ${itemId}`}`,
 				);
 			} catch (err) {
 				p.row('cleanup', false, `${thrown(err)}, may be left: work item ${itemId}`);

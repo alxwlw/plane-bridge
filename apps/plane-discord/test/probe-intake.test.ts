@@ -213,6 +213,13 @@ test('intake: without the identifier or the number there is no key, and nothing 
 	const without: Array<Record<string, IntakeReply>> = [
 		{ 'POST /projects/p1/intake-issues/': { status: 201, body: { issue: 'item-9' } } },
 		{ 'GET /projects/p1/': { status: 200, body: {} } },
+		{
+			'POST /projects/p1/intake-issues/': {
+				status: 201,
+				body: { issue: 'item-9', issue_detail: { sequence_id: null } },
+			},
+		},
+		{ 'GET /projects/p1/': { status: 200, body: { identifier: null } } },
 	];
 	for (const over of without) {
 		const plane = intakePlane(over);
@@ -220,7 +227,9 @@ test('intake: without the identifier or the number there is no key, and nothing 
 		const out = logs.join('\n');
 		expect(sequence(plane).filter((c) => c.startsWith('GET /work-items/'))).toEqual([]);
 		for (const row of ['✗ read', '✗ after decline', '✗ cleanup']) expect(out).toContain(row);
-		expect(out).toMatch(/✗ cleanup — .*by key (DX-\?|\?-12) not read, left: work item item-9/);
+		expect(out).toMatch(
+			/✗ cleanup — .*by key (DX-\?|\?-12) not read, the key never found it, left: work item item-9/,
+		);
 		logs.length = 0;
 	}
 });
@@ -269,6 +278,29 @@ test('intake: a removal that throws names the work item', async () => {
 	const plane = intakePlane({ 'DELETE /projects/p1/intake-issues/item-9/': null });
 	expect(await intake(plane)).toBe(1);
 	expect(logs.join('\n')).toContain('✗ cleanup — TypeError: boom, may be left: work item item-9');
+});
+
+test('intake: a refused removal is ✗ though the record and the key are gone after it', async () => {
+	const plane = intakePlane({ 'DELETE /projects/p1/intake-issues/item-9/': { status: 403 } });
+	let removed = false;
+	const gone = async (url: string, init?: RequestInit): Promise<Response> => {
+		removed ||= init?.method === 'DELETE';
+		return removed && init?.method !== 'DELETE'
+			? new Response('{}', { status: 404 })
+			: plane.fetchFn(url, init);
+	};
+	expect(await main(['intake'], intakeEnv, gone)).toBe(1);
+	expect(logs.join('\n')).toContain(
+		'✗ cleanup — DELETE → 403, then record 404, by key DX-12 404, left: work item item-9',
+	);
+});
+
+test('intake: a key that never found the item does not show that it went', async () => {
+	const plane = intakePlane({ 'GET /work-items/DX-12/': { status: 404 } });
+	expect(await intake(plane)).toBe(1);
+	expect(logs.join('\n')).toContain(
+		'✗ cleanup — DELETE → 204, then record 404, by key DX-12 404, the key never found it, left: work item item-9',
+	);
 });
 
 test('intake: what is thrown and is no Error is said as it is', async () => {
@@ -347,15 +379,6 @@ test('intake: a removal that does not happen is ✗ with the id', async () => {
 	const cases: Array<[Record<string, IntakeReply>, string]> = [
 		[{ [`DELETE ${record}`]: { status: 403 } }, 'DELETE → 403, then record 200, by key DX-12 200'],
 		[{ [`GET ${record}`]: { status: 500 } }, 'DELETE → 204, then record 500, by key DX-12 404'],
-		// Refused, though neither the record nor the key finds anything.
-		[
-			{
-				[`DELETE ${record}`]: { status: 403 },
-				[`GET ${record}`]: { status: 404 },
-				'GET /work-items/DX-12/': { status: 404 },
-			},
-			'DELETE → 403, then record 404, by key DX-12 404',
-		],
 	];
 	for (const [over, said] of cases) {
 		const plane = intakePlane(over);
