@@ -120,5 +120,25 @@ test('the English plain strings, pinned literally', () => {
 		setupCodeExpired: 'GitHub does not know this code: it has expired, start over.\n',
 		setupGatewayFailed:
 			'GitHub did not return the App data. Start over: the setup page will give a new link.\n',
+		reportSummary: 'Summary',
+		reportProject: 'Project',
+		reportClosed: 'Closed',
+		reportCancelled: 'Cancelled',
+		reportCreated: 'Created',
+		reportStarted: 'In progress',
+		reportTotal: 'Total',
+		reportStartedAtEnd: 'In progress at the end of the week',
+		reportStates: 'States',
+		reportComments: 'Comments',
+		reportClosedCount: 'closed',
+		reportCancelledCount: 'cancelled',
+		reportMovedCount: 'state changes',
+		reportCommentedCount: 'comments',
+		reportCreatedCount: 'created',
+		reportToken: 'through a token',
+		reportStaleAssigned: 'Assigned and without movement for 14 days or more',
+		reportServices: 'Services',
+		reportUnmarked:
+			'Plane did not mark actions made through a token that week: they are not told apart from the person’s own.',
 	});
 });
