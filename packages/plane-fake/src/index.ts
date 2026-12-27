@@ -1,17 +1,21 @@
 export { contract, staged } from './contract.ts';
 export type {
 	ActivityRow,
+	CollectionRow,
 	CommentRow,
+	HistoryRow,
 	IntakeRow,
 	ItemRow,
 	LabelRow,
 	LinkRow,
 	MemberRow,
 	ModuleRow,
+	PageRow,
 	ProjectRow,
 	RelationRow,
 	ReleaseRow,
 	StateRow,
+	Via,
 } from './rows.ts';
 export {
 	type Given,

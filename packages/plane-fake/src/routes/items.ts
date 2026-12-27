@@ -43,6 +43,18 @@ function inTriage(server: PlaneServer, item: ItemRow): boolean {
 	return server.states.get(item.state)?.group === 'triage';
 }
 
+/**
+ * The rows of a list with the fields `fields` names, or whole without it.
+ * Not recorded: that nothing else is in a row then.
+ */
+export function narrowed(query: URLSearchParams, rows: readonly ItemRow[]): readonly unknown[] {
+	const names = query.get('fields')?.split(',');
+	if (names === undefined) return rows;
+	return rows.map((row) =>
+		Object.fromEntries(Object.entries(row).filter(([name]) => names.includes(name))),
+	);
+}
+
 /** `description_html` of a work item made without one: recorded in 'a work item is read by key'. */
 export const NO_DESCRIPTION = '<p></p>';
 
@@ -56,7 +68,7 @@ function detail(server: PlaneServer, item: ItemRow): Record<string, unknown> {
 	return {
 		...item,
 		assignees: item.assignees.map((id) =>
-			person(server.members.get(id) ?? { id, display_name: id, avatar_url: null }),
+			person(server.members.get(id) ?? { id, display_name: id, avatar_url: null, is_bot: false }),
 		),
 		labels:
 			item.labels
@@ -83,13 +95,14 @@ export const itemRoutes: Route[] = [
 	{
 		method: 'GET',
 		path: '/projects/:project/work-items/',
-		query: [...PAGE_QUERY, 'external_id', 'external_source'],
+		query: [...PAGE_QUERY, 'external_id', 'external_source', 'fields'],
 		handle: ({ server, query, params }) => {
 			const externalId = query.get('external_id');
 			const source = query.get('external_source');
 			// Not recorded: one half of the pair is not a lookup (Community source, api/views/issue.py:382).
 			// The list is newest first: recorded in 'work items are listed newest first'.
-			if (!externalId || !source) return page(query, listed(server, params.project).toReversed());
+			if (!externalId || !source)
+				return page(query, narrowed(query, listed(server, params.project).toReversed()));
 			// This read sees an archived item: recorded in 'a work item is found by external id'.
 			const found = [...server.items.values()].find(
 				(item) =>
@@ -159,7 +172,7 @@ export const itemRoutes: Route[] = [
 			const state = text(context.body.state);
 			if (state !== null) {
 				ofProject(context.server.states, item.project, [state]);
-				item.state = state;
+				context.server.move(item.id, state);
 			}
 			const html = text(context.body.description_html);
 			if (html !== null) {

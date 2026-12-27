@@ -100,6 +100,7 @@ describe('comments and links', () => {
 		const route = path`/projects/p/work-items/${a.id}/comments/${seededRow.id}/`;
 		const read = await http.request('GET', route);
 		expect(read.body).toEqual({
+			created_via: { id: 'fake-token', kind: 'api_token' },
 			id: 'fake-c-1',
 			project: 'p',
 			issue: a.id,

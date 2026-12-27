@@ -68,7 +68,7 @@ describe('a run', () => {
 			expect(problems).toEqual([]);
 			// The scenarios as the applications list them, a shared one once for each that has it. A literal on purpose: a
 			// shared one dropped from the `sets` of an application, or one listed twice, shows nowhere else.
-			expect(plays).toBe(60);
+			expect(plays).toBe(65);
 			const text = JSON.stringify([...tapes.values()]);
 			expect(PRIVATE.filter((word) => text.includes(word))).toEqual([]);
 		});
@@ -80,8 +80,10 @@ describe('a run', () => {
 		const [main, other] = plane.made;
 		const writes = plane.asked.filter(({ method }) => method !== 'GET');
 		expect(writes.length).toBeGreaterThan(100);
+		// The writes of the wiki are held by test/live-wiki.test.ts.
 		const outside = writes.filter(
 			({ method, path: to }) =>
+				!/^\/(?:collections|pages)\//.test(to) &&
 				!(method === 'POST' && to === '/projects/') &&
 				!to.startsWith(`/projects/${main}/`) &&
 				!to.startsWith(`/projects/${other}/`),
@@ -166,9 +168,9 @@ describe('a run', () => {
 describe('when something fails', () => {
 	test('a failure in the middle still removes both projects', async () => {
 		const plane = new LivePlane();
-		plane.instead = (_asked, nth) => (nth === 5 ? refused(500) : undefined);
+		plane.instead = (_asked, nth) => (nth === 6 ? refused(500) : undefined);
 		const { code, lines, tapes } = await run(plane);
-		expect(plane.asked[4]).toMatchObject({
+		expect(plane.asked[5]).toMatchObject({
 			method: 'GET',
 			path: `/projects/${plane.made[0]}/states/`,
 		});

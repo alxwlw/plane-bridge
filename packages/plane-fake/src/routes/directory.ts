@@ -13,7 +13,8 @@ export const directoryRoutes: Route[] = [
 		method: 'GET',
 		path: '/members/',
 		query: PAGE_QUERY,
-		handle: ({ server }) => ok([...server.members.values()].map(person)),
+		handle: ({ server }) =>
+			ok([...server.members.values()].map((row) => ({ ...person(row), is_bot: row.is_bot }))),
 	},
 	{
 		method: 'GET',

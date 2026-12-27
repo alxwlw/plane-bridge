@@ -414,6 +414,79 @@ describe('clean', () => {
 	});
 });
 
+describe('what the weekly report reads', () => {
+	const collection = `/collections/${label}/`;
+
+	test('the access of a read collection stays, and no other number does', () => {
+		const answer = { id: label, access: 1, sort_order: 7 };
+		const raw = tapeOf(
+			step({ path: collection, answer }),
+			step({ path: `/collections/${label}/members/`, answer: [{ id: stranger, access: 2 }] }),
+			step({ path: '/projects/', answer: [{ id: main, access: 3 }] }),
+			step({ path: collection, answer: { id: label, access: 'Jane Roe' } }),
+		);
+		const tape = clean(raw, own, allow);
+		expect(tape.exchanges.map((e) => e.answer)).toEqual([
+			{ id: placeholder(5), access: 1, sort_order: 0 },
+			[{ id: placeholder(8), access: 0 }],
+			[{ id: placeholder(1), access: 0 }],
+			{ id: placeholder(5), access: 'text' },
+		]);
+		expect(foreign(tape, allow)).toEqual([]);
+		const numbers = foreign(raw, allow).filter((found) => / \d+$/.test(found));
+		expect(numbers).toEqual(['sort_order 7', 'access 2', 'access 3']);
+		expect(foreign(raw, allow)).toContain('Jane Roe');
+	});
+
+	for (const [field, word] of [
+		['kind', 'api_token'],
+		['kind', 'oauth_app'],
+		['verb', 'created'],
+		['verb', 'updated'],
+		['field', 'state'],
+	] as const)
+		test(`the word ${word} stays in ${field}, and the number beside it is 0`, () => {
+			const answer = { [field]: word, epoch: 1700000000, other: word };
+			expect(answered(answer)).toEqual({ [field]: word, epoch: 0, other: 'text' });
+			expect(foreign(tapeOf(step({ answer: { [field]: word } })), allow)).not.toContain(word);
+		});
+
+	test('another word of those fields, and the name of an application, become text', () => {
+		const answer = {
+			created_via: { id: stranger, kind: 'oauth_app', name: 'acme-app', slug: 'acme' },
+			kind: 'Jane',
+			verb: 'deleted',
+			field: 'assignees',
+		};
+		expect(answered(answer)).toEqual({
+			created_via: { id: expect.any(String), kind: 'oauth_app', name: 'text', slug: 'text' },
+			kind: 'text',
+			verb: 'text',
+			field: 'text',
+		});
+		expect(foreign(tapeOf(step({ answer })), allow)).toEqual(
+			expect.arrayContaining(['acme-app', 'acme', 'Jane', 'deleted', 'assignees']),
+		);
+	});
+
+	test('every row of a list of the run stays whole, of another list only the own ones', () => {
+		const rows = [{ id: stranger, member: me }, { page: { id: theirs } }, { id: me }];
+		const lists = [
+			`/projects/${main}/work-items/${task}/activities/`,
+			`/collections/${label}/members/`,
+			`/collections/${label}/pages/`,
+		];
+		const others = [`/projects/${main}/work-items/${task}/comments/`, '/members/'];
+		const tape = clean(
+			tapeOf(...[...lists, ...others].map((path) => step({ path, answer: rows }))),
+			own,
+			allow,
+		);
+		expect(tape.exchanges.map((e) => (e.answer as unknown[]).length)).toEqual([3, 3, 3, 1, 1]);
+		expect(foreign(tape, allow)).toEqual([]);
+	});
+});
+
 describe('the counters of a page', () => {
 	test('one is replaced only where Plane sent its kind', () => {
 		const raw = page([{ id: task }, { id: theirs }], {

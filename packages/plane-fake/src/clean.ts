@@ -43,6 +43,20 @@ const FIELD = /^[a-z][a-z0-9_]*$/;
 const PATH_WORDS: ReadonlySet<string> = new Set(
 	PlaneServer.routes.flatMap((route) => route.split('/').slice(1, -1)),
 );
+/** Words of Plane a client reads, by the field that holds them: the mark of a token and a record of a history. */
+const WORDS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+	['kind', new Set(['api_token', 'oauth_app'])],
+	['verb', new Set(['created', 'updated'])],
+	['field', new Set(['state'])],
+]);
+/**
+ * Lists whose every row is the run's own, by the path, which names a work item or a collection of the run: a record of a
+ * history and a membership have ids nobody saw being made, and a row of the pages has none.
+ */
+const OWN_LIST =
+	/^\/(?:projects\/[^/]+\/work-items\/[^/]+\/activities|collections\/[^/]+\/(?:members|pages))\/$/;
+/** The read of one collection: its `access` says whether it is private. */
+const COLLECTION = /^\/collections\/[^/]+\/$/;
 /** Fields whose number, or text of digits, is a part of what is recorded. */
 const NUMBERS: ReadonlySet<string> = new Set(['sequence_id', 'sequence']);
 /** Fields of a page that count its rows. */
@@ -88,7 +102,9 @@ export function clean(tape: Tape, own: ReadonlySet<string>, allow: Allowed): Tap
 					.flatMap((text) => text.match(ANY_UUID) ?? [])
 					.every((id) => mine.has(id) || id === missing),
 			)
-			.map((step) => ({ ...step, answer: ownRows(step.answer, mine) })),
+			.map((step) =>
+				OWN_LIST.test(step.path) ? step : { ...step, answer: ownRows(step.answer, mine) },
+			),
 	);
 
 	const instants = exchanges
@@ -140,7 +156,7 @@ export function clean(tape: Tape, own: ReadonlySet<string>, allow: Allowed): Tap
 			query: cleaned(step.query) as Exchange['query'],
 			...('body' in step ? { body: cleaned(step.body) } : {}),
 			status: step.status,
-			answer: cleaned(step.answer),
+			answer: withAccess(step, cleaned(step.answer)),
 		})),
 	};
 }
@@ -180,9 +196,24 @@ export function foreign(tape: Tape, allow: Allowed): string[] {
 		// An HTTP status, and so no number somebody could be called on.
 		if (!/^[1-5]\d\d$/.test(String(status))) found.push(`status ${status}`);
 		for (const part of path.split('/')) if (!PATH_WORDS.has(part)) text(part, '');
-		look([query, body, answer]);
+		// The one number that stays by its path.
+		look([query, body, COLLECTION.test(path) ? withoutAccess(answer) : answer]);
 	}
 	return found;
+}
+
+/** `cleaned`, with the `access` of a read of a collection as Plane sent it. */
+const withAccess = ({ path, answer }: Exchange, cleaned: unknown): unknown =>
+	COLLECTION.test(path) &&
+	isRecord(answer) &&
+	typeof answer.access === 'number' &&
+	isRecord(cleaned)
+		? { ...cleaned, access: answer.access }
+		: cleaned;
+
+function withoutAccess(answer: unknown): unknown {
+	if (!isRecord(answer) || typeof answer.access !== 'number') return answer;
+	return Object.fromEntries(Object.entries(answer).filter(([name]) => name !== 'access'));
 }
 
 /** The number of `status` beside `issue_detail`: what became of a request of Intake, which a client reads. */
@@ -194,6 +225,7 @@ function stays(text: string, field: string, allow: Allowed): boolean {
 		text === '' ||
 		allow.has(text) ||
 		OWN_KEY.test(text) ||
+		WORDS.get(field)?.has(text) === true ||
 		(NUMBERS.has(field) && /^\d+(?:\.\d+)?$/.test(text))
 	);
 }

@@ -2,6 +2,7 @@ import type { Fetch } from '@alxwlw/plane-app';
 import { type PlaneHttp, planeHttp } from '@alxwlw/plane-app/http';
 import { isRecord } from '@alxwlw/plane-kit/record';
 
+import { activityRoutes } from './routes/activities.ts';
 import { agentRoutes } from './routes/agent.ts';
 import { archiveRoutes } from './routes/archive.ts';
 import { commentRoutes } from './routes/comments.ts';
@@ -11,19 +12,24 @@ import { itemRoutes, NO_DESCRIPTION, stripped } from './routes/items.ts';
 import { moduleRoutes } from './routes/modules.ts';
 import { releaseRoutes } from './routes/releases.ts';
 import { type Params, Refused, type Route } from './routes/route.ts';
+import { wikiRoutes } from './routes/wiki.ts';
 import type {
 	ActivityRow,
+	CollectionRow,
 	CommentRow,
+	HistoryRow,
 	IntakeRow,
 	ItemRow,
 	LabelRow,
 	LinkRow,
 	MemberRow,
 	ModuleRow,
+	PageRow,
 	ProjectRow,
 	RelationRow,
 	ReleaseRow,
 	StateRow,
+	Via,
 } from './rows.ts';
 
 // The order matters once: `/work-items/search/` comes before `/work-items/:key/`.
@@ -35,10 +41,17 @@ const ROUTES: readonly Route[] = [
 	...moduleRoutes,
 	...releaseRoutes,
 	...intakeRoutes,
+	...activityRoutes,
+	...wikiRoutes,
 	...agentRoutes,
 ];
 
 const EPOCH = Date.parse('2026-10-06T00:00:00Z');
+/**
+ * The mark of what is written without one of its own: a token of the API, as the key a recording is made with leaves it
+ * (recorded in 'a work item is read by key' and 'comments are listed newest first and edited').
+ */
+const TOKEN: Via = { id: 'fake-token', kind: 'api_token' };
 /** How long `decide` snoozes a request for. */
 export const SNOOZE_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -59,6 +72,10 @@ export class PlaneServer {
 	readonly intakes = new Map<string, IntakeRow>();
 	relations: RelationRow[] = [];
 	readonly activities: ActivityRow[] = [];
+	/** The history of the work items. */
+	readonly history = new Map<string, HistoryRow>();
+	readonly collections = new Map<string, CollectionRow>();
+	readonly pages = new Map<string, PageRow>();
 	/** Projects that answer 403: the bot is not a member. */
 	readonly forbidden = new Set<string>();
 	/** Copies of the rows as POST made them, in order: a later change of a row does not reach them. */
@@ -82,7 +99,7 @@ export class PlaneServer {
 	}
 
 	/** `fake-w-1`, `fake-c-1`, …: each kind counts on its own. */
-	nextId(kind: 'w' | 'c' | 'k' | 'l' | 'm' | 'r' | 's'): string {
+	nextId(kind: 'w' | 'c' | 'k' | 'l' | 'm' | 'r' | 's' | 'h' | 'n' | 'p'): string {
 		const next = (this.#ids.get(kind) ?? 0) + 1;
 		this.#ids.set(kind, next);
 		return `fake-${kind}-${next}`;
@@ -114,7 +131,7 @@ export class PlaneServer {
 	}
 
 	addMember(row: Partial<MemberRow> & { id: string }): MemberRow {
-		return keep(this.members, { display_name: row.id, avatar_url: null, ...row });
+		return keep(this.members, { display_name: row.id, avatar_url: null, is_bot: false, ...row });
 	}
 
 	addItem(row: Partial<ItemRow> & { project: string }): ItemRow {
@@ -128,7 +145,7 @@ export class PlaneServer {
 		const at = this.itemTime();
 		// What nobody gave is as Plane makes it: recorded in 'a work item is read by key'.
 		const html = row.description_html === undefined ? NO_DESCRIPTION : row.description_html;
-		return keep(this.items, {
+		const item = keep(this.items, {
 			name: `item ${id}`,
 			state: (states.find((s) => s.default) ?? states[0])?.id ?? '',
 			priority: 'none',
@@ -143,9 +160,85 @@ export class PlaneServer {
 			archived_at: null,
 			created_at: at,
 			updated_at: at,
+			created_by: this.botId,
+			created_via: TOKEN,
+			last_activity_at: row.created_at ?? at,
 			...row,
 			id,
 			sequence_id: number,
+		});
+		// The first record of a history: seen on a live Plane, in no recording.
+		this.addActivity({
+			issue: id,
+			verb: 'created',
+			actor: item.created_by,
+			created_at: item.created_at,
+			created_via: item.created_via,
+		});
+		return item;
+	}
+
+	/** A record of the history; `project` defaults to the one of the work item. It does not move `last_activity_at`. */
+	addActivity(row: Partial<HistoryRow> & { issue: string }): HistoryRow {
+		const project = row.project ?? this.items.get(row.issue)?.project;
+		if (project === undefined) throw new Error(`fake Plane has no work item ${row.issue}`);
+		return keep(this.history, {
+			verb: 'updated',
+			field: null,
+			old_value: null,
+			new_value: null,
+			old_identifier: null,
+			new_identifier: null,
+			actor: this.botId,
+			created_at: row.created_at ?? this.itemTime(),
+			created_via: TOKEN,
+			...row,
+			id: row.id ?? this.nextId('h'),
+			project,
+		});
+	}
+
+	/**
+	 * Sets the state as a write does: a record of the history, and `last_activity_at` moves. The same state again is no
+	 * change. Seen on a live Plane, in no recording.
+	 */
+	move(itemId: string, stateId: string): void {
+		const item = this.items.get(itemId);
+		if (item === undefined) throw new Error(`fake Plane has no work item ${itemId}`);
+		if (item.state === stateId) return;
+		const at = this.itemTime();
+		this.addActivity({
+			issue: itemId,
+			field: 'state',
+			old_value: this.states.get(item.state)?.name ?? null,
+			new_value: this.states.get(stateId)?.name ?? null,
+			old_identifier: item.state,
+			new_identifier: stateId,
+			created_at: at,
+		});
+		item.state = stateId;
+		item.last_activity_at = at;
+	}
+
+	addCollection(row: Partial<CollectionRow> & { name: string }): CollectionRow {
+		return keep(this.collections, {
+			access: 1,
+			members: [],
+			...row,
+			id: row.id ?? this.nextId('n'),
+		});
+	}
+
+	addPage(row: Partial<PageRow> & { collection_id: string; name: string }): PageRow {
+		return keep(this.pages, {
+			description_html: '<p></p>',
+			is_locked: false,
+			archived_at: null,
+			external_source: null,
+			external_id: null,
+			owned_by: this.botId,
+			...row,
+			id: row.id ?? this.nextId('p'),
 		});
 	}
 
@@ -213,6 +306,7 @@ export class PlaneServer {
 			external_source: null,
 			external_id: null,
 			created_at: new Date(EPOCH + ++this.#commentSeconds * 1000).toISOString(),
+			created_via: TOKEN,
 			...row,
 			id: row.id ?? this.nextId('c'),
 			project,

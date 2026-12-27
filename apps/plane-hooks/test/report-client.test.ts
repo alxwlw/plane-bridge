@@ -1,0 +1,295 @@
+import type { PlaneAuth } from '@alxwlw/plane-app';
+import { PlaneApiError, planeHttp } from '@alxwlw/plane-app/http';
+import { describe, expect, test } from 'bun:test';
+
+import { REPORT_SCOPES, ReportClient } from '../src/report/client.ts';
+
+const auth: PlaneAuth = {
+	headers: () => Promise.resolve({ Authorization: 'Bearer t' }),
+	invalidate() {},
+};
+
+type Reply = { status: number; body?: unknown };
+type Call = { method: string; path: string; query: Record<string, string>; body: unknown };
+
+const ROOT = '/api/v1/workspaces/example-ws';
+
+function stub(...replies: Reply[]) {
+	const calls: Call[] = [];
+	const fetch = async (input: string, init: RequestInit): Promise<Response> => {
+		const url = new URL(input);
+		calls.push({
+			method: init.method ?? 'GET',
+			path: url.pathname.replace(ROOT, ''),
+			query: Object.fromEntries(url.searchParams),
+			body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined,
+		});
+		const reply = replies.shift();
+		if (!reply) throw new Error(`unexpected request ${init.method} ${input}`);
+		return new Response(reply.body === undefined ? '' : JSON.stringify(reply.body), {
+			status: reply.status,
+		});
+	};
+	const client = new ReportClient(
+		planeHttp({
+			planeUrl: 'https://plane.example.com',
+			workspace: 'example-ws',
+			auth,
+			limiter: { acquire: async () => {} },
+			fetch,
+		}),
+		'inst-1',
+	);
+	return { calls, client };
+}
+
+const ok = (body: unknown): Reply => ({ status: 200, body });
+const rows = (...results: unknown[]): Reply => ok({ results, next_page_results: false });
+
+const PROJECT = { id: 'p1', identifier: 'APP', name: 'app' };
+const row = (id: string, sequence_id: number, over: Record<string, unknown> = {}) => ({
+	id,
+	sequence_id,
+	name: `name of ${id}`,
+	state: `state of ${id}`,
+	assignees: [`assignee of ${id}`],
+	created_at: '2027-01-01T10:00:00Z',
+	created_by: `author of ${id}`,
+	created_via: null,
+	last_activity_at: '2027-01-02T10:00:00Z',
+	...over,
+});
+
+describe('ReportClient', () => {
+	test('asks for the eight scopes of the report', () => {
+		expect(REPORT_SCOPES).toEqual([
+			'projects:read',
+			'projects.states:read',
+			'projects.work_items:read',
+			'projects.work_items.comments:read',
+			'projects.work_items.activities:read',
+			'workspaces.members:read',
+			'wiki.pages:read',
+			'wiki.pages:write',
+		]);
+	});
+
+	test('the bot is the app_bot of the installation', async () => {
+		const { calls, client } = stub(ok({ app_bot: 'bot-7' }));
+		expect(await client.botId()).toBe('bot-7');
+		expect(calls[0]).toMatchObject({
+			path: '/auth/o/app-installation/',
+			query: { id: 'inst-1' },
+		});
+	});
+
+	test('an archived project is left out', async () => {
+		const { client } = stub(
+			rows(
+				{ id: 'p1', identifier: 'APP', name: 'app', archived_at: null },
+				{ id: 'p2', identifier: 'OLD', name: 'old', archived_at: '2026-12-01T00:00:00Z' },
+				{ id: 'p3', identifier: 'WEB', name: 'web' },
+			),
+		);
+		expect(await client.projects()).toEqual([
+			{ id: 'p1', identifier: 'APP', name: 'app' },
+			{ id: 'p3', identifier: 'WEB', name: 'web' },
+		]);
+	});
+
+	test('a state has its name and group', async () => {
+		const { calls, client } = stub(rows({ id: 's1', name: 'Todo', group: 'unstarted' }));
+		expect(await client.states('p1')).toEqual([{ id: 's1', name: 'Todo', group: 'unstarted' }]);
+		expect(calls[0]?.path).toBe('/projects/p1/states/');
+	});
+
+	test('both lists of work items are asked for the same fields and joined', async () => {
+		const { calls, client } = stub(
+			rows(row('w1', 617)),
+			rows(
+				row('w2', 598, {
+					created_via: { id: 'a', kind: 'api_token' },
+					last_activity_at: null,
+					assignees: [],
+				}),
+			),
+		);
+		const items = await client.items(PROJECT);
+		const fields =
+			'id,sequence_id,name,state,assignees,created_at,created_by,created_via,last_activity_at';
+		expect(calls.map((c) => [c.path, c.query.fields])).toEqual([
+			['/projects/p1/work-items/', fields],
+			['/projects/p1/archived-work-items/', fields],
+		]);
+		expect(items).toEqual([
+			{
+				id: 'w1',
+				key: 'APP-617',
+				name: 'name of w1',
+				projectId: 'p1',
+				stateId: 'state of w1',
+				assignees: ['assignee of w1'],
+				createdAt: '2027-01-01T10:00:00Z',
+				created: { actor: 'author of w1', via: null },
+				lastActivityAt: '2027-01-02T10:00:00Z',
+			},
+			{
+				id: 'w2',
+				key: 'APP-598',
+				name: 'name of w2',
+				projectId: 'p1',
+				stateId: 'state of w2',
+				assignees: [],
+				createdAt: '2027-01-01T10:00:00Z',
+				created: { actor: 'author of w2', via: { kind: 'api_token', name: null } },
+				lastActivityAt: null,
+			},
+		]);
+	});
+
+	test('a change of state carries its two ids, another record none; the token is named', async () => {
+		const record = (field: string | null, created_via: unknown) => ({
+			created_at: '2027-01-03T10:00:00Z',
+			actor: 'u1',
+			created_via,
+			field,
+			old_identifier: 'from-1',
+			new_identifier: 'to-1',
+		});
+		const { calls, client } = stub(
+			rows(
+				record('state', { id: 'a', kind: 'oauth_app', name: 'acme-app', slug: 'acme' }),
+				record('labels', { id: 'b', kind: 'api_token' }),
+				record(null, null),
+			),
+		);
+		const at = '2027-01-03T10:00:00Z';
+		expect(await client.history('p1', 'w1')).toEqual([
+			{
+				at,
+				by: { actor: 'u1', via: { kind: 'oauth_app', name: 'acme-app' } },
+				state: { from: 'from-1', to: 'to-1' },
+			},
+			{ at, by: { actor: 'u1', via: { kind: 'api_token', name: null } }, state: null },
+			{ at, by: { actor: 'u1', via: null }, state: null },
+		]);
+		expect(calls[0]?.path).toBe('/projects/p1/work-items/w1/activities/');
+	});
+
+	test('a comment has its moment and who wrote it', async () => {
+		const { calls, client } = stub(
+			rows({
+				created_at: '2027-01-02T08:00:00Z',
+				actor: 'u2',
+				created_by: 'somebody else',
+				created_via: { kind: 'api_token' },
+			}),
+		);
+		expect(await client.comments('p1', 'w1')).toEqual([
+			{ at: '2027-01-02T08:00:00Z', by: { actor: 'u2', via: { kind: 'api_token', name: null } } },
+		]);
+		expect(calls[0]?.path).toBe('/projects/p1/work-items/w1/comments/');
+	});
+
+	test('a member is a bot by is_bot, and is called by the display name, the full name or the id', async () => {
+		const { client } = stub(
+			ok([
+				{ id: 'm1', display_name: 'anna', first_name: 'Anna', last_name: 'A', is_bot: false },
+				{ id: 'm2', display_name: '', first_name: 'Boris', last_name: 'B', is_bot: true },
+				{ id: 'm3', display_name: '', first_name: '', last_name: 'Solo' },
+				{ id: 'm4', display_name: '', first_name: '', last_name: '' },
+			]),
+		);
+		expect(await client.members()).toEqual([
+			{ id: 'm1', name: 'anna', bot: false },
+			{ id: 'm2', name: 'Boris B', bot: true },
+			{ id: 'm3', name: 'Solo', bot: false },
+			{ id: 'm4', name: 'm4', bot: false },
+		]);
+	});
+
+	test('a public collection is not private; a private one lists its members', async () => {
+		const { calls, client } = stub(
+			ok({ id: 'c1', access: 0 }),
+			ok([{ id: 'row-1', member: 'u1' }]),
+			ok({ id: 'c2', access: 1 }),
+			ok([
+				{ id: 'row-2', member: 'u2' },
+				{ id: 'row-3', member: 'u3' },
+			]),
+		);
+		expect(await client.collection('c1')).toEqual({ private: false, members: ['u1'] });
+		expect(await client.collection('c2')).toEqual({ private: true, members: ['u2', 'u3'] });
+		expect(calls.map((c) => c.path)).toEqual([
+			'/collections/c1/',
+			'/collections/c1/members/',
+			'/collections/c2/',
+			'/collections/c2/members/',
+		]);
+	});
+
+	test('no collection is null and asks for no members; a refusal is an error', async () => {
+		const missing = stub({ status: 404, body: { error: 'x' } });
+		expect(await missing.client.collection('c1')).toBeNull();
+		expect(missing.calls).toHaveLength(1);
+		const refused = stub({ status: 403, body: { detail: 'x' } });
+		const error: unknown = await refused.client.collection('c1').catch((e: unknown) => e);
+		expect(error).toBeInstanceOf(PlaneApiError);
+		expect((error as PlaneApiError).status).toBe(403);
+	});
+
+	test('a collection without an access is not taken for a private one', async () => {
+		const { client } = stub(ok({ id: 'c1' }), ok([]));
+		const failed = await client.collection('c1').then(() => null, String);
+		expect(failed).toContain('no number field "access"');
+	});
+
+	test('a page of a week is found by its external id, else by its exact title', async () => {
+		const nested = (page: unknown) => ({ page_collection_id: 'pc', page });
+		const { calls, client } = stub(
+			rows(
+				nested({ id: 'a', name: 'other title', external_id: 'week-1', archived_at: null }),
+				nested({ id: 'b', name: 'the title', external_id: 'week-2', archived_at: null }),
+				nested({ id: 'c', name: 'the title', external_id: null, archived_at: null }),
+				{ id: 'd', name: 'x', external_id: 'week-1', archived_at: '2027-01-05T00:00:00Z' },
+				{ id: 'e', name: 'the title' },
+				{ id: 'f', name: 'the title and more' },
+			),
+		);
+		expect(await client.findPages('c1', 'week-1', 'the title')).toEqual([
+			{ id: 'a', archived: false },
+			{ id: 'd', archived: true },
+			{ id: 'e', archived: false },
+		]);
+		expect(calls[0]?.path).toBe('/collections/c1/pages/');
+	});
+
+	test('a page is created locked, in the collection, marked as ours', async () => {
+		const { calls, client } = stub({ status: 201, body: { id: 'page-1' } });
+		const page = { title: 't', html: '<p>h</p>', collection: 'c1', externalId: 'week-1' };
+		expect(await client.createPage(page)).toEqual({ id: 'page-1' });
+		expect(calls).toEqual([
+			{
+				method: 'POST',
+				path: '/pages/',
+				query: {},
+				body: {
+					name: 't',
+					description_html: '<p>h</p>',
+					collection_id: 'c1',
+					is_locked: true,
+					external_source: 'plane-hooks',
+					external_id: 'week-1',
+				},
+			},
+		]);
+	});
+
+	test('a page that failed with 500 is not sent again', async () => {
+		const { calls, client } = stub({ status: 500 });
+		const page = { title: 't', html: 'h', collection: 'c1', externalId: 'week-1' };
+		const error: unknown = await client.createPage(page).catch((e: unknown) => e);
+		expect((error as PlaneApiError).status).toBe(500);
+		expect(calls).toHaveLength(1);
+	});
+});

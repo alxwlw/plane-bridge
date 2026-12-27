@@ -17,7 +17,14 @@ export type StateRow = {
 	default: boolean;
 };
 export type LabelRow = { id: string; project: string; name: string };
-export type MemberRow = { id: string; display_name: string; avatar_url: string | null };
+export type MemberRow = {
+	id: string;
+	display_name: string;
+	avatar_url: string | null;
+	is_bot: boolean;
+};
+/** The token behind a write; null: the interface. */
+export type Via = { id: string; kind: string; name?: string; slug?: string };
 export type ItemRow = {
 	id: string;
 	project: string;
@@ -38,6 +45,10 @@ export type ItemRow = {
 	archived_at: string | null;
 	created_at: string;
 	updated_at: string;
+	created_by: string;
+	created_via: Via | null;
+	/** Moved by a comment and a change of state, which `updated_at` does not show for a comment. */
+	last_activity_at: string | null;
 };
 export type CommentRow = {
 	id: string;
@@ -48,6 +59,7 @@ export type CommentRow = {
 	external_source: string | null;
 	external_id: string | null;
 	created_at: string;
+	created_via: Via | null;
 };
 export type LinkRow = { id: string; project: string; issue: string; url: string; title: string };
 export type ModuleRow = { id: string; project: string; name: string; items: string[] };
@@ -71,4 +83,33 @@ export type IntakeRow = {
 	duplicate_to: string | null;
 	snoozed_till: string | null;
 };
+/** The answer of an agent run. */
 export type ActivityRow = { run: string; body: string };
+/** One record of the history of a work item. */
+export type HistoryRow = {
+	id: string;
+	project: string;
+	issue: string;
+	verb: string;
+	field: string | null;
+	old_value: string | null;
+	new_value: string | null;
+	old_identifier: string | null;
+	new_identifier: string | null;
+	actor: string;
+	created_at: string;
+	created_via: Via | null;
+};
+/** `access`: 0 is public, 1 private. `members`: ids of the members of the workspace. */
+export type CollectionRow = { id: string; name: string; access: number; members: string[] };
+export type PageRow = {
+	id: string;
+	name: string;
+	description_html: string;
+	collection_id: string;
+	is_locked: boolean;
+	archived_at: string | null;
+	external_source: string | null;
+	external_id: string | null;
+	owned_by: string;
+};

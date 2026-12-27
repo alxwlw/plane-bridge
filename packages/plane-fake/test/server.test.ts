@@ -130,6 +130,11 @@ describe('PlaneServer', () => {
 				'POST /runs/:run/activities/',
 				'POST /projects/:project/intake-issues/',
 				'GET /projects/:project/intake-issues/:item/',
+				'GET /projects/:project/work-items/:item/activities/',
+				'GET /collections/:collection/',
+				'GET /collections/:collection/members/',
+				'GET /collections/:collection/pages/',
+				'POST /pages/',
 			].sort(),
 		);
 	});
@@ -226,6 +231,7 @@ describe('PlaneServer', () => {
 			['GET', under('links/')],
 			['POST', under('links/'), { url: 'https://example.com/', title: 'x' }],
 			['GET', under('relations/')],
+			['GET', under('activities/')],
 			['POST', under('archive/')],
 			['DELETE', under('unarchive/')],
 		];
@@ -303,8 +309,8 @@ describe('PlaneServer', () => {
 		// Not a page: a bare array, whatever is asked of it.
 		const members = await http.request('GET', path`/members/`, { query: { per_page: '1' } });
 		expect(members.body).toEqual([
-			{ id: 'u1', display_name: 'Ada', avatar_url: '/a.png', avatar: '' },
-			{ id: 'u2', display_name: 'u2', avatar_url: null, avatar: '' },
+			{ id: 'u1', display_name: 'Ada', avatar_url: '/a.png', avatar: '', is_bot: false },
+			{ id: 'u2', display_name: 'u2', avatar_url: null, avatar: '', is_bot: false },
 		]);
 		expect(await http.listAll(path`/projects/p/states/`)).toEqual([
 			{
@@ -439,6 +445,9 @@ describe('PlaneServer', () => {
 			archived_at: null,
 			created_at: '2026-10-06T00:00:01.000Z',
 			updated_at: '2026-10-06T00:00:01.000Z',
+			created_by: 'bot-1',
+			created_via: { id: 'fake-token', kind: 'api_token' },
+			last_activity_at: '2026-10-06T00:00:01.000Z',
 		});
 		expect(server.addItem({ project: 'p' }).created_at).toBe('2026-10-06T00:00:02.000Z');
 		const worded = server.addItem({ project: 'p', description_html: '<p>Two <b>words</b></p>' });

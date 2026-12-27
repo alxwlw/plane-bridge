@@ -1,5 +1,5 @@
-// What the recorder does on a live Plane beside the scenarios: two projects of its own, what a scenario is given in
-// them, and their removal. The rate, the repeats and the fence around the writes are here too.
+// What the recorder does on a live Plane beside the scenarios: two projects and the wiki collections of its own, what a
+// scenario is given in them, and their removal. The rate, the repeats and the fence around the writes are here too.
 import type { Fetch } from '@alxwlw/plane-app';
 import {
 	num,
@@ -13,7 +13,18 @@ import {
 import { SlidingWindow } from '@alxwlw/plane-kit/rate';
 import { isRecord } from '@alxwlw/plane-kit/record';
 
-import { DECIDED, type Given, IDENTIFIER, idOf, MISSING, SOURCE, type World } from './scenario.ts';
+import {
+	ACCESS,
+	COLLECTION_PREFIX,
+	collectionName,
+	DECIDED,
+	type Given,
+	IDENTIFIER,
+	idOf,
+	MISSING,
+	SOURCE,
+	type World,
+} from './scenario.ts';
 import { apiPath, PlaneServer, saying, SNOOZE_MS } from './server.ts';
 
 /** Of the 60 a minute Plane gives a key, which others use too. */
@@ -68,18 +79,37 @@ function unless(ends: AbortSignal | undefined, wait: Promise<void>): Promise<voi
 	});
 }
 
-/** Refuses, before it is sent, a write that neither makes a project nor stays inside one of `mine`. */
-export function fenced(inner: Fetch, mine: ReadonlySet<string>): Fetch {
+/**
+ * Refuses, before it is sent, a write that neither makes a project or a collection of the run nor stays inside one of
+ * `mine`. The collections and the pages it lets be made are added to `mine`, and the pages to `pages` too.
+ */
+export function fenced(inner: Fetch, mine: Set<string>, pages = new Set<string>()): Fetch {
+	/** Sends a creation and remembers the id Plane answered, in each of `into`. */
+	const made = async (sent: Promise<Response>, into: ReadonlyArray<Set<string>>) => {
+		const response = await sent;
+		if (response.status !== 201) return response;
+		const id = optStr(await response.clone().json(), 'id');
+		if (id !== null) for (const ids of into) ids.add(id);
+		return response;
+	};
 	return (input, init) => {
 		const method = init.method ?? 'GET';
 		// The path as it is sent: a dot segment is already gone from it.
 		const { path: to } = apiPath(new URL(input).pathname);
-		const [, root, project = ''] = to.split('/');
-		const creation = method === 'POST' && to === '/projects/';
-		const inside = creation || (root === 'projects' && mine.has(project));
-		return method === 'GET' || inside
-			? inner(input, init)
-			: Promise.reject(saying('a write outside the projects of this run'));
+		if (method === 'GET') return inner(input, init);
+		if (method === 'POST' && to === '/projects/') return inner(input, init);
+		const body: unknown = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
+		const sent = isRecord(body) ? body : {};
+		if (method === 'POST' && to === '/collections/') {
+			if (String(sent.name).startsWith(COLLECTION_PREFIX)) return made(inner(input, init), [mine]);
+		} else if (method === 'POST' && to === '/pages/') {
+			if (mine.has(String(sent.collection_id))) return made(inner(input, init), [mine, pages]);
+		} else {
+			const [, root = '', id = ''] = to.split('/');
+			if (['projects', 'collections', 'pages'].includes(root) && mine.has(id))
+				return inner(input, init);
+		}
+		return Promise.reject(saying('a write outside the projects of this run'));
 	};
 }
 
@@ -104,7 +134,7 @@ export class Told extends Error {
 }
 
 /** The files of this repository a scenario fails in: its own, the client and the transport. */
-const FRAME = /\/((?:plane-scenarios|shared|client|plane|http)\.ts:\d+):\d+/g;
+const FRAME = /\/((?:plane-scenarios|report-scenarios|shared|client|plane|http)\.ts:\d+):\d+/g;
 
 /** What may be printed of any error: the status and the route, or the lines it comes from. Never its own message. */
 export function failure(error: unknown): string {
@@ -128,17 +158,25 @@ export type Stage = {
 	own: ReadonlySet<string>;
 	/** What a scenario is given, made in the projects. */
 	arrange: (given: Given | undefined) => Promise<World>;
-	/** Removes the projects and nothing else, and goes on after `stop`; the ids of those that are still there. */
+	/**
+	 * Removes the pages, the collections and the projects of the run and nothing else, and goes on after `stop`; what is
+	 * still there: the id of a project, `collection <id>` or `page <id>`.
+	 */
 	drop: () => Promise<string[]>;
 };
 
 /**
  * Two private projects of this run. Throws `Told`, with what is left, when they cannot be set up; what was made until
- * then is removed. `made` hears of a project as soon as Plane names it.
+ * then is removed. `made` hears of a project as soon as Plane names it. `pages`: the pages the run made, which `drop`
+ * removes.
  */
 export async function liveStage(
 	http: PlaneHttp,
-	{ stop, made }: { stop?: AbortSignal; made?: (id: string) => void } = {},
+	{
+		stop,
+		made,
+		pages = new Set<string>(),
+	}: { stop?: AbortSignal; made?: (id: string) => void; pages?: ReadonlySet<string> } = {},
 ): Promise<Stage> {
 	const asked = until(http, stop);
 	const user = await asked.request('GET', path`/api/v1/users/me/`, { base: 'origin' });
@@ -150,6 +188,18 @@ export async function liveStage(
 		throw new Told(`nothing is made, there is a project already: ${named.join(', ')}`);
 	}
 
+	const wikis = async (from: PlaneHttp) =>
+		(await from.listAll(path`/collections/`)).filter((row) =>
+			optStr(row, 'name')?.startsWith(COLLECTION_PREFIX),
+		);
+	const beside = await wikis(asked);
+	if (beside.length > 0) {
+		const named = beside.map((row) => optStr(row, 'id'));
+		throw new Told(`nothing is made, there is a collection already: ${named.join(', ')}`);
+	}
+
+	/** Ids that `POST /collections/` of this run answered. */
+	const collections: string[] = [];
 	/** Ids that `POST /projects/` of this run answered. Nothing else is ever removed. */
 	const ids: string[] = [];
 	const doubtful: string[] = [];
@@ -197,7 +247,23 @@ export async function liveStage(
 		return rows === null || !(answered || error instanceof Told) ? [identifier] : [];
 	};
 
+	/** A page is archived before it is deleted; a collection one of whose removals is lost is named by the list. */
+	const dropWiki = async (): Promise<string[]> => {
+		const left: string[] = [];
+		for (const id of pages) {
+			await http.request('POST', path`/pages/${id}/archive/`).catch(() => null);
+			await http.request('DELETE', path`/pages/${id}/`).catch(() => left.push(`page ${id}`));
+		}
+		for (const id of collections)
+			await http.request('DELETE', path`/collections/${id}/`).catch(() => null);
+		// There was none of this name at the start, so one that is there is the run's or may be.
+		const rows = await wikis(http).catch(() => null);
+		const there = rows === null ? collections : rows.map((row) => str(row, 'id'));
+		return [...left, ...there.map((id) => `collection ${id}`)];
+	};
+
 	const drop = async (): Promise<string[]> => {
+		const wiki = await dropWiki();
 		const refused: string[] = [];
 		for (const id of ids) {
 			const removed = () =>
@@ -212,7 +278,8 @@ export async function liveStage(
 		}
 		// A removal without an answer may have been done, and one with an answer is checked: the list says.
 		const rows = await http.listAll(path`/projects/`).catch(() => null);
-		return rows === null ? refused : ids.filter((id) => rows.some((row) => row.id === id));
+		const there = rows === null ? refused : ids.filter((id) => rows.some((row) => row.id === id));
+		return [...wiki, ...there];
 	};
 
 	let main: Project;
@@ -245,8 +312,10 @@ export async function liveStage(
 			const label = await post(path`/projects/${main.id}/labels/`, { name, color: LABEL_COLOR });
 			world.id[name] = str(label, 'id');
 		}
+		const homes: Record<string, Project> = {};
 		for (const item of given?.items ?? []) {
 			const home = item.project === 'other' ? other : main;
+			homes[item.ref] = home;
 			// A field that is undefined is not sent.
 			const row = await post(path`/projects/${home.id}/work-items/`, {
 				name: item.name,
@@ -262,7 +331,22 @@ export async function liveStage(
 			const id = str(row, 'id');
 			world.id[item.ref] = id;
 			world.key[item.ref] = `${home.identifier}-${num(row, 'sequence_id')}`;
+			if (item.moved !== undefined)
+				await asked.request('PATCH', path`/projects/${home.id}/work-items/${id}/`, {
+					body: { state: home.state[item.moved] },
+				});
 			if (item.archived) await post(path`/projects/${home.id}/work-items/${id}/archive/`);
+		}
+		for (const { ref, on, comment_html: html } of given?.comments ?? []) {
+			const { id } = homes[on] ?? main;
+			const route = path`/projects/${id}/work-items/${idOf(world, on)}/comments/`;
+			world.id[ref] = str(await post(route, { comment_html: html }), 'id');
+		}
+		for (const { ref, access } of given?.collections ?? []) {
+			const body = { name: collectionName(ref), access: ACCESS[access] };
+			const id = str(await post(path`/collections/`, body), 'id');
+			collections.push(id);
+			world.id[ref] = id;
 		}
 		const requests = given?.requests ?? [];
 		const intake = (ref: string) => path`/projects/${main.id}/intake-issues/${idOf(world, ref)}/`;

@@ -257,7 +257,7 @@ export const sets = [{ dir: import.meta.dir + '/recordings', scenarios: [${Objec
 				'is never started': 'await http.listAll("/members/");',
 			});
 			const { url, stop } = served(plane, async (nth) => {
-				if (nth !== 11) return;
+				if (nth !== 12) return;
 				started.child.kill(signal);
 				// The answer comes when the signal has been heard.
 				while (!started.said().includes('stopping')) await Bun.sleep(5);

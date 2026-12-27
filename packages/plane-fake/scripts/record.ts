@@ -3,8 +3,8 @@
  *
  *   PLANE_FAKE_URL=… PLANE_FAKE_WORKSPACE=… PLANE_FAKE_API_KEY=… bun packages/plane-fake/scripts/record.ts
  *
- * It makes two private projects, ZZFAKE and ZZFAKEB, runs every scenario in them, writes the cleaned tapes beside the
- * scenarios and removes the projects, whatever happened in between. Exit code: 0 when every tape is written and the
+ * It makes two private projects, ZZFAKE and ZZFAKEB, and wiki collections named `ZZFAKE …`, runs every scenario in
+ * them, writes the cleaned tapes beside the scenarios and removes all of them, whatever happened in between. Exit code: 0 when every tape is written and the
  * projects are gone, 1 when not, 2 when a variable of the environment is not set or the address is none.
  *
  * It prints names of scenarios, statuses, routes and ids of its own projects: never the key, the address or a text of
@@ -38,14 +38,14 @@ import type { Scenario, ScenarioSet } from '../src/scenario.ts';
 import type { PlaneServer } from '../src/server.ts';
 import { type Exchange, recording, type Tape, tapeFile } from '../src/tape.ts';
 
-/** What `test/plane-scenarios.ts` of an application exports. */
+/** What `test/plane-scenarios.ts` of an application, and its `test/report-scenarios.ts`, exports. */
 export type App = { client: (http: PlaneHttp) => unknown; sets: ScenarioSet<unknown>[] };
 /** A scenario that is recorded into `file`, with the client that plays it. */
 export type Take = { file: string; client: App['client']; scenario: Scenario<unknown> };
 
 /** The applications under `root` that have scenarios, by name. */
 export function loadApps(root: string): Promise<App[]> {
-	const files = [...new Glob('apps/*/test/plane-scenarios.ts').scanSync(root)].toSorted();
+	const files = [...new Glob('apps/*/test/{plane,report}-scenarios.ts').scanSync(root)].toSorted();
 	return Promise.all(files.map((file) => import(join(root, file)) as Promise<App>));
 }
 
@@ -94,6 +94,7 @@ function namesIn(server: PlaneServer): string[] {
 	return [
 		...[...server.labels.values()].map((row) => `the label ${row.name}`),
 		...[...server.modules.values()].map((row) => `the module ${row.name}`),
+		...[...server.collections.values()].map((row) => `the collection ${row.name}`),
 		...[...server.items.values()].map((row) => `the work item ${row.name}`),
 		...written.flatMap((row) =>
 			row.external_id === null ? [] : [`the external id ${row.external_id}`],
@@ -115,11 +116,13 @@ export async function record(o: {
 }): Promise<0 | 1> {
 	const { print, stop } = o;
 	const mine = new Set<string>();
+	const pages = new Set<string>();
 	// Ctrl-C ends a wait of a scenario only: the set-up and the removal keep theirs.
 	let ends: AbortSignal | undefined;
 	const live = fenced(
 		patient(o.fetch, o.clock, () => ends),
 		mine,
+		pages,
 	);
 	const over = (fetch: Fetch, headers: Record<string, string>) =>
 		planeHttp({
@@ -140,6 +143,7 @@ export async function record(o: {
 		recorded = await editionOf(over(live, {}));
 		stage = await liveStage(over(live, key), {
 			stop,
+			pages,
 			made: (id) => {
 				mine.add(id);
 				// Printed at once: a run that is killed cannot name it any more.
@@ -202,8 +206,11 @@ function kept(keep: () => string): string {
 }
 
 function sayLeft(left: readonly string[], print: (line: string) => void): void {
+	// A bare id is that of a project.
 	for (const id of left)
-		print(`MAY BE LEFT, look on Plane and remove it by hand: the project ${id}`);
+		print(
+			`MAY BE LEFT, look on Plane and remove it by hand: the ${id.includes(' ') ? id : `project ${id}`}`,
+		);
 }
 
 /** The ids of what the scenario itself made. A request of Intake names its work item under `issue`. */
