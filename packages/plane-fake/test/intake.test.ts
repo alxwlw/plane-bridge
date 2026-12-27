@@ -235,6 +235,27 @@ describe('Intake', () => {
 	});
 });
 
+test('a work item that is no request has no record and takes no decision, nor does a deleted one', async () => {
+	const server = seeded();
+	const plain = server.addItem({ project: 'p' });
+	const gone = server.addRequest({ project: 'p' });
+	server.items.delete(gone.id);
+	expect(await refused(server.http().request('GET', request(plain.id)))).toBe(404);
+	for (const id of [plain.id, gone.id])
+		expect(() => server.decide(id, -1)).toThrow(`fake Plane has no request ${id}`);
+	expect(server.intakes.get(gone.id)?.status).toBe(-2);
+});
+
+test('the list of projects says which has Intake, and nothing of one without', async () => {
+	const server = seeded();
+	server.addProject({ id: 'q', identifier: 'OPS' });
+	const rows = await server.http().listAll(path`/projects/`);
+	expect(rows.map((row) => [row.id, 'intake_view' in row, row.intake_view])).toEqual([
+		['p', true, true],
+		['q', false, undefined],
+	]);
+});
+
 test('requests given to a scenario are filed into main, labelled and decided', () => {
 	const { server, world } = staged({
 		labels: ['urgent one'],
