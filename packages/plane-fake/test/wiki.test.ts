@@ -1,7 +1,7 @@
 import { path, PlaneApiError } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
-import { PlaneServer } from '../src/index.ts';
+import { idOf, PlaneServer, staged } from '../src/index.ts';
 
 function seeded(): PlaneServer {
 	const server = new PlaneServer();
@@ -219,5 +219,72 @@ describe('the wiki', () => {
 			{ id: gone.id, name: 'gone', collection_id: 'c2', archived_at: '2027-01-05T00:00:00Z' },
 			{ id: kept.id, name: 'open', collection_id: 'c1', archived_at: null },
 		]);
+	});
+});
+
+describe('what the fake fills in', () => {
+	test('a record of a history nobody described has a moment, a mark and the project of its item', () => {
+		const server = seeded();
+		const item = server.addItem({ project: 'p' });
+		const record = server.addActivity({ issue: item.id });
+		expect(record).toEqual({
+			id: expect.any(String),
+			project: 'p',
+			issue: item.id,
+			verb: 'updated',
+			field: null,
+			old_value: null,
+			new_value: null,
+			old_identifier: null,
+			new_identifier: null,
+			actor: server.botId,
+			created_at: expect.any(String),
+			created_via: { id: 'fake-token', kind: 'api_token' },
+		});
+		expect(Date.parse(record.created_at)).toBeGreaterThan(Date.parse(item.created_at));
+	});
+
+	test('a record and a move of a work item the server does not have throw', () => {
+		const server = seeded();
+		expect(() => server.addActivity({ issue: 'none' })).toThrow('fake Plane has no work item none');
+		expect(() => server.move('none', 'st-done')).toThrow('fake Plane has no work item none');
+		expect(server.history.size).toBe(0);
+	});
+
+	test('a move between states the server does not have names none', () => {
+		const server = seeded();
+		const item = server.addItem({ project: 'p', state: 'gone' });
+		server.move(item.id, 'nowhere');
+		expect([...server.history.values()].at(-1)).toMatchObject({
+			old_value: null,
+			new_value: null,
+			old_identifier: 'gone',
+			new_identifier: 'nowhere',
+		});
+	});
+
+	test('a page nobody described is open, not locked, and private outside a known collection', () => {
+		const server = seeded();
+		expect(server.addPage({ collection_id: 'elsewhere', name: 'n' })).toMatchObject({
+			access: 1,
+			is_locked: false,
+			archived_at: null,
+		});
+	});
+
+	test('a page posted without a name and a body has empty ones', async () => {
+		const server = seeded();
+		await server.http().request('POST', path`/pages/`, { body: { collection_id: 'c1' } });
+		expect([...server.pages.values()]).toMatchObject([{ name: '', description_html: '<p></p>' }]);
+	});
+
+	test('a comment of the stage has its text and moves the last activity of its item', () => {
+		const { server, world } = staged({
+			items: [{ ref: 'task', name: 'task' }],
+			comments: [{ ref: 'note', on: 'task', comment_html: '<p>note</p>' }],
+		});
+		const comment = server.comments.get(idOf(world, 'note'));
+		expect(comment).toMatchObject({ comment_html: '<p>note</p>', issue: idOf(world, 'task') });
+		expect(server.items.get(idOf(world, 'task'))?.last_activity_at).toBe(comment!.created_at);
 	});
 });
