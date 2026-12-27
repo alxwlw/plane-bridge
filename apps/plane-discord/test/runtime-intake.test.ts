@@ -164,16 +164,31 @@ describe('request', () => {
 		expect(calls).toEqual(['getIntakeItem', 'getWorkItem']);
 	});
 
-	test('no record, and a refusal of the item other than 404 is thrown', async () => {
-		const { rt, project } = world();
-		expect((await failureOf(rt.request(project, 'gone'))).status).toBe(403);
+	test('no record, and an item refused with 403, as a deleted one is: null', async () => {
+		const { rt, calls, project } = world();
+		expect(await rt.request(project, 'gone')).toBeNull();
+		expect(calls).toEqual(['getIntakeItem', 'getWorkItem']);
 	});
 
-	test('no record, and a 404 of the token endpoint is thrown, not taken for no item', async () => {
+	test('no record, and any other failure of the item read is thrown', async () => {
 		const { rt, plane, project } = world();
-		const refused = new PlaneAuthError(404);
-		plane.failNext('getWorkItem', refused);
-		await expect(rt.request(project, 'gone')).rejects.toBe(refused);
+		for (const refused of [
+			new PlaneApiError(429, 'GET', '/work-items/'),
+			new PlaneApiError(500, 'GET', '/work-items/'),
+			new PlaneAuthError(403),
+			new PlaneAuthError(404),
+		]) {
+			plane.failNext('getWorkItem', refused);
+			await expect(rt.request(project, 'gone')).rejects.toBe(refused);
+		}
+	});
+
+	test('a refusal of the Intake record itself is thrown, and the item is not asked', async () => {
+		const { rt, plane, calls, project } = world();
+		const refused = new PlaneApiError(403, 'GET', '/intake-issues/');
+		plane.failNext('getIntakeItem', refused);
+		await expect(rt.request(project, 'asked')).rejects.toBe(refused);
+		expect(calls).toEqual(['getIntakeItem']);
 	});
 
 	test('no record, and the item that reads carries a hidden label: null', async () => {
@@ -198,10 +213,6 @@ describe('/plane KEY of a request', () => {
 		const w = await setup();
 		const { server } = w.plane;
 		server.addRequest({ id: 'asked', project: P_LAB, sequence_id: 5, name: 'Sign in fails' });
-		// A live Plane does not list the triage state among those of a project; the fake does.
-		const list = w.plane.listStates.bind(w.plane);
-		w.plane.listStates = async (projectId) =>
-			(await list(projectId)).filter((state) => state.group !== 'triage');
 		await w.ask(
 			chatInputPayload({
 				id: w.ids.next(),

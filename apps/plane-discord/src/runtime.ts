@@ -64,7 +64,10 @@ export type TenantRuntime = {
 	 * label; an item Plane does not have throws its 404.
 	 */
 	read(project: VisibleProject, workItemId: string): Promise<SeenWorkItem | null>;
-	/** The Intake record of an item. null: Plane shows none, or the item is hidden from this server. */
+	/**
+	 * The Intake record of an item; an item that reads without one counts as accepted. null: no record and the item is
+	 * not readable either, or the item is hidden from this server.
+	 */
 	request(
 		project: VisibleProject,
 		workItemId: string,
@@ -174,7 +177,9 @@ export function createRuntime(
 				const item = sight().item(await plane.getWorkItem(project.projectId, workItemId));
 				return item === null ? null : { status: 'accepted', duplicateOf: null, item };
 			} catch (error) {
-				if (error instanceof PlaneApiError && error.status === 404) return null;
+				// A deleted work item is refused by id with 403, not 404.
+				if (error instanceof PlaneApiError && (error.status === 404 || error.status === 403))
+					return null;
 				throw error;
 			}
 		},

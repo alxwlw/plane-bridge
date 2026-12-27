@@ -92,6 +92,13 @@ describe('Intake', () => {
 		});
 	});
 
+	test('the triage state of a request is not among the states of the project', async () => {
+		const server = seeded();
+		server.addRequest({ project: 'p', name: 'asked' });
+		const rows = await server.http().listAll(path`/projects/p/states/`);
+		expect(rows.map((row) => row.group)).toEqual(['unstarted', 'backlog']);
+	});
+
 	test('a request without a description or a priority gets those of Plane', async () => {
 		const server = seeded();
 		const { body } = await server.http().request('POST', INTAKE, {

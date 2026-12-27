@@ -67,7 +67,7 @@ export class LivePlane {
 	instead: (asked: Asked, nth: number) => Response | 'unsent' | 'lost' | undefined = () =>
 		undefined;
 	/** A new project has a sixth state. */
-	triage = false;
+	sixth = false;
 	readonly #workspace = uuid();
 	readonly #relatesTo = uuid();
 
@@ -98,8 +98,9 @@ export class LivePlane {
 				group,
 				default: group === 'backlog',
 			});
-		if (this.triage)
-			this.server.addState({ id: uuid(), project: id, name: 'Triage', group: 'triage' });
+		// Of an ordinary group: the triage state is not listed, so it would not be a sixth one.
+		if (this.sixth)
+			this.server.addState({ id: uuid(), project: id, name: 'In Progress', group: 'started' });
 	}
 
 	/** Identifiers of the projects that are there. */

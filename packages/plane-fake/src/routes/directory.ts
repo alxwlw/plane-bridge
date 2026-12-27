@@ -18,13 +18,15 @@ export const directoryRoutes: Route[] = [
 	{
 		method: 'GET',
 		// By `sequence`: recorded in 'a new project has a state of every group'.
+		// Not recorded: the state of group `triage` is not listed (Community source, db/models/state.py:65-69,95: the default
+		// manager leaves it out; api/views/state.py:54-62 lists through it).
 		path: '/projects/:project/states/',
 		query: PAGE_QUERY,
 		handle: ({ server, query, params }) =>
 			page(
 				query,
 				[...server.states.values()]
-					.filter((s) => s.project === params.project)
+					.filter((s) => s.project === params.project && s.group !== 'triage')
 					.toSorted((a, b) => a.sequence - b.sequence),
 			),
 	},
