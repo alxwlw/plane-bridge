@@ -24,19 +24,26 @@ export const DEFAULT_SCOPES = [
 	'agents.run_activities:write',
 ];
 
+/** What the `intake` subcommand asks for beside them. */
+export const INTAKE_SCOPES = ['projects.intakes:read', 'projects.intakes:write'];
+
 export const USAGE = `usage: bun scripts/probe-plane-app.ts [--keep]
+       bun scripts/probe-plane-app.ts intake
        bun scripts/probe-plane-app.ts run-reply <runId>
        bun scripts/probe-plane-app.ts comment-get <projectId> <workItemId> <commentId> <outFile>
        bun scripts/probe-plane-app.ts --verify <captureDir> <SECRET_ENV_NAME>...
        bun scripts/probe-plane-app.ts --help
 
-env (probe rows, run-reply, comment-get):
+env (probe rows, intake, run-reply, comment-get):
   PROBE_PLANE_URL, PROBE_WORKSPACE (slug)
   PROBE_PLANE_WEB_URL                    optional, the address work-item links use; default PROBE_PLANE_URL
-  PROBE_PROJECT_ID                       project for the throwaway work item (rows)
+  PROBE_PROJECT_ID                       project for the throwaway work item (rows, intake)
   PROBE_CLIENT_ID, PROBE_CLIENT_SECRET, PROBE_INSTALLATION_ID   (the app is the only mode)
-  PROBE_SCOPES                           optional, space-separated; default is the plan's 13 scopes
+  PROBE_SCOPES                           optional, space-separated; default is the plan's 13 scopes,
+                                         for intake also projects.intakes:read and projects.intakes:write
 rows: token, installation, bot-write, browse-url, modules, webhook-status, rate, cleanup
+rows of intake: token, create, read, comment, decline, after decline, cleanup. It files one request into the Intake of
+  the project, declines it and deletes it; the token is asked with the scopes, and each must be granted.
 --keep keeps the throwaway work item.
 --verify reads <n>-<sha8>.json + .bin pairs written by scripts/capture.ts and prints, per pair,
   the x-plane-event, the family (v1 | v2 | agent_run | unknown) and which of the named env
@@ -57,6 +64,8 @@ export type TokenResult = {
 	token?: string;
 	variant?: TokenAttempt['variant'];
 	expiresIn?: unknown;
+	/** The scopes the answer says it granted. */
+	scope?: string;
 };
 
 /** The `error` field of an OAuth error body, nothing else from it. */
@@ -86,10 +95,11 @@ export async function requestToken(
 	url: string,
 	creds: { clientId: string; clientSecret: string; installationId: string },
 	scopes: string[],
+	variants: readonly TokenAttempt['variant'][] = ['without scope', 'with scope'],
 ): Promise<TokenResult> {
 	const result: TokenResult = { attempts: [] };
 	const basic = Buffer.from(`${creds.clientId}:${creds.clientSecret}`).toString('base64');
-	for (const variant of ['without scope', 'with scope'] as const) {
+	for (const variant of variants) {
 		const form = new URLSearchParams({
 			grant_type: 'client_credentials',
 			app_installation_id: creds.installationId,
@@ -114,6 +124,8 @@ export async function requestToken(
 			result.token = token;
 			result.variant = variant;
 			result.expiresIn = (body as { expires_in?: unknown }).expires_in;
+			const { scope } = body as { scope?: unknown };
+			if (typeof scope === 'string') result.scope = scope;
 			return result;
 		}
 		result.attempts.push({
@@ -283,29 +295,49 @@ function credsFromEnv(env: Env): { creds: Creds } | string[] {
 	};
 }
 
-function scopesFromEnv(env: Env): string[] {
+function scopesFromEnv(env: Env, defaults: string[]): string[] {
 	const given = (env.PROBE_SCOPES ?? '').split(/[\s,]+/).filter(Boolean);
-	return given.length > 0 ? given : DEFAULT_SCOPES;
+	return given.length > 0 ? given : defaults;
+}
+
+/** Which of the asked scopes the token answer names; `ok` when none is missing, or it names none at all. */
+function grant(asked: readonly string[], scope: string | undefined): { ok: boolean; said: string } {
+	if (scope === undefined) return { ok: true, said: 'the answer names no scopes' };
+	const granted = scope.split(' ');
+	const missing = asked.filter((s) => !granted.includes(s));
+	const said = `scopes granted ${asked.length - missing.length} of ${asked.length}`;
+	return missing.length === 0
+		? { ok: true, said }
+		: { ok: false, said: `${said}, not granted: ${missing.join(', ')}` };
 }
 
 async function authenticate(
 	p: Probe,
 	c: ReturnType<typeof credsFromEnv>,
 	scopes: string[],
+	/** Ask with the scopes only, and hold the token to them. */
+	everyScope: boolean,
 ): Promise<boolean> {
 	if (Array.isArray(c)) return false;
 	let ok = false;
 	await p.guard('token', async () => {
-		const r = await requestToken(p.fetchFn, p.url, c.creds, scopes);
+		const r = await requestToken(
+			p.fetchFn,
+			p.url,
+			c.creds,
+			scopes,
+			everyScope ? ['with scope'] : undefined,
+		);
 		for (const a of r.attempts) {
 			console.log(`  token ${a.variant}: ${a.status}${a.error ? ` error=${a.error}` : ''}`);
 		}
 		ok = r.token !== undefined;
+		const granted = everyScope ? grant(scopes, r.scope) : null;
 		p.row(
 			'token',
-			ok,
+			ok && (granted?.ok ?? true),
 			ok
-				? `variant «${r.variant}» worked, prefix ${prefix(r.token as string)}, expires_in=${String(r.expiresIn)}`
+				? `variant «${r.variant}» worked, prefix ${prefix(r.token as string)}, expires_in=${String(r.expiresIn)}${granted ? `, ${granted.said}` : ''}`
 				: 'no variant issued a token',
 		);
 		if (r.token) p.auth = { Authorization: `Bearer ${r.token}` };
@@ -474,6 +506,122 @@ async function liveRows(p: Probe, env: Env, creds: Creds, keep: boolean): Promis
 	}
 }
 
+// ---------------------------------------------------------------- intake rows
+
+/** One request of its own in the Intake of the project: made, read, commented, declined and deleted. */
+async function intakeRows(p: Probe, env: Env): Promise<void> {
+	const projectId = env.PROBE_PROJECT_ID;
+	if (!projectId) {
+		p.row('env', false, 'PROBE_PROJECT_ID is not set');
+		return;
+	}
+	const project = `${p.base}/projects/${projectId}`;
+	const tag = crypto.randomUUID();
+	const source = 'plane-discord-probe';
+	const name = `plane-discord probe ${tag}`;
+	let itemId: string | null = null;
+	let sequenceId: unknown;
+	const recordUrl = () => `${project}/intake-issues/${itemId}/`;
+	const itemUrl = () => `${project}/work-items/${itemId}/`;
+	const readRecord = async () => {
+		const r = await p.call('GET', recordUrl());
+		return {
+			status: r.status,
+			said: `record ${r.status}${r.status === 200 ? ` status=${r.body?.status}` : ''}`,
+		};
+	};
+
+	try {
+		await p.guard('create', async () => {
+			// Said before the request: with no answer to it, this is what to look for.
+			console.log(`  create: name «${name}»`);
+			const r = await p.call('POST', `${project}/intake-issues/`, {
+				issue: {
+					name,
+					description_html: '<p>plane-discord probe</p>',
+					external_id: tag,
+					external_source: source,
+				},
+			});
+			itemId = typeof r.body?.issue === 'string' ? r.body.issue : null;
+			if (itemId === null) {
+				p.row('create', false, `POST /intake-issues/ → ${r.status}`);
+				return;
+			}
+			sequenceId = r.body.issue_detail?.sequence_id;
+			const holders = [r.body, r.body.issue_detail];
+			const external = holders.some((h) => h?.external_id === tag)
+				? 'kept'
+				: holders.some((h) => h !== null && typeof h === 'object' && 'external_id' in h)
+					? 'dropped'
+					: 'no field';
+			p.row(
+				'create',
+				r.status === 201,
+				`${r.status}, status=${r.body.status}, source=${r.body.source}, external_id: ${external}`,
+			);
+		});
+		if (itemId === null) return;
+
+		await p.guard('read', async () => {
+			const proj = await p.call('GET', `${project}/`);
+			const key = `${proj.body?.identifier ?? '?'}-${sequenceId ?? '?'}`;
+			const record = await readRecord();
+			const byId = await p.call('GET', itemUrl());
+			const byKey = await p.call('GET', `${p.base}/work-items/${key}/`);
+			p.row(
+				'read',
+				record.status === 200 && byId.status === 404 && byKey.status === 404,
+				`${record.said}, item by id ${byId.status}, by key ${key} ${byKey.status}`,
+			);
+		});
+
+		await p.guard('comment', async () => {
+			const r = await p.call('POST', `${itemUrl()}comments/`, {
+				comment_html: '<p>plane-discord probe</p>',
+				external_id: tag,
+				external_source: source,
+			});
+			p.row('comment', r.status === 201, `POST → ${r.status}`);
+		});
+
+		await p.guard('decline', async () => {
+			const r = await p.call('PATCH', recordUrl(), { status: -1 });
+			const error = errorField(r.body);
+			p.row(
+				'decline',
+				r.status === 200,
+				`PATCH → ${r.status}${r.status === 200 ? `, status=${r.body?.status}` : ''}${error ? ` error=${error}` : ''}`,
+			);
+		});
+
+		await p.guard('after decline', async () => {
+			const record = await readRecord();
+			const byId = await p.call('GET', itemUrl());
+			p.row(
+				'after decline',
+				record.status === 200 && byId.status === 404,
+				`${record.said}, item by id ${byId.status}`,
+			);
+		});
+	} finally {
+		if (itemId === null) {
+			p.row('cleanup', true, 'nothing to delete');
+		} else {
+			await p.guard('cleanup', async () => {
+				const del = await p.call('DELETE', recordUrl());
+				const after = await readRecord();
+				const gone = del.status === 204 && after.status === 404;
+				p.row(
+					'cleanup',
+					gone,
+					`DELETE → ${del.status}, then record ${after.status}${gone ? '' : `, left: work item ${itemId}`}`,
+				);
+			});
+		}
+	}
+}
+
 // ---------------------------------------------------------------- entry point
 
 export async function main(argv: string[], env: Env, fetchFn: Fetch = fetch): Promise<number> {
@@ -499,7 +647,9 @@ export async function main(argv: string[], env: Env, fetchFn: Fetch = fetch): Pr
 		return rows.length > 0 ? 0 : 1;
 	}
 
-	const subcommand = ['run-reply', 'comment-get'].includes(argv[0] ?? '') ? argv[0] : undefined;
+	const subcommand = ['run-reply', 'comment-get', 'intake'].includes(argv[0] ?? '')
+		? argv[0]
+		: undefined;
 	const args = subcommand ? argv.slice(1) : argv.filter((a) => a !== '--keep');
 	const needed = subcommand === 'comment-get' ? 4 : subcommand === 'run-reply' ? 1 : 0;
 	const common = ['PROBE_PLANE_URL', 'PROBE_WORKSPACE'].filter((n) => !env[n]);
@@ -517,12 +667,19 @@ export async function main(argv: string[], env: Env, fetchFn: Fetch = fetch): Pr
 		fetchFn,
 		(env.PROBE_PLANE_WEB_URL ?? '').trim().replace(/\/+$/, '') || undefined,
 	);
-	if (!(await authenticate(p, creds, scopesFromEnv(env)))) {
+	const intake = subcommand === 'intake';
+	const scopes = scopesFromEnv(
+		env,
+		intake ? [...DEFAULT_SCOPES, ...INTAKE_SCOPES] : DEFAULT_SCOPES,
+	);
+	if (!(await authenticate(p, creds, scopes, intake))) {
 		console.log('no authorization — cannot continue');
 		return 1;
 	}
 
-	if (subcommand === 'run-reply') {
+	if (intake) {
+		await intakeRows(p, env);
+	} else if (subcommand === 'run-reply') {
 		await p.guard('run-reply', async () => {
 			const r = await p.call(
 				'POST',
