@@ -68,7 +68,7 @@ describe('a run', () => {
 			expect(problems).toEqual([]);
 			// The scenarios as the applications list them, a shared one once for each that has it. A literal on purpose: a
 			// shared one dropped from the `sets` of an application, or one listed twice, shows nowhere else.
-			expect(plays).toBe(54);
+			expect(plays).toBe(57);
 			const text = JSON.stringify([...tapes.values()]);
 			expect(PRIVATE.filter((word) => text.includes(word))).toEqual([]);
 		});

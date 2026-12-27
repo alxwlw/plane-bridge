@@ -94,6 +94,85 @@ const modules: Scenario<PlaneClient> = {
 	},
 };
 
+const filed: Scenario<PlaneClient> = {
+	name: 'a request is filed into Intake',
+	async run(plane, w) {
+		const request = { name: 'Discord: filed', description_html: '<p>a filed request</p>' };
+		const { id } = await plane.createIntakeItem(w.main, request);
+		expect(await plane.getIntakeItem(w.main, id)).toMatchObject({
+			status: 'pending',
+			duplicateOf: null,
+			item: {
+				id,
+				projectId: w.main,
+				name: request.name,
+				descriptionHtml: request.description_html,
+				labels: [],
+			},
+		});
+		expect(await refusal(plane.getWorkItem(w.main, id))).toBe(404);
+		const comment = await plane.createComment(w.main, id, {
+			comment_html: '<p>on a request</p>',
+			external_id: 'request-comment',
+			external_source: SOURCE,
+		});
+		expect(comment.created).toBe(true);
+		expect(await plane.findCommentByExternalId(w.main, id, SOURCE, ['request-comment'])).toEqual({
+			id: comment.id,
+		});
+		// The other project has no Intake.
+		const refused = { name: 'Discord: refused', description_html: '<p>nowhere</p>' };
+		expect(await refusal(plane.createIntakeItem(w.other, refused))).toBe(400);
+		expect(await plane.getIntakeItem(w.main, w.missing)).toBeNull();
+	},
+};
+
+const decided: Scenario<PlaneClient> = {
+	name: 'a request is decided',
+	given: {
+		items: [{ ref: 'original', name: 'Discord: the original' }],
+		requests: [
+			{ ref: 'accepted', name: 'Discord: to accept', decided: 'accepted' },
+			{ ref: 'declined', name: 'Discord: to decline', decided: 'declined' },
+			{ ref: 'snoozed', name: 'Discord: to snooze', decided: 'snoozed' },
+			{ ref: 'duplicate', name: 'Discord: a duplicate', decided: 'duplicate', of: 'original' },
+		],
+	},
+	async run(plane, w) {
+		for (const decision of ['accepted', 'declined', 'snoozed', 'duplicate'] as const) {
+			const got = await plane.getIntakeItem(w.main, idOf(w, decision));
+			expect([decision, got?.status, got?.duplicateOf]).toEqual([
+				decision,
+				decision,
+				decision === 'duplicate' ? idOf(w, 'original') : null,
+			]);
+		}
+		expect((await plane.getWorkItem(w.main, idOf(w, 'accepted'))).stateId).toBe(w.state.backlog);
+		expect(await refusal(plane.getWorkItem(w.main, idOf(w, 'declined')))).toBe(404);
+	},
+};
+
+const labelled: Scenario<PlaneClient> = {
+	name: 'a request carries its labels',
+	given: {
+		labels: ['discord-request-one', 'discord-request-two'],
+		requests: [
+			{
+				ref: 'request',
+				name: 'Discord: labelled request',
+				labels: ['discord-request-one', 'discord-request-two'],
+			},
+		],
+	},
+	async run(plane, w) {
+		const got = await plane.getIntakeItem(w.main, idOf(w, 'request'));
+		// The order of the labels of a request is not promised.
+		expect(got?.item.labels?.toSorted()).toEqual(
+			[idOf(w, 'discord-request-one'), idOf(w, 'discord-request-two')].toSorted(),
+		);
+	},
+};
+
 export const sets: ScenarioSet<PlaneClient>[] = [
 	{
 		dir: sharedDir,
@@ -110,5 +189,8 @@ export const sets: ScenarioSet<PlaneClient>[] = [
 			shared.commentByExternalId,
 		],
 	},
-	{ dir: join(import.meta.dir, 'recordings'), scenarios: [whole, comment, modules] },
+	{
+		dir: join(import.meta.dir, 'recordings'),
+		scenarios: [whole, comment, modules, filed, decided, labelled],
+	},
 ];
