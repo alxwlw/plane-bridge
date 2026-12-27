@@ -405,6 +405,19 @@ describe('probe-report', () => {
 			'bot id — 403, app_bot: yes',
 		],
 		[
+			'two projects without the bot',
+			page(PROJECTS),
+			listed({ id: 'p1' }, { id: 'a', is_member: false }, { id: 'b', is_member: false }),
+			'✓projects — 200, 3 listed, not a member of: 2',
+		],
+		[
+			'one project',
+			page(PROJECTS),
+			listed({ id: 'p1', is_member: true }),
+			'✓projects — 200, 1 listed, not a member of: 0',
+		],
+		['no list of projects', page(PROJECTS), reply(200, 'x'), 'projects — Error'],
+		[
 			'no project',
 			page(PROJECTS),
 			listed(),
@@ -515,8 +528,8 @@ describe('probe-report', () => {
 			}),
 		);
 		expect(got.failed).toEqual([]);
-		const asked = got.asked.map((a) => a.path).filter((path) => path.startsWith('/projects/'));
-		expect([...new Set(asked.map((path) => path.split('/')[2]))]).toEqual(['', 'empty', 'p1']);
+		const asked = got.asked.map((a) => a.path).filter((path) => /^\/projects\/.+/.test(path));
+		expect([...new Set(asked.map((path) => path.split('/')[2]))]).toEqual(['empty', 'p1']);
 	});
 
 	test('without a work item the history and the comments are not asked about', async () => {
@@ -613,14 +626,17 @@ describe('probe-report', () => {
 		expect(got.line('token')).toBe('✗ token — 401 with all 8 scopes, going on with 0 scopes');
 		expect(got.line('bot id')).toBe('✗ bot id — token 401');
 		expect(got.code).toBe(1);
+		const said: string[] = [];
 		const broken = await run(env, {
 			fetch: (input, init) =>
 				input.endsWith('/members/') || input.includes('/members/?')
 					? Promise.resolve(new Response('Jane', { status: 200 }))
 					: plane().fetch(input, init),
-			print: (line) => expect(line).not.toContain('Jane'),
+			print: (line) => said.push(line),
 		});
 		expect(broken).toBe(1);
+		expect(said).toContain('✗ members — Error');
+		expect(said.join()).not.toContain('Jane');
 	});
 
 	test('a page refused at its removal by the status 300 is left, and so is one whose removal gets no answer', async () => {
@@ -633,5 +649,44 @@ describe('probe-report', () => {
 		);
 		expect(lost.lines).toContain('LEFT: page page-1 (no answer (ECONNRESET))');
 		expect(lost.line('cleanup')).toContain('2 of 3');
+	});
+
+	test('a status Plane should not answer is named', async () => {
+		const got = await probe(plane((a) => (a.path === '/members/' ? { status: 302 } : undefined)));
+		expect(got.line('members')).toBe('✗ members — no answer (status 302)');
+	});
+
+	test('with the whole token given, a scope refused alone is still asked for', async () => {
+		const got = await probe(
+			plane((a) =>
+				a.path === '/auth/o/token/' && a.body?.scope === 'wiki.pages:write'
+					? { status: 400 }
+					: undefined,
+			),
+		);
+		const tokens = got.asked.filter(
+			(a) => a.path === '/auth/o/token/' && a.client === 'client-one',
+		);
+		expect(tokens.at(-1)?.body?.scope).toBe(SCOPES.join(' '));
+	});
+
+	test('without the list of projects no work item is looked for', async () => {
+		const got = await probe(plane((a) => (a.path === '/projects/' ? 'lost' : undefined)));
+		expect(got.line('items fields')).toBe(
+			'✗ items fields — list: no row in any project; archived: no row in any project',
+		);
+	});
+
+	test('only 409 with the id of the first is what a repeated external_id should get', async () => {
+		for (const answer of [
+			{ status: 200, body: { id: 'page-1' } },
+			{ status: 409, body: { id: 'other' } },
+		]) {
+			let n = 0;
+			const got = await probe(
+				plane((a) => (a.path === '/pages/' && ++n === 2 ? answer : undefined)),
+			);
+			expect(got.line('same external_id again')?.startsWith('✗')).toBe(true);
+		}
 	});
 });

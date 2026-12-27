@@ -70,7 +70,8 @@ const yes = (value: boolean) => (value ? 'yes' : 'no');
 const keys = (row: unknown) => (isRecord(row) ? Object.keys(row).toSorted().join(',') : 'none');
 /** The message of an error may hold a text of Plane: only its kind is printed. */
 const failure = (error: unknown): string => {
-	if (error instanceof PlaneApiError) return `no answer (${error.reason ?? error.status})`;
+	if (error instanceof PlaneApiError)
+		return `no answer (${error.reason ?? `status ${error.status}`})`;
 	if (error instanceof PlaneAuthError) return `token ${error.status}`;
 	return error instanceof Error ? error.name : 'error';
 };
@@ -214,17 +215,14 @@ export async function run(
 		await guard('items fields', async () => {
 			const said: string[] = [];
 			let ok = true;
-			for (const [list, route] of [
-				['list', 'work-items'],
-				['archived', 'archived-work-items'],
-			] as const) {
+			for (const list of ['list', 'archived']) {
 				let found = `${list}: no row in any project`;
 				let whole = false;
 				for (const project of projects) {
 					const id = idIn(project);
 					if (id === null || project.is_member === false || project.archived_at) continue;
 					const at =
-						route === 'work-items'
+						list === 'list'
 							? path`/projects/${id}/work-items/`
 							: path`/projects/${id}/archived-work-items/`;
 					const { status, body } = await call('GET', at, {
@@ -246,15 +244,12 @@ export async function run(
 			row('items fields', ok, said.join('; '));
 		});
 
-		for (const [name, route] of [
-			['history', 'activities'],
-			['comments', 'comments'],
-		] as const)
+		for (const name of ['history', 'comments'])
 			await guard(name, async () => {
 				if (picked === undefined) return row(name, false, 'no work item to ask about');
 				const { project, item } = picked;
 				const at =
-					route === 'activities'
+					name === 'history'
 						? path`/projects/${project}/work-items/${item}/activities/`
 						: path`/projects/${project}/work-items/${item}/comments/`;
 				const { status, body } = await call('GET', at);
