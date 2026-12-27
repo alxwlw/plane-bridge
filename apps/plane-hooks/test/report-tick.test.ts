@@ -277,6 +277,24 @@ describe('the report tick', () => {
 		expect(service.logs.map((entry) => entry.event)).toEqual(['listening']);
 	});
 
+	test('the token of the report is renewed by the clock of the service', async () => {
+		const server = reportServer();
+		let tokens = 0;
+		const fetch = async (url: string, init: RequestInit) => {
+			if (new URL(url).pathname !== '/auth/o/token/') return server.fetch(url, init);
+			tokens++;
+			return Response.json({ access_token: 't', expires_in: 36_000 });
+		};
+		const service = await start('2027-01-04T06:00:00Z', tenantsFile(REPORT), { fetch });
+		expect(tokens).toBe(1);
+
+		// A week later, hours past the life of the token.
+		await service.round('2027-01-11T06:00:00Z');
+
+		expect(server.pages.size).toBe(2);
+		expect(tokens).toBe(2);
+	});
+
 	test('scopes Plane has not granted stop the report only; once granted the page is filed', async () => {
 		const server = reportServer();
 		server.addState({ id: 'review', project: 'p1', name: 'In Review', group: 'started' });

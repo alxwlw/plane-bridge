@@ -59,6 +59,22 @@ describe('SerialQueue', () => {
 		]);
 	});
 
+	test('the given delays are the ones the queue waits', async () => {
+		const sleeps: number[] = [];
+		const queue = new SerialQueue({
+			log: () => {},
+			delaysMs: [7],
+			sleep: async (ms) => {
+				sleeps.push(ms);
+			},
+		});
+		queue.push('flaky', async () => {
+			throw statusError(503);
+		});
+		await queue.idle();
+		expect(sleeps).toEqual([7]);
+	});
+
 	test('status 404 — без повтора, job.dropped, следующая задача выполняется', async () => {
 		const { queue, logs, sleeps } = setup();
 		let bad = 0;

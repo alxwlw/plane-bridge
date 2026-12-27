@@ -8,6 +8,8 @@ import { serviceConfigOf, tenantOf } from './config-fixture.ts';
 import {
 	addItem,
 	BEFORE,
+	IN_WEEK,
+	READER,
 	reportClient,
 	reportDeps,
 	reportServer,
@@ -68,6 +70,28 @@ describe('buildReport', () => {
 
 		expect(built.digest.projects[0]?.closed).toHaveLength(1);
 		expect(built.html).not.toContain('<h3>APP');
+	});
+
+	test('what the history and the comments say reaches the page, under the names of the members', async () => {
+		const server = reportServer();
+		const item = addItem(server, { created_at: BEFORE, state: 'done' });
+		server.addActivity({
+			issue: item.id,
+			field: 'state',
+			old_identifier: 'doing',
+			new_identifier: 'done',
+			actor: READER,
+			created_at: IN_WEEK,
+			created_via: null,
+		});
+		server.addComment({ issue: item.id, actor: READER, created_at: IN_WEEK, created_via: null });
+		const { plane } = reportClient(server);
+
+		const { digest } = await buildReport(reportDeps(plane).deps, WEEK);
+
+		expect(digest.people.map((person) => [person.name, person.counts])).toEqual([
+			['Anna', { closed: 1, cancelled: 0, moved: 0, commented: 1, created: 0 }],
+		]);
 	});
 
 	test('an unmarked act of our own bot says Plane did not mark tokens that week', async () => {
@@ -168,6 +192,20 @@ describe('reportPlaneOf', () => {
 		expect(calls).toHaveLength(120);
 		expect(calls[0]).toBe('/api/v1/workspaces/example-ws/pages/');
 		expect(tokens).toEqual([REPORT_SCOPES.join(' ')]);
+	});
+
+	test('a list longer than 1000 pages is not taken for read', async () => {
+		// Every request a second later: the limit of a minute is never reached.
+		let now = 0;
+		const clock = spyOn(performance, 'now').mockImplementation(() => (now += 1000));
+		try {
+			expect(await pagedPlane(1000).plane.findPages('collection', 'title')).toEqual([]);
+			await expect(pagedPlane(1001).plane.findPages('collection', 'title')).rejects.toThrow(
+				'more than 1000 pages',
+			);
+		} finally {
+			clock.mockRestore();
+		}
 	});
 
 	test('sends 300 requests in a minute and holds the next', async () => {

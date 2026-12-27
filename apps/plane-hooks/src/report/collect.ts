@@ -2,7 +2,7 @@
 import { retried } from '@alxwlw/plane-kit/queue';
 
 import type { Tenant, WeeklyReport } from '../config.ts';
-import type { ReportItem, ReportPlane, ReportState } from './client.ts';
+import type { HistoryRecord, ItemComment, ReportItem, ReportPlane, ReportState } from './client.ts';
 import { type Digest, digestOf, needsRecords, type WeekData } from './digest.ts';
 import { pageHtml, pageTitle } from './page.ts';
 import type { Week } from './week.ts';
@@ -64,18 +64,24 @@ async function weekData(deps: ReportDeps, week: Week): Promise<WeekData> {
 		]),
 	);
 
-	const found = new Map<string, Awaited<ReturnType<ReportPlane['history']>>>();
-	const said = new Map<string, Awaited<ReturnType<ReportPlane['comments']>>>();
 	const needed = items.filter((item) => needsRecords(item, week, states));
+	const records = new Map<string, { history: HistoryRecord[]; comments: ItemComment[] }>();
 	await run(
-		needed.flatMap(({ id, projectId }) => [
-			async () => {
-				found.set(id, await read(() => plane.history(projectId, id)));
-			},
-			async () => {
-				said.set(id, await read(() => plane.comments(projectId, id)));
-			},
-		]),
+		needed.flatMap(({ id, projectId }) => {
+			const of: { history: HistoryRecord[]; comments: ItemComment[] } = {
+				history: [],
+				comments: [],
+			};
+			records.set(id, of);
+			return [
+				async () => {
+					of.history = await read(() => plane.history(projectId, id));
+				},
+				async () => {
+					of.comments = await read(() => plane.comments(projectId, id));
+				},
+			];
+		}),
 	);
 
 	return {
@@ -84,9 +90,7 @@ async function weekData(deps: ReportDeps, week: Week): Promise<WeekData> {
 		states,
 		members: new Map(members.map((member) => [member.id, member])),
 		items,
-		records: new Map(
-			needed.map(({ id }) => [id, { history: found.get(id) ?? [], comments: said.get(id) ?? [] }]),
-		),
+		records,
 	};
 }
 
