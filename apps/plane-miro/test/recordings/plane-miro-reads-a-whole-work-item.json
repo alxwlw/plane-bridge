@@ -14,7 +14,7 @@
 			"task": "00000000-0000-4000-8000-000000000005"
 		},
 		"key": {
-			"task": "ZZFAKE-51"
+			"task": "ZZFAKE-52"
 		},
 		"state": {
 			"backlog": "00000000-0000-4000-8000-000000000006",
@@ -65,7 +65,7 @@
 				"priority": "none",
 				"start_date": null,
 				"target_date": null,
-				"sequence_id": 51,
+				"sequence_id": 52,
 				"sort_order": 0,
 				"completed_at": null,
 				"archived_at": null,

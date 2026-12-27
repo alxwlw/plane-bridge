@@ -15,8 +15,8 @@
 			"archived": "00000000-0000-4000-8000-000000000006"
 		},
 		"key": {
-			"open": "ZZFAKE-52",
-			"archived": "ZZFAKE-53"
+			"open": "ZZFAKE-53",
+			"archived": "ZZFAKE-54"
 		},
 		"state": {
 			"backlog": "00000000-0000-4000-8000-000000000007",
@@ -39,28 +39,7 @@
 					{
 						"name": "Miro: a Quetzalcoatlus to find",
 						"id": "00000000-0000-4000-8000-000000000005",
-						"sequence_id": 52,
-						"project__identifier": "ZZFAKE",
-						"project_id": "00000000-0000-4000-8000-000000000001",
-						"workspace__slug": "text",
-						"type_id": null
-					}
-				]
-			}
-		},
-		{
-			"method": "GET",
-			"path": "/work-items/search/",
-			"query": {
-				"search": "ZZFAKE-52"
-			},
-			"status": 200,
-			"answer": {
-				"issues": [
-					{
-						"name": "Miro: a Quetzalcoatlus to find",
-						"id": "00000000-0000-4000-8000-000000000005",
-						"sequence_id": 52,
+						"sequence_id": 53,
 						"project__identifier": "ZZFAKE",
 						"project_id": "00000000-0000-4000-8000-000000000001",
 						"workspace__slug": "text",
@@ -74,6 +53,27 @@
 			"path": "/work-items/search/",
 			"query": {
 				"search": "ZZFAKE-53"
+			},
+			"status": 200,
+			"answer": {
+				"issues": [
+					{
+						"name": "Miro: a Quetzalcoatlus to find",
+						"id": "00000000-0000-4000-8000-000000000005",
+						"sequence_id": 53,
+						"project__identifier": "ZZFAKE",
+						"project_id": "00000000-0000-4000-8000-000000000001",
+						"workspace__slug": "text",
+						"type_id": null
+					}
+				]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/work-items/search/",
+			"query": {
+				"search": "ZZFAKE-54"
 			},
 			"status": 200,
 			"answer": {
