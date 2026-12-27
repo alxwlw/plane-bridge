@@ -162,6 +162,14 @@ export function staged(given: Given | undefined): { server: PlaneServer; world: 
 		const row = { name: collectionName(ref), access: ACCESS[access] };
 		name(ref, server.addCollection(row));
 	}
+	for (const { ref, collection, name: title, archived } of given?.pages ?? []) {
+		const row = {
+			collection_id: idOf(world, collection),
+			name: title,
+			archived_at: archived ? server.itemTime() : null,
+		};
+		name(ref, server.addPage(row));
+	}
 	for (const { ref, name: title, labels } of given?.requests ?? []) {
 		const row = server.addRequest({ project: MAIN, name: title, labels: ids(labels) });
 		name(ref, row);

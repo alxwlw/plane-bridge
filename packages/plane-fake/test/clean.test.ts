@@ -443,19 +443,16 @@ describe('what the weekly report reads', () => {
 		const raw = tapeOf(
 			step({ method: 'POST', path: '/pages/', status: 201, answer: made }),
 			step({ path: `/pages/${label}/`, answer: made }),
-			step({
-				path: `/collections/${label}/pages/`,
-				answer: page([{ page_collection_id: stranger, sort_order: 3, page: made }]),
-			}),
+			step({ path: '/pages/', answer: page([made]) }),
 		);
 		const tape = clean(raw, own, allow);
 		const kept = { id: placeholder(5), access: 1, is_locked: true, sort_order: 0 };
 		const [post, read, list] = tape.exchanges.map((e) => e.answer) as [
 			unknown,
 			unknown,
-			{ results: Array<{ page: unknown }> },
+			{ results: unknown[] },
 		];
-		expect([post, read, list.results[0]?.page]).toEqual([kept, kept, kept]);
+		expect([post, read, list.results[0]]).toEqual([kept, kept, kept]);
 		expect(foreign(tape, allow)).toEqual([]);
 		expect(foreign(raw, allow).filter((found) => found.startsWith('access '))).toEqual([]);
 	});
@@ -513,15 +510,14 @@ describe('what the weekly report reads', () => {
 		const lists = [
 			`/projects/${main}/work-items/${task}/activities/`,
 			`/collections/${label}/members/`,
-			`/collections/${label}/pages/`,
 		];
-		const others = [`/projects/${main}/work-items/${task}/comments/`, '/members/'];
+		const others = [`/projects/${main}/work-items/${task}/comments/`, '/members/', '/pages/'];
 		const tape = clean(
 			tapeOf(...[...lists, ...others].map((path) => step({ path, answer: rows }))),
 			own,
 			allow,
 		);
-		expect(tape.exchanges.map((e) => (e.answer as unknown[]).length)).toEqual([3, 3, 3, 1, 1]);
+		expect(tape.exchanges.map((e) => (e.answer as unknown[]).length)).toEqual([3, 3, 1, 1, 1]);
 		expect(foreign(tape, allow)).toEqual([]);
 	});
 });

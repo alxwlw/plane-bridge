@@ -179,12 +179,15 @@ export class ReportClient implements ReportPlane {
 		collection: string,
 		title: string,
 	): Promise<Array<{ id: string; archived: boolean }>> {
-		const rows = await this.#http.listAll(path`/collections/${collection}/pages/`);
-		// A row holds the page beside its place in the collection; the list shows no external_id.
+		// The list of a collection leaves the archived pages out, and no list shows an external_id.
+		const rows = await this.#http.listAll(path`/pages/`);
 		return rows
-			.map((row) => ({ page: row.page, id: str(row.page, 'id') }))
-			.filter(({ page }) => optStr(page, 'name') === title)
-			.map(({ page, id }) => ({ id, archived: optStr(page, 'archived_at') !== null }));
+			.filter((row) => {
+				// Read as absent, it would hide the page of the week and file it again at every try.
+				if (!('collection_id' in row)) throw new Error('Plane response: no field "collection_id"');
+				return row.collection_id === collection && row.name === title;
+			})
+			.map((row) => ({ id: str(row, 'id'), archived: optStr(row, 'archived_at') !== null }));
 	}
 
 	async createPage(page: NewPage): Promise<{ id: string }> {

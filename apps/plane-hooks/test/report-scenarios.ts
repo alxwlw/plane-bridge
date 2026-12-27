@@ -104,18 +104,35 @@ const collections: Scenario<ReportPlane> = {
 
 const pages: Scenario<ReportPlane> = {
 	name: 'report: a page of the week is found',
-	given: { collections: [{ ref: 'report-weeks', access: 'private' }] },
+	given: {
+		collections: [
+			{ ref: 'report-weeks', access: 'private' },
+			{ ref: 'report-elsewhere', access: 'private' },
+		],
+		pages: [
+			{
+				ref: 'report-old',
+				collection: 'report-weeks',
+				name: 'Report: an old week',
+				archived: true,
+			},
+			// The title of the week, in a collection that is not asked about.
+			{ ref: 'report-stray', collection: 'report-elsewhere', name: 'Report: a week' },
+		],
+	},
 	async run(plane, w) {
 		const collection = idOf(w, 'report-weeks');
 		const title = 'Report: a week';
-		const externalId = 'report-scenario-week';
 		const { id } = await plane.createPage({
 			title,
 			html: '<p>report week</p>',
 			collection,
-			externalId,
+			externalId: 'report-scenario-week',
 		});
 		expect(await plane.findPages(collection, title)).toEqual([{ id, archived: false }]);
+		expect(await plane.findPages(collection, 'Report: an old week')).toEqual([
+			{ id: idOf(w, 'report-old'), archived: true },
+		]);
 		expect(await plane.findPages(collection, 'Report: another week')).toEqual([]);
 	},
 };

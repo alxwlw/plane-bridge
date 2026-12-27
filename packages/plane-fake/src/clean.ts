@@ -51,10 +51,10 @@ const WORDS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
 ]);
 /**
  * Lists whose every row is the run's own, by the path, which names a work item or a collection of the run: a record of a
- * history and a membership have ids nobody saw being made, and a row of the pages has none.
+ * history and a membership have ids nobody saw being made.
  */
 const OWN_LIST =
-	/^\/(?:projects\/[^/]+\/work-items\/[^/]+\/activities|collections\/[^/]+\/(?:members|pages))\/$/;
+	/^\/(?:projects\/[^/]+\/work-items\/[^/]+\/activities|collections\/[^/]+\/members)\/$/;
 /** Fields whose number, or text of digits, is a part of what is recorded. */
 const NUMBERS: ReadonlySet<string> = new Set(['sequence_id', 'sequence']);
 /** Fields of a page that count its rows. */

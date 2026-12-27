@@ -133,7 +133,7 @@ describe('PlaneServer', () => {
 				'GET /projects/:project/work-items/:item/activities/',
 				'GET /collections/:collection/',
 				'GET /collections/:collection/members/',
-				'GET /collections/:collection/pages/',
+				'GET /pages/',
 				'POST /pages/',
 			].sort(),
 		);

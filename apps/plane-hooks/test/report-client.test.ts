@@ -252,27 +252,41 @@ describe('ReportClient', () => {
 		expect(failed).toContain('no number field "access"');
 	});
 
-	test('a page of a week is found by its exact title', async () => {
-		const nested = (page: unknown) => ({ page_collection_id: 'pc', page });
+	test('a page of a week is found among all pages, by its collection and exact title', async () => {
+		const row = (id: string, collection_id: string | null, name: string, archived_at?: string) => ({
+			id,
+			collection_id,
+			name,
+			archived_at: archived_at ?? null,
+		});
 		const { calls, client } = stub(
-			rows(
-				nested({ id: 'a', name: 'the title', archived_at: null }),
-				nested({ id: 'b', name: 'the title and more', archived_at: null }),
-				nested({ id: 'c', name: 'the title', archived_at: '2027-01-05T00:00:00Z' }),
-				nested({ id: 'd', name: '', archived_at: null }),
-			),
+			ok({
+				results: [
+					row('a', 'c1', 'the title'),
+					row('b', 'c1', 'the title and more'),
+					row('e', 'c2', 'the title'),
+					row('f', null, 'the title'),
+					row('d', 'c1', ''),
+				],
+				next_page_results: true,
+				next_cursor: 'second',
+			}),
+			rows(row('c', 'c1', 'the title', '2027-01-05T00:00:00Z')),
 		);
 		expect(await client.findPages('c1', 'the title')).toEqual([
 			{ id: 'a', archived: false },
 			{ id: 'c', archived: true },
 		]);
-		expect(calls[0]?.path).toBe('/collections/c1/pages/');
+		expect(calls.map((c) => [c.path, c.query.cursor])).toEqual([
+			['/pages/', undefined],
+			['/pages/', 'second'],
+		]);
 	});
 
-	test('a row of a collection without a page is an error, not a week without one', async () => {
-		const { client } = stub(rows({ page_collection_id: 'pc', name: 'the title' }));
+	test('a row that does not say its collection is an error, not a week without a page', async () => {
+		const { client } = stub(rows({ id: 'a', name: 'the title', archived_at: null }));
 		const failed = await client.findPages('c1', 'the title').then(() => null, String);
-		expect(failed).toContain('no string field "id"');
+		expect(failed).toContain('no field "collection_id"');
 	});
 
 	test('a page is created locked, in the collection, marked as ours', async () => {

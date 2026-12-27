@@ -350,6 +350,12 @@ export async function liveStage(
 			collections.push(id);
 			world.id[ref] = id;
 		}
+		for (const { ref, collection, name, archived } of given?.pages ?? []) {
+			const body = { name, description_html: '<p></p>', collection_id: idOf(world, collection) };
+			const id = str(await post(path`/pages/`, body), 'id');
+			world.id[ref] = id;
+			if (archived) await post(path`/pages/${id}/archive/`);
+		}
 		const requests = given?.requests ?? [];
 		const intake = (ref: string) => path`/projects/${main.id}/intake-issues/${idOf(world, ref)}/`;
 		const label = (ref: string, labels: unknown) =>

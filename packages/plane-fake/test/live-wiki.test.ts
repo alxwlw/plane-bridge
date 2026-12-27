@@ -23,6 +23,10 @@ const given: Given = {
 		{ ref: 'shown', access: 'public' },
 		{ ref: 'hidden', access: 'private' },
 	],
+	pages: [
+		{ ref: 'filed', collection: 'hidden', name: 'filed' },
+		{ ref: 'old', collection: 'shown', name: 'put away', archived: true },
+	],
 };
 
 /** A stage over the stand-in behind the fence of the recorder, and the transport the scenarios of the run would use. */
@@ -74,6 +78,33 @@ describe('the stage of the report', () => {
 		expect(plane.server.collections.get(id('hidden'))?.access).toBe(1);
 		const owned = plane.server.collections.get(id('hidden'));
 		expect([owned?.owned_by_id, owned?.members]).toEqual([plane.me, [plane.me]]);
+	});
+
+	test('pages are made in their collections and archived, and drop removes each of them', async () => {
+		const { plane, stage, pages } = await staged();
+		const before = plane.asked.length;
+		const world = await stage.arrange(given);
+		const id = (ref: string) => idOf(world, ref);
+		const asked = writes(plane, before).filter(({ path: to }) => to.startsWith('/pages/'));
+		expect(asked.map(({ method, path: to, body }) => [method, to, body])).toEqual([
+			[
+				'POST',
+				'/pages/',
+				{ name: 'filed', description_html: '<p></p>', collection_id: id('hidden') },
+			],
+			[
+				'POST',
+				'/pages/',
+				{ name: 'put away', description_html: '<p></p>', collection_id: id('shown') },
+			],
+			['POST', `/pages/${id('old')}/archive/`, {}],
+		]);
+		expect(plane.server.pages.get(id('filed'))?.archived_at).toBeNull();
+		expect(plane.server.pages.get(id('old'))?.archived_at).not.toBeNull();
+		expect([...pages]).toEqual([id('filed'), id('old')]);
+		// Plane refuses to archive an archived page here: it is deleted all the same.
+		expect(await stage.drop()).toEqual([]);
+		expect(plane.server.pages.size).toBe(0);
 	});
 
 	test('nothing is made beside a collection of an earlier run', async () => {
@@ -195,12 +226,13 @@ describe('the stage of the report', () => {
 		]);
 	});
 
-	test('a recording keeps the history, the members, the pages and the access of a collection', async () => {
+	test('a recording keeps the history, the members, the own pages and the access of a collection', async () => {
 		const reads: Scenario<PlaneHttp> = {
 			name: 'the report is read',
 			given: {
 				items: [{ ref: 'moved', name: 'moved on', moved: 'started' }],
 				collections: [{ ref: 'own', access: 'private' }],
+				pages: [{ ref: 'old', collection: 'own', name: 'put away', archived: true }],
 			},
 			run: async (http, w) => {
 				const item = idOf(w, 'moved');
@@ -210,10 +242,14 @@ describe('the stage of the report', () => {
 				await http.listAll(path`/collections/${own}/members/`);
 				const body = { name: 'p', collection_id: own };
 				await http.request('POST', path`/pages/`, { body });
-				await http.listAll(path`/collections/${own}/pages/`);
+				await http.listAll(path`/pages/`);
 			},
 		};
-		const { code, tapes } = await run(new LivePlane(), { apps: [appOf(reads)] });
+		const plane = new LivePlane();
+		// The list of pages is that of the workspace: what is not the run’s stays out of a tape.
+		const [notes] = plane.server.collections.keys();
+		plane.server.addPage({ collection_id: notes!, name: 'Jane: minutes' });
+		const { code, tapes } = await run(plane, { apps: [appOf(reads)] });
 		expect(code).toBe(0);
 		const [tape] = [...tapes.values()];
 		const [history, collection, members, , pages] = tape!.exchanges.map((e) => e.answer) as [
@@ -221,7 +257,7 @@ describe('the stage of the report', () => {
 			{ access: number; owned_by_id: string },
 			Array<{ member: string }>,
 			unknown,
-			{ results: unknown[] },
+			{ results: Array<{ name: string }>; total_count: number },
 		];
 		expect(history.results.map((row) => [row.verb, row.field])).toEqual([
 			['created', null],
@@ -229,6 +265,10 @@ describe('the stage of the report', () => {
 		]);
 		expect([collection.access, collection.owned_by_id]).toEqual([1, tape!.world.me]);
 		expect(members.map((row) => row.member)).toEqual([tape!.world.me]);
-		expect(pages.results).toHaveLength(1);
+		expect([pages.results.map((row) => row.name), pages.total_count]).toEqual([
+			['put away', 'p'],
+			2,
+		]);
+		expect(JSON.stringify(tape)).not.toContain('Jane');
 	});
 });

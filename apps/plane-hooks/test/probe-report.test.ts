@@ -75,18 +75,16 @@ function plane(instead: (asked: Asked) => Reply | 'lost' | undefined = () => und
 				: { status: 200, body: { id: 'col-1', name: 'Jane', access: 1, owned_by_id: 'u1' } };
 		if (path === '/collections/col-1/members/')
 			return { status: 200, body: [{ id: 'm', member: 'u1' }] };
-		if (path === '/collections/col-1/pages/') {
+		if (path === '/pages/' && method === 'GET') {
 			const results = [...pages.values()].map((page) => {
 				const { external_id: _mark, description_html: _html, ...shown } = page;
-				return { page_collection_id: 'x', page: shown };
+				return shown;
 			});
-			return { status: 200, body: { results } };
+			// The list is that of the workspace: others come first.
+			const others = ['o1', 'o2'].map((id) => ({ id, collection_id: 'else', name: 'Jane' }));
+			return { status: 200, body: { results: [...others, ...results] } };
 		}
 		if (path === '/pages/') {
-			const taken = [...pages.values()].find(
-				(p) => p.external_id === body?.external_id && p.archived_at === null,
-			);
-			if (taken) return { status: 409, body: { id: taken.id } };
 			const id = `page-${++next}`;
 			const made = {
 				access: 1,
@@ -211,9 +209,9 @@ describe('probe-report', () => {
 			'✓ collection — 200, access: 1, owned_by_id is our bot: no',
 			'✓ collection members — 200, 1 members, fields: id,member',
 			'✓ create page — 201, id: page-1, is_locked: true, access: 1',
-			'✓ same external_id again — 409, id: the first',
-			'✓ find page — found: yes; row: page,page_collection_id, page: access,archived_at,collection_id,external_source,id,is_locked,name',
-			'✓ find archived page — archive 204, found: yes, archived: yes, its external_id again: 201',
+			'✓ same external_id again — 201, id: page-2',
+			'✓ find page — found: yes; fields: access,archived_at,collection_id,external_source,id,is_locked,name',
+			'✓ find archived page — archive 204, found: yes, archived: yes',
 			'✓ other bot reads the page — page 404, collection 404, our bot reads it: 200',
 			'✓ page with 700 links — 201, read 200: 45993 of 45993 characters, links 700 of 700',
 			'✓ cleanup — 3 of 3 pages deleted',
@@ -235,15 +233,14 @@ describe('probe-report', () => {
 			['GET', '/collections/col-1/members/'],
 			['POST', '/pages/'],
 			['POST', '/pages/'],
-			['GET', '/collections/col-1/pages/'],
-			['GET', '/collections/col-1/pages/'],
+			['GET', '/pages/'],
+			['GET', '/pages/'],
 			['GET', '/pages/page-1/'],
 			['GET', '/pages/page-1/'],
 			['GET', '/collections/col-1/'],
 			['POST', '/pages/page-1/archive/'],
-			['GET', '/collections/col-1/pages/'],
-			['GET', '/collections/col-1/pages/'],
-			['POST', '/pages/'],
+			['GET', '/pages/'],
+			['GET', '/pages/'],
 			['POST', '/pages/'],
 			['GET', '/pages/page-3/'],
 			['POST', '/pages/page-1/archive/'],
@@ -256,7 +253,9 @@ describe('probe-report', () => {
 		expect(requests[0]?.query).toEqual({ id: 'inst-one' });
 		const fields = { fields: 'id,last_activity_at,created_via', per_page: '1' };
 		expect([requests[2]?.query, requests[3]?.query]).toEqual([fields, fields]);
-		const posted = requests.filter((a) => a.path === '/pages/').map((a) => a.body!);
+		const posted = requests
+			.filter((a) => a.path === '/pages/' && a.method === 'POST')
+			.map((a) => a.body!);
 		const [title, external] = [String(posted[0]?.name), String(posted[0]?.external_id)];
 		const stamp = title.replace('Report probe ', '');
 		expect(new Date(stamp).toISOString()).toBe(stamp);
@@ -268,20 +267,21 @@ describe('probe-report', () => {
 		};
 		const sample =
 			'<h2>Totals</h2><table><tbody><tr><th>Project</th><th>Closed</th></tr><tr><td>PRB</td><td>2</td></tr></tbody></table><h3>Closed</h3><ul><li><a href="https://example.com/browse/PRB-1/">PRB-1</a></li></ul>';
-		expect(posted.slice(0, 3)).toEqual(
-			Array.from({ length: 3 }, () => ({
+		expect(posted.slice(0, 2)).toEqual(
+			Array.from({ length: 2 }, () => ({
 				...sent,
 				name: title,
 				external_id: external,
 				description_html: sample,
 			})),
 		);
-		expect(posted[3]).toMatchObject({
+		expect(posted[2]).toMatchObject({
 			...sent,
 			name: `${title} links`,
 			external_id: `${external}:links`,
 		});
-		expect(String(posted[3]?.description_html).slice(0, 70)).toBe(
+		expect(posted).toHaveLength(3);
+		expect(String(posted[2]?.description_html).slice(0, 70)).toBe(
 			'<ul><li><a href="https://example.com/browse/PRB-1/">PRB-1</a></li><li>',
 		);
 		const text = got.lines.join('\n');
@@ -339,25 +339,6 @@ describe('probe-report', () => {
 			'collection — 200, access: 0, owned_by_id: none',
 			'other bot reads the page — page 200, collection 200, our bot reads it: 200',
 		]);
-	});
-
-	test('a second page for one external_id is said, and removed too', async () => {
-		let n = 0;
-		const stub: ReturnType<typeof plane> = plane((a) => {
-			if (a.path !== '/pages/' || ++n !== 2) return undefined;
-			const twin = {
-				id: 'twin',
-				name: '',
-				description_html: '',
-				external_id: '',
-				archived_at: null,
-			};
-			stub.pages.set('twin', twin);
-			return { status: 201, body: twin };
-		});
-		const got = await probe(stub);
-		expect(got.failed.map((l) => l.slice(2))).toEqual(['same external_id again — 201, id: twin']);
-		expect(removed(got.asked)).toContain('/pages/twin/');
 	});
 
 	test('a page cut short, a refused removal and a lost creation are said', async () => {
@@ -618,9 +599,9 @@ describe('probe-report', () => {
 			'✗ other bot reads the page — no answer (ECONNRESET)',
 		);
 		const unlisted = await probe(
-			plane((a) => (a.path === '/collections/col-1/pages/' ? listed() : undefined)),
+			plane((a) => (a.path === '/pages/' && a.method === 'GET' ? listed() : undefined)),
 		);
-		expect(unlisted.line('find page')).toBe('✗ find page — found: no; row: none, page: none');
+		expect(unlisted.line('find page')).toBe('✗ find page — found: no; fields: none');
 		expect(unlisted.line('find archived page')).toContain('found: no, archived: no');
 		const kept = await probe(
 			plane((a) => (a.path === '/pages/page-1/archive/' ? reply(403) : undefined)),
@@ -759,16 +740,20 @@ describe('probe-report', () => {
 		);
 	});
 
-	test('only 409 with the id of the first is what a repeated external_id should get', async () => {
-		for (const answer of [
-			{ status: 200, body: { id: 'page-1' } },
-			{ status: 409, body: { id: 'other' } },
-		]) {
+	test('a repeated external_id passes as a second page, and anything else fails', async () => {
+		for (const [status, body, said] of [
+			[409, { id: 'page-1' }, '409, id: the first'],
+			[200, { id: 'other' }, '200, id: other'],
+			[201, { id: 'page-1' }, '201, id: the first'],
+			[201, {}, '201, id: none'],
+		] as const) {
 			let n = 0;
 			const got = await probe(
-				plane((a) => (a.path === '/pages/' && ++n === 2 ? answer : undefined)),
+				plane((a) =>
+					a.path === '/pages/' && a.method === 'POST' && ++n === 2 ? { status, body } : undefined,
+				),
 			);
-			expect(got.line('same external_id again')?.startsWith('✗')).toBe(true);
+			expect(got.line('same external_id again')).toBe(`✗ same external_id again — ${said}`);
 		}
 	});
 });

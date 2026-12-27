@@ -1,4 +1,4 @@
-import { path, PlaneApiError, type PlanePath } from '@alxwlw/plane-app/http';
+import { path, PlaneApiError } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
 import { PlaneServer } from '../src/index.ts';
@@ -143,7 +143,6 @@ describe('the wiki', () => {
 		external_id: externalId,
 	});
 	const PAGES = path`/pages/`;
-	const listed = (collection: string) => path`/collections/${collection}/pages/`;
 
 	test('a collection says its access and its owner, and lists its members beside it', async () => {
 		const server = seeded();
@@ -169,67 +168,56 @@ describe('the wiki', () => {
 		const calls = [
 			http.request('GET', path`/collections/none/`),
 			http.request('GET', path`/collections/none/members/`),
-			http.request('GET', listed('none')),
 			http.request('POST', PAGES, { body: page('none', 'w1') }),
 		];
-		expect(await Promise.all(calls.map(status))).toEqual([404, 404, 404, 404]);
+		expect(await Promise.all(calls.map(status))).toEqual([404, 404, 404]);
 		expect(server.pages.size).toBe(0);
 	});
 
-	test('a page is made in its collection and read in the list of that one only', async () => {
+	test('a page is made in its collection, with the access of it', async () => {
 		const server = seeded();
 		const http = server.http();
 		const made = await http.request('POST', PAGES, { body: page('c2', 'w1') });
 		expect(made.status).toBe(201);
 		const id = (made.body as { id: string }).id;
-		const row = {
+		// The answer carries the mark and not the collection.
+		expect(made.body).toEqual({
 			id,
 			name: 'page w1',
 			access: 1,
 			is_locked: true,
 			archived_at: null,
 			owned_by: server.botId,
-		};
-		// The answer to the POST carries the mark and not the collection.
-		expect(made.body).toEqual({
-			...row,
 			description_html: '<p>text</p>',
 			external_source: 'src',
 			external_id: 'w1',
 		});
 		expect(server.pages.get(id)?.collection_id).toBe('c2');
-		// A row of the list carries neither the mark nor the body.
-		expect(await http.listAll(listed('c2'))).toEqual([
-			{
-				page_collection_id: expect.any(String),
-				collection_id: 'c2',
-				parent_id: null,
-				page: { ...row, collection_id: 'c2' },
-			},
-		]);
-		expect(await http.listAll(listed('c1'))).toEqual([]);
 		const open = await http.request('POST', PAGES, { body: page('c1', 'w2') });
 		expect(open.body).toMatchObject({ access: 0 });
 	});
 
-	test('a taken external id is 409 with the page; an archived page frees it and stays listed', async () => {
+	test('a repeated external id is a second page', async () => {
 		const server = seeded();
 		const http = server.http();
-		const post = (body: Record<string, unknown>, route: PlanePath = PAGES) =>
-			http.request('POST', route, { body, allowed: [409] });
-		const first = (await post(page('c2', 'w1'))).body as { id: string };
-		expect(await post(page('c1', 'w1'))).toEqual({
-			status: 409,
-			body: { error: 'refused', id: first.id },
+		const first = await http.request('POST', PAGES, { body: page('c2', 'w1') });
+		const second = await http.request('POST', PAGES, { body: page('c2', 'w1') });
+		expect([first.status, second.status]).toEqual([201, 201]);
+		expect(server.pages.size).toBe(2);
+		expect((second.body as { id: string }).id).not.toBe((first.body as { id: string }).id);
+	});
+
+	test('the list of pages has every page, the archived too, without its mark and body', async () => {
+		const server = seeded();
+		const kept = server.addPage({ collection_id: 'c1', name: 'open', external_id: 'w1' });
+		const gone = server.addPage({
+			collection_id: 'c2',
+			name: 'gone',
+			archived_at: '2027-01-05T00:00:00Z',
 		});
-		expect((await post(page('c2', 'w2'))).status).toBe(201);
-		expect((await post({ ...page('c2', 'w1'), external_source: 'else' })).status).toBe(201);
-		const { external_id: _id, ...unmarked } = page('c2', 'w1');
-		expect((await post(unmarked)).status).toBe(201);
-		expect((await post(unmarked)).status).toBe(201);
-		server.pages.get(first.id)!.archived_at = '2027-01-05T00:00:00Z';
-		expect((await post(page('c2', 'w1'))).status).toBe(201);
-		const rows = await http.listAll(listed('c2'));
-		expect(rows.map((row) => (row.page as { id: string }).id)).toContain(first.id);
+		expect(await server.http().listAll(PAGES)).toEqual([
+			{ id: kept.id, name: 'open', collection_id: 'c1', archived_at: null },
+			{ id: gone.id, name: 'gone', collection_id: 'c2', archived_at: '2027-01-05T00:00:00Z' },
+		]);
 	});
 });

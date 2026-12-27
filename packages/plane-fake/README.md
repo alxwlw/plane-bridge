@@ -114,7 +114,7 @@ helpers as functions outside the class, or as fields.
    `sets` of the `test/plane-scenarios.ts` of each of those apps; one of a single app goes into that app's file, or into
    its `test/report-scenarios.ts` when it has a client of its own for them. The
    names of work items, labels, modules and external ids are unique across all scenarios: on a live Plane they share a
-   project. A scenario is given requests of Intake in `requests`, comments in `comments`, wiki collections in `collections`
+   project. A scenario is given requests of Intake in `requests`, comments in `comments`, wiki collections in `collections`, pages in them in `pages`
    and a change of state after the making of an item in `moved`. Seeding a new kind of thing needs `Given` (`src/scenario.ts`), `staged` (`src/contract.ts`), the recorder's
    `liveStage` (`src/live.ts`) and, for the request it sends, the stand-in for a live Plane that the tests of the
    recorder run over (`test/live-plane.ts`). That stand-in answers some routes itself, with closed lists of the fields

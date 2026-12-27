@@ -312,22 +312,22 @@ export async function run(
 			);
 		});
 
+		// Plane does not guard against a duplicate: the second page is made, and only the search tells it apart.
 		await guard('same external_id again', async () => {
 			const { status, body } = await create(title, externalId, sample);
 			const id = idIn(body);
 			const which = id === null ? 'none' : id === first ? 'the first' : id;
-			row('same external_id again', status === 409 && id === first, `${status}, id: ${which}`);
+			const second = status === 201 && id !== null && id !== first;
+			row('same external_id again', second, `${status}, id: ${which}`);
 		});
 
 		/** Whether the client finds the first page, and how a row of the list looks. */
 		const look = async () => {
 			const found = await client.findPages(collection, title);
-			const { body } = await call('GET', path`/collections/${collection}/pages/`);
-			const [one] = rowsOf(body);
-			const page = fieldOf(one, 'page');
+			const rows = await http.listAll(path`/pages/`);
 			return {
 				mine: found.find((p) => p.id === first),
-				shape: `row: ${keys(one)}, page: ${keys(page)}`,
+				shape: `fields: ${keys(rows.find((one) => idIn(one) === first))}`,
 			};
 		};
 
@@ -359,12 +359,10 @@ export async function run(
 			if (first === null) return row('find archived page', false, 'no page');
 			const archive = await call('POST', path`/pages/${first}/archive/`);
 			const { mine } = await look();
-			// Whether an archived page still holds its external_id.
-			const again = await create(title, externalId, sample);
 			row(
 				'find archived page',
 				mine?.archived === true,
-				`archive ${archive.status}, found: ${yes(mine !== undefined)}, archived: ${yes(mine?.archived === true)}, its external_id again: ${again.status}`,
+				`archive ${archive.status}, found: ${yes(mine !== undefined)}, archived: ${yes(mine?.archived === true)}`,
 			);
 		});
 

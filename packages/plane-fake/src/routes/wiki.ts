@@ -29,32 +29,29 @@ export const wikiRoutes: Route[] = [
 		method: 'GET',
 		path: '/collections/:collection/members/',
 		query: PAGE_QUERY,
-		// Not recorded: a bare array of memberships, each with an id of its own; 2 is the right to edit (plane-sdk).
+		// Not recorded: a bare array of memberships, each with an id of its own and the member (probe of 2026-12-27 and
+		// plane-sdk).
 		handle: (context) => {
 			const { id, members } = collectionOf(context);
-			return ok(
-				members.map((member) => ({ id: `${id}-${member}`, collection: id, member, access: 2 })),
-			);
+			return ok(members.map((member) => ({ id: `${id}-${member}`, member })));
 		},
 	},
 	{
 		method: 'GET',
-		path: '/collections/:collection/pages/',
+		path: '/pages/',
 		query: PAGE_QUERY,
-		// Not recorded: a row is a place in the collection with the page inside, which shows no `external_id` and no body
-		// (seen on a live Plane 2026-12-27). Nor that an archived page is listed, and in what order.
-		handle: (context) => {
-			const { id } = collectionOf(context);
-			const rows = [...context.server.pages.values()]
-				.filter((row) => row.collection_id === id)
-				.map((row) => ({
-					page_collection_id: `place-${row.id}`,
-					collection_id: id,
-					parent_id: null,
-					page: without(row, ['description_html', 'external_source', 'external_id']),
-				}));
-			return page(context.query, rows);
-		},
+		// Not recorded: every page the bot sees, the archived too, as flat rows without `external_id` (probe of
+		// 2026-12-27). In what order Plane lists them is not known.
+		handle: ({ server, query }) =>
+			page(
+				query,
+				[...server.pages.values()].map((row) => ({
+					id: row.id,
+					name: row.name,
+					collection_id: row.collection_id,
+					archived_at: row.archived_at,
+				})),
+			),
 	},
 	{
 		method: 'POST',
@@ -67,28 +64,18 @@ export const wikiRoutes: Route[] = [
 			'external_source',
 			'external_id',
 		],
-		// Not recorded: all of this route. The 409 for a taken `external_id` and that an archived page does not hold it are
-		// what the plan of the weekly report expects; an unknown collection is 404.
+		// Not recorded: all of this route. A repeated `external_id` makes a second page: Plane does not guard against one
+		// (probe of 2026-12-27). An unknown collection is 404.
 		handle: ({ server, body }) => {
 			const collection = text(body.collection_id) ?? '';
 			if (!server.collections.has(collection)) throw new Refused(404);
-			const source = text(body.external_source);
-			const externalId = text(body.external_id);
-			const taken = [...server.pages.values()].find(
-				(row) =>
-					externalId !== null &&
-					row.external_id === externalId &&
-					row.external_source === source &&
-					row.archived_at === null,
-			);
-			if (taken !== undefined) throw new Refused(409, { id: taken.id });
 			const made = server.addPage({
 				name: text(body.name) ?? '',
 				description_html: text(body.description_html) ?? '<p></p>',
 				collection_id: collection,
 				is_locked: body.is_locked === true,
-				external_source: source,
-				external_id: externalId,
+				external_source: text(body.external_source),
+				external_id: text(body.external_id),
 			});
 			// The answer does not name the collection: seen on a live Plane 2026-12-27.
 			return created(without(made, ['collection_id']));

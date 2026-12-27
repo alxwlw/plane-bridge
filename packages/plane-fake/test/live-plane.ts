@@ -206,6 +206,8 @@ export class LivePlane {
 			([page = '']) => {
 				const row = this.server.pages.get(page);
 				if (row === undefined) return { status: 404 };
+				// Whether Plane refuses a second archiving is not known: here it does, so a removal cannot lean on it.
+				if (row.archived_at !== null) return { status: 400 };
 				row.archived_at = new Date().toISOString();
 				return { status: 204 };
 			},

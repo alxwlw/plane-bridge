@@ -28,6 +28,8 @@ export type Given = {
 	comments?: Array<{ ref: string; on: string; comment_html: string }>;
 	/** Wiki collections of the one behind the requests, under the names `collectionName` gives. */
 	collections?: Array<{ ref: string; access: 'public' | 'private' }>;
+	/** Pages in the collections (`collection`: a `ref` above). */
+	pages?: Array<{ ref: string; collection: string; name: string; archived?: true }>;
 	modules?: Array<{ ref: string; name: string; items: string[] }>;
 	relations?: Array<{ from: string; to: string; type: 'blocks' | 'relates' }>;
 	/**
