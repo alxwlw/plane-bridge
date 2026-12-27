@@ -261,7 +261,7 @@ class Probe {
 		try {
 			await run();
 		} catch (err) {
-			this.row(name, false, err instanceof Error ? `${err.name}: ${err.message}` : String(err));
+			this.row(name, false, thrown(err));
 		}
 	}
 }
@@ -274,6 +274,9 @@ function rowsOf(body: any): any[] {
 
 const shape = (body: any): string =>
 	Array.isArray(body) ? 'array' : Array.isArray(body?.results) ? 'page' : typeof body;
+
+const thrown = (err: unknown): string =>
+	err instanceof Error ? `${err.name}: ${err.message}` : String(err);
 
 const keysOf = (o: unknown): string =>
 	o !== null && typeof o === 'object' ? Object.keys(o).sort().join(',') : typeof o;
@@ -520,15 +523,29 @@ async function intakeRows(p: Probe, env: Env): Promise<void> {
 	const source = 'plane-discord-probe';
 	const name = `plane-discord probe ${tag}`;
 	let itemId: string | null = null;
+	/** Plane said it made nothing. Without that and without an id, a request may be there. */
+	let refused = false;
 	let sequenceId: unknown;
+	let identifier: unknown;
 	const recordUrl = () => `${project}/intake-issues/${itemId}/`;
 	const itemUrl = () => `${project}/work-items/${itemId}/`;
 	const readRecord = async () => {
 		const r = await p.call('GET', recordUrl());
 		return {
 			status: r.status,
+			decision: r.body?.status as unknown,
 			said: `record ${r.status}${r.status === 200 ? ` status=${r.body?.status}` : ''}`,
 		};
+	};
+
+	/** The work item by its key; no status when the key cannot be told, and then it is not asked for. */
+	const readByKey = async () => {
+		identifier ??= (await p.call('GET', `${project}/`)).body?.identifier;
+		const key = `${identifier ?? '?'}-${sequenceId ?? '?'}`;
+		if (identifier === undefined || sequenceId === undefined)
+			return { status: null, said: `by key ${key} not read` };
+		const { status } = await p.call('GET', `${p.base}/work-items/${key}/`);
+		return { status, said: `by key ${key} ${status}` };
 	};
 
 	try {
@@ -545,6 +562,7 @@ async function intakeRows(p: Probe, env: Env): Promise<void> {
 			});
 			itemId = typeof r.body?.issue === 'string' ? r.body.issue : null;
 			if (itemId === null) {
+				refused = r.status >= 400 && r.status < 500;
 				p.row('create', false, `POST /intake-issues/ → ${r.status}`);
 				return;
 			}
@@ -564,15 +582,13 @@ async function intakeRows(p: Probe, env: Env): Promise<void> {
 		if (itemId === null) return;
 
 		await p.guard('read', async () => {
-			const proj = await p.call('GET', `${project}/`);
-			const key = `${proj.body?.identifier ?? '?'}-${sequenceId ?? '?'}`;
 			const record = await readRecord();
 			const byId = await p.call('GET', itemUrl());
-			const byKey = await p.call('GET', `${p.base}/work-items/${encodeURIComponent(key)}/`);
+			const byKey = await readByKey();
 			p.row(
 				'read',
 				record.status === 200 && byId.status === 404 && byKey.status === 200,
-				`${record.said}, item by id ${byId.status}, by key ${key} ${byKey.status}`,
+				`${record.said}, item by id ${byId.status}, ${byKey.said}`,
 			);
 		});
 
@@ -599,26 +615,31 @@ async function intakeRows(p: Probe, env: Env): Promise<void> {
 		await p.guard('after decline', async () => {
 			const record = await readRecord();
 			const byId = await p.call('GET', itemUrl());
+			const byKey = await readByKey();
 			p.row(
 				'after decline',
-				record.status === 200 && byId.status === 404,
-				`${record.said}, item by id ${byId.status}`,
+				record.decision === -1 && byId.status === 404 && byKey.status === 200,
+				`${record.said}, item by id ${byId.status}, ${byKey.said}`,
 			);
 		});
 	} finally {
 		if (itemId === null) {
-			p.row('cleanup', true, 'nothing to delete');
+			p.row('cleanup', refused, refused ? 'nothing to delete' : `may be left: name «${name}»`);
 		} else {
-			await p.guard('cleanup', async () => {
+			try {
 				const del = await p.call('DELETE', recordUrl());
-				const after = await readRecord();
-				const gone = del.status === 204 && after.status === 404;
+				const record = await readRecord();
+				// The record alone does not show that the work item went with it.
+				const byKey = await readByKey();
+				const gone = del.status === 204 && record.status === 404 && byKey.status === 404;
 				p.row(
 					'cleanup',
 					gone,
-					`DELETE → ${del.status}, then record ${after.status}${gone ? '' : `, left: work item ${itemId}`}`,
+					`DELETE → ${del.status}, then record ${record.status}, ${byKey.said}${gone ? '' : `, left: work item ${itemId}`}`,
 				);
-			});
+			} catch (err) {
+				p.row('cleanup', false, `${thrown(err)}, may be left: work item ${itemId}`);
+			}
 		}
 	}
 }

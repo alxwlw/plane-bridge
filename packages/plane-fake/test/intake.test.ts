@@ -246,13 +246,13 @@ test('a work item that is no request has no record and takes no decision, nor do
 	expect(server.intakes.get(gone.id)?.status).toBe(-2);
 });
 
-test('the list of projects says which has Intake, and nothing of one without', async () => {
+test('the list of projects says of each whether it has Intake', async () => {
 	const server = seeded();
 	server.addProject({ id: 'q', identifier: 'OPS' });
 	const rows = await server.http().listAll(path`/projects/`);
-	expect(rows.map((row) => [row.id, 'intake_view' in row, row.intake_view])).toEqual([
-		['p', true, true],
-		['q', false, undefined],
+	expect(rows.map((row) => [row.id, row.intake_view])).toEqual([
+		['p', true],
+		['q', false],
 	]);
 });
 

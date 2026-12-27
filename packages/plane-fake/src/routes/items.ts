@@ -34,9 +34,10 @@ export function listed(server: PlaneServer, project: string): ItemRow[] {
  * id, the list and the search do not show such a one, and it is not edited; its comments, links, the lookup by
  * `external_id` and, for a request, the read by key see it.
  * Hidden by id is 404: recorded in 'a request is filed into Intake', 'a request is declined', 'a request is snoozed' and
- * 'a request is a duplicate'; its comments are, in the first of them.
- * Not recorded: the list, the search, the edit and the lookup (Community source, api/views/issue.py:434,836,2491 read
- * `Issue.issue_objects`, which leaves triage out; :380,1464,1558 read `Issue.objects`).
+ * 'a request is a duplicate'; its comments before a decision are, in the first of them.
+ * Not recorded: the list, the search and the edit (Community source, api/views/issue.py:434,836,2491 read
+ * `Issue.issue_objects`, which leaves triage out), nor the lookup, the links and the comments after a decision
+ * (:380,1182,1464,1558 read `Issue.objects`, which keeps it).
  */
 function inTriage(server: PlaneServer, item: ItemRow): boolean {
 	return server.states.get(item.state)?.group === 'triage';
