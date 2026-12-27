@@ -43,6 +43,18 @@ const FIELD = /^[a-z][a-z0-9_]*$/;
 const PATH_WORDS: ReadonlySet<string> = new Set(
 	PlaneServer.routes.flatMap((route) => route.split('/').slice(1, -1)),
 );
+/** Words of Plane a client reads, by the field that holds them: the mark of a token and a record of a history. */
+const WORDS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+	['kind', new Set(['api_token', 'oauth_app'])],
+	['verb', new Set(['created', 'updated'])],
+	['field', new Set(['state'])],
+]);
+/**
+ * Lists whose every row is the run's own, by the path, which names a work item or a collection of the run: a record of a
+ * history and a membership have ids nobody saw being made.
+ */
+const OWN_LIST =
+	/^\/(?:projects\/[^/]+\/work-items\/[^/]+\/activities|collections\/[^/]+\/members)\/$/;
 /** Fields whose number, or text of digits, is a part of what is recorded. */
 const NUMBERS: ReadonlySet<string> = new Set(['sequence_id', 'sequence']);
 /** Fields of a page that count its rows. */
@@ -88,7 +100,9 @@ export function clean(tape: Tape, own: ReadonlySet<string>, allow: Allowed): Tap
 					.flatMap((text) => text.match(ANY_UUID) ?? [])
 					.every((id) => mine.has(id) || id === missing),
 			)
-			.map((step) => ({ ...step, answer: ownRows(step.answer, mine) })),
+			.map((step) =>
+				OWN_LIST.test(step.path) ? step : { ...step, answer: ownRows(step.answer, mine) },
+			),
 	);
 
 	const instants = exchanges
@@ -115,7 +129,7 @@ export function clean(tape: Tape, own: ReadonlySet<string>, allow: Allowed): Tap
 		const row = Object.fromEntries(
 			Object.entries(value).map(([name, inner]) => [
 				FIELD.test(name) ? name : text(name, ''),
-				isIntakeStatus(value, name) ? inner : cleaned(inner, name),
+				staysNumber(value, name) ? inner : cleaned(inner, name),
 			]),
 		);
 		return { ...row, ...counted(value) };
@@ -160,7 +174,7 @@ export function foreign(tape: Tape, allow: Allowed): string[] {
 			const counters = counted(value);
 			for (const [name, inner] of Object.entries(value)) {
 				if (!FIELD.test(name)) text(name, '');
-				if (inner !== counters[name] && !isIntakeStatus(value, name)) look(inner, name);
+				if (inner !== counters[name] && !staysNumber(value, name)) look(inner, name);
 			}
 		}
 	};
@@ -189,11 +203,22 @@ export function foreign(tape: Tape, allow: Allowed): string[] {
 const isIntakeStatus = (row: Row, name: string): boolean =>
 	name === 'status' && Object.hasOwn(row, 'issue_detail') && typeof row[name] === 'number';
 
+/** `access` of a page or of a collection, told by a field only they have: it says who may see them. */
+const isAccess = (row: Row, name: string): boolean =>
+	name === 'access' &&
+	(Object.hasOwn(row, 'is_locked') || Object.hasOwn(row, 'owned_by_id')) &&
+	typeof row[name] === 'number';
+
+/** A number a client reads, told by the row that holds it. */
+const staysNumber = (row: Row, name: string): boolean =>
+	isIntakeStatus(row, name) || isAccess(row, name);
+
 function stays(text: string, field: string, allow: Allowed): boolean {
 	return (
 		text === '' ||
 		allow.has(text) ||
 		OWN_KEY.test(text) ||
+		WORDS.get(field)?.has(text) === true ||
 		(NUMBERS.has(field) && /^\d+(?:\.\d+)?$/.test(text))
 	);
 }

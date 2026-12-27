@@ -178,6 +178,32 @@ describe('installationHttp', () => {
 		expect(w.events).toEqual(['slot', 'GET', 'slot', 'GET']);
 	});
 
+	test('the given timeoutMs cuts a call that gets no answer; the token request keeps its own', async () => {
+		const signals: string[] = [];
+		const http = installationHttp({
+			planeUrl: 'https://plane.example.com',
+			tenant: {
+				workspace: 'example-ws',
+				auth: { clientId: 'cid', clientSecret: 'sec', appInstallationId: 'inst-1' },
+			},
+			scopes: ['a:read'],
+			timeoutMs: 5,
+			fetch: (url, init) => {
+				if (url.endsWith('/auth/o/token/'))
+					return Bun.sleep(20).then(() => {
+						signals.push(`token aborted: ${init.signal?.aborted}`);
+						return Response.json({ access_token: 't', expires_in: 3600 });
+					});
+				return new Promise((_, reject) => {
+					init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+				});
+			},
+		});
+
+		await expect(http.request('GET', path`/projects/`)).rejects.toMatchObject({ status: 0 });
+		expect(signals).toEqual(['token aborted: false']);
+	});
+
 	// The defaults of planeHttp: 50 requests a minute in a window of this instance, 50 pages.
 	test('without a limiter and maxPages a list stops after 50 pages', async () => {
 		const w = world();

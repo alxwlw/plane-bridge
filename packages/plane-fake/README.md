@@ -42,6 +42,10 @@ server.addComment({ issue: item.id, comment_html: '<p>hello</p>' });
 - `addProject`, `addState`, `addLabel`, `addMember`, `addItem`, `addComment`, `addLink` and `addModule` add a row and
   return it; relations are pushed to `server.relations`. The maps `projects`, `states`, `labels`, `members`, `items`,
   `comments`, `links`, `modules` and `releases` hold the rows by id. A change of a row is a change in Plane.
+- `addActivity`, `addCollection` and `addPage` add a record of a history, a collection of the wiki and a page; the maps
+  are `history`, `collections` and `pages`. `addItem` writes the first record of its history itself. A comment through
+  the route and `move(id, stateId)`, which the PATCH of a state calls, move `last_activity_at`; `move` also writes a
+  record. `addComment` and a change of a row do not.
 - `addRequest` adds a request of Intake: a work item in the triage state and its record in `server.intakes`, by the id of
   the work item. `decide(id, status, duplicateTo?)` decides it with Plane's number (1 accepted, -1 declined, 2
   duplicate, 0 snoozed for 30 days). `duplicateTo` is an ordinary work item: another request throws, as a live Plane
@@ -53,7 +57,7 @@ server.addComment({ issue: item.id, comment_html: '<p>hello</p>' });
 - `archive(id)` archives a work item as the route does, whatever its state; a work item the server does not have
   throws.
 - `createdItems` and `createdComments` are copies of what came through POST, in order; `commentsOf(id)` and
-  `linksOf(id)` give the rows of one work item; `activities` holds the answers of agent runs.
+  `linksOf(id)` give the rows of one work item; `activities` holds the answers of agent runs, not the history.
 - A project id in `forbidden` stands for one the bot is not a member of: every route under it, and a read by the key
   of its work item, answer 403. The list of projects and the search still show it and its work items.
 - Two clients over the same data, such as two services of one workspace, are two `FakePlane` over one `PlaneServer`.
@@ -68,6 +72,8 @@ helpers as functions outside the class, or as fields.
 
 - A request the fake does not know (route, query name, body field) throws, and the client sees a `PlaneApiError` with
   status 0 whose `reason` names it.
+- A read of a collection the server does not have, of its members, and a page made in one answer 403. A bot outside a
+  private collection is told 404 by a live Plane; the fake has one caller and does not.
 - A route under a project the server does not have answers 403. So does a route under a work item the project does not
   have: an unknown one, a deleted one, one of another project. A read by the key of an unknown or a deleted work item
   is 404.
@@ -107,9 +113,12 @@ helpers as functions outside the class, or as fields.
    "recorded in '<scenario>'", or a `Not recorded:` comment with its source.
 2. **Scenario.** A scenario is a name, what Plane holds before it (`given`) and the steps of a client with their
    assertions (`run`). One for an operation several clients have goes into `shared` in `src/shared.ts` and into the
-   `sets` of the `test/plane-scenarios.ts` of each of those apps; one of a single app goes into that app's file. The
+   `sets` of the `test/plane-scenarios.ts` of each of those apps; one of a single app goes into that app's file, or into
+   its `test/report-scenarios.ts` when it has a client of its own for them. The
    names of work items, labels, modules and external ids are unique across all scenarios: on a live Plane they share a
-   project. A scenario is given requests of Intake in `requests`. Seeding a new kind of thing needs `Given` (`src/scenario.ts`), `staged` (`src/contract.ts`), the recorder's
+   project. A scenario is given requests of Intake in `requests`, comments in `comments`, wiki
+   collections in `collections`, pages in them in `pages` and a change of state after the making of an item in `moved`.
+   Seeding a new kind of thing needs `Given` (`src/scenario.ts`), `staged` (`src/contract.ts`), the recorder's
    `liveStage` (`src/live.ts`) and, for the request it sends, the stand-in for a live Plane that the tests of the
    recorder run over (`test/live-plane.ts`). That stand-in answers some routes itself, with closed lists of the fields
    they take: a new field of such a request is added there. A recording keeps only [what is
@@ -137,9 +146,10 @@ PLANE_FAKE_URL=… PLANE_FAKE_WORKSPACE=… PLANE_FAKE_API_KEY=… bun packages/
 pnpm exec oxfmt packages/plane-fake/recordings apps/*/test/recordings
 ```
 
-It needs an API key. It makes two private projects, `ZZFAKE` and `ZZFAKEB`, runs every scenario in them, rewrites the
-recording of each one that passes and removes the two projects, also when a scenario failed; if it could not remove one,
-it prints its id. It sends at most 40 requests a minute, because the key's limit is shared. The header of
+It needs an API key. It makes two private projects, `ZZFAKE` and `ZZFAKEB`, and the wiki collections the scenarios are
+given, named `ZZFAKE …`; it runs every scenario in them, rewrites the recording of each one that passes and removes the
+projects, the collections and the pages it made, also when a scenario failed; if it could not remove one, it prints its
+id. It does not start beside a project or a collection of those names. It sends at most 40 requests a minute, because the key's limit is shared. The header of
 `scripts/record.ts` has the exit codes and what is kept of a failed scenario. Then run the tests: where the new answers
 differ from the fake, the fake changes to follow the recording.
 

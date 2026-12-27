@@ -21,7 +21,7 @@ tasks:
     # The recorder loads the scenarios of the applications with their clients, and the tapes are read as they lie.
     inputs:
       - '/apps/*/src/**/*'
-      - '/apps/*/test/plane-scenarios.ts'
+      - '/apps/*/test/{plane,report}-scenarios.ts'
       - '/apps/*/test/recordings/**/*'
       - '/packages/plane-app/src/**/*'
       - '/packages/plane-kit/src/**/*'

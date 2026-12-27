@@ -4,7 +4,7 @@ import type { PlaneServer } from '../server.ts';
 
 /** The `:name` segments of every route. A handler reads only the ones its own path has. */
 export type Params = Record<
-	'project' | 'item' | 'comment' | 'module' | 'release' | 'run' | 'key',
+	'project' | 'item' | 'comment' | 'module' | 'release' | 'run' | 'key' | 'collection',
 	string
 >;
 
@@ -78,8 +78,9 @@ export function page(query: URLSearchParams, rows: readonly unknown[]): Reply {
 /**
  * A member as Plane shows one: the picture is in `avatar_url`, `avatar` is empty (recorded in 'members are listed').
  * Not recorded: `avatar_url` is null without a picture (Community source, db/models/user.py:143-151).
+ * `is_bot` is in the list of members only (recorded in 'members are listed' and 'a work item is read by id').
  */
-export const person = (row: MemberRow) => ({ ...row, avatar: '' });
+export const person = ({ is_bot: _bot, ...row }: MemberRow) => ({ ...row, avatar: '' });
 
 /** A string field of a body; null when it is absent or of another type. */
 export const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);

@@ -22,10 +22,29 @@ describe('the guards of a run', () => {
 		const { code, lines, tapes } = await run(plane, { apps: [appOf(strays)] });
 		expect(plane.asked.filter(({ path: to }) => to.includes(plane.road))).toEqual([]);
 		expect(lines.slice(2)).toEqual([
-			'failed: a label is made elsewhere: no answer to POST /projects/:project/labels/: a write outside the projects of this run',
+			'failed: a label is made elsewhere: no answer to POST /projects/:project/labels/: a write outside the projects and collections and pages of this run',
 			'0 of 1 scenarios are recorded',
 		]);
 		expect([code, tapes.size]).toEqual([1, 0]);
+	});
+
+	test('a page the run made is removed though the pages cannot be listed', async () => {
+		const plane = new LivePlane();
+		const writes: Scenario<PlaneHttp> = {
+			name: 'a page is written',
+			given: { collections: [{ ref: 'own', access: 'private' }] },
+			run: async (http, w) => {
+				const body = { name: 'week', collection_id: idOf(w, 'own') };
+				await http.request('POST', path`/pages/`, { body });
+				if (w.identifier === 'MAIN') return;
+				plane.instead = ({ method, path: to }) =>
+					method === 'GET' && to === '/pages/' ? Response.json({}, { status: 500 }) : undefined;
+			},
+		};
+		const { code, lines } = await run(plane, { apps: [appOf(writes)] });
+		expect([...plane.server.pages.keys()]).toEqual([]);
+		expect(lines.filter((line) => line.includes('pages of collection'))).toHaveLength(1);
+		expect(code).toBe(1);
 	});
 
 	test('a deleted work item is deleted in its own project, when all that is given is there', async () => {

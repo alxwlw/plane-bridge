@@ -61,6 +61,8 @@ export const commentRoutes: Route[] = [
 				external_source: source,
 				external_id: externalId,
 			});
+			// A comment is activity of its work item: recorded in 'report: a comment moves the last activity only'.
+			item.last_activity_at = server.itemTime();
 			server.createdComments.push(structuredClone(comment));
 			return created(comment);
 		},

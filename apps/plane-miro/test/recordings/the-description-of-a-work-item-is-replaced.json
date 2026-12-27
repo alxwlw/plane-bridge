@@ -14,7 +14,7 @@
 			"task": "00000000-0000-4000-8000-000000000005"
 		},
 		"key": {
-			"task": "ZZFAKE-52"
+			"task": "ZZFAKE-55"
 		},
 		"state": {
 			"backlog": "00000000-0000-4000-8000-000000000006",
@@ -44,7 +44,7 @@
 				"updated_at": "2026-01-01T00:00:02Z",
 				"created_via": {
 					"id": "00000000-0000-4000-8000-000000000011",
-					"kind": "text"
+					"kind": "api_token"
 				},
 				"updated_via": null,
 				"point": null,
@@ -55,7 +55,7 @@
 				"priority": "none",
 				"start_date": null,
 				"target_date": null,
-				"sequence_id": 52,
+				"sequence_id": 55,
 				"sort_order": 0,
 				"completed_at": null,
 				"archived_at": null,
@@ -97,10 +97,10 @@
 				"updated_at": "2026-01-01T00:00:04Z",
 				"created_via": {
 					"id": "00000000-0000-4000-8000-000000000011",
-					"kind": "text"
+					"kind": "api_token"
 				},
 				"updated_via": {
-					"kind": "text",
+					"kind": "api_token",
 					"id": "00000000-0000-4000-8000-000000000011"
 				},
 				"point": null,
@@ -111,7 +111,7 @@
 				"priority": "none",
 				"start_date": null,
 				"target_date": null,
-				"sequence_id": 52,
+				"sequence_id": 55,
 				"sort_order": 0,
 				"completed_at": null,
 				"archived_at": null,
@@ -154,11 +154,11 @@
 				"updated_at": "2026-01-01T00:00:04Z",
 				"created_via": {
 					"id": "00000000-0000-4000-8000-000000000011",
-					"kind": "text"
+					"kind": "api_token"
 				},
 				"updated_via": {
 					"id": "00000000-0000-4000-8000-000000000011",
-					"kind": "text"
+					"kind": "api_token"
 				},
 				"point": null,
 				"name": "Miro: described",
@@ -168,7 +168,7 @@
 				"priority": "none",
 				"start_date": null,
 				"target_date": null,
-				"sequence_id": 52,
+				"sequence_id": 55,
 				"sort_order": 0,
 				"completed_at": null,
 				"archived_at": null,

@@ -21,7 +21,15 @@ export type Given = {
 		archived?: true;
 		/** Made, and deleted when all that is given is there; `ref` still names its id and its key. Not with `archived`. */
 		deleted?: true;
+		/** The state is changed after the making, so the history has a record of it. */
+		moved?: 'started' | 'completed';
 	}>;
+	/** Comments on the items (`on`: a `ref` above), made after them. */
+	comments?: Array<{ ref: string; on: string; comment_html: string }>;
+	/** Wiki collections of the one behind the requests, under the names `collectionName` gives. */
+	collections?: Array<{ ref: string; access: 'public' | 'private' }>;
+	/** Pages in the collections (`collection`: a `ref` above). */
+	pages?: Array<{ ref: string; collection: string; name: string; archived?: true }>;
 	modules?: Array<{ ref: string; name: string; items: string[] }>;
 	relations?: Array<{ from: string; to: string; type: 'blocks' | 'relates' }>;
 	/**
@@ -57,6 +65,11 @@ export type ScenarioSet<C> = { dir: string; scenarios: Scenario<C>[] };
 export const SOURCE = 'plane-fake';
 /** The two projects a run on a live Plane makes. A tape shows them, as it does the keys of their work items. */
 export const IDENTIFIER = { main: 'ZZFAKE', other: 'ZZFAKEB' } as const;
+/** Every collection of a run begins so: the recorder refuses to start beside one. */
+export const COLLECTION_PREFIX = `${IDENTIFIER.main} `;
+export const collectionName = (ref: string): string => `${COLLECTION_PREFIX}${ref}`;
+/** The `access` of a collection: 0 is public, 1 private (recorded in 'report: a private collection says so'). */
+export const ACCESS = { public: 0, private: 1 } as const;
 /** The `missing` of every World. */
 export const MISSING = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
 

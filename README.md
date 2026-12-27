@@ -13,6 +13,7 @@ plane-bridge is a community project. It is not affiliated with, endorsed by or s
 - Moves a work item along by the facts of its pull requests and deploys (GitHub, Vercel, Dokploy): ready for review, merged, deployed.
 - Opens incidents in a Plane project from Grafana alerts and from failed deploys, builds and backups.
 - Comments the preview link of a Vercel preview on the work item.
+- Where a tenant turns it on, files a weekly report of the work done as a page in a private wiki collection.
 
 [README](apps/plane-hooks/README.md) · [Install checklist](apps/plane-hooks/README.md#install-checklist)
 

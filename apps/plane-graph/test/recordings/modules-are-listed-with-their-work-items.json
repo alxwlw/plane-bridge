@@ -157,7 +157,7 @@
 						"updated_at": "2026-01-01T00:00:01Z",
 						"created_via": {
 							"id": "00000000-0000-4000-8000-000000000016",
-							"kind": "text"
+							"kind": "api_token"
 						},
 						"updated_via": null,
 						"point": null,
@@ -229,7 +229,7 @@
 						"updated_at": "2026-01-01T00:00:01Z",
 						"created_via": {
 							"id": "00000000-0000-4000-8000-000000000016",
-							"kind": "text"
+							"kind": "api_token"
 						},
 						"updated_via": null,
 						"point": null,
@@ -274,7 +274,7 @@
 						"updated_at": "2026-01-01T00:00:03Z",
 						"created_via": {
 							"id": "00000000-0000-4000-8000-000000000016",
-							"kind": "text"
+							"kind": "api_token"
 						},
 						"updated_via": null,
 						"point": null,

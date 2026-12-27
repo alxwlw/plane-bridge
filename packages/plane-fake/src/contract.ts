@@ -4,6 +4,8 @@ import { expect, test } from 'bun:test';
 import { CLOSED } from './routes/archive.ts';
 import { NO_DESCRIPTION, stripped } from './routes/items.ts';
 import {
+	ACCESS,
+	collectionName,
 	DECIDED,
 	type Given,
 	idOf,
@@ -126,7 +128,7 @@ export function staged(given: Given | undefined): { server: PlaneServer; world: 
 	for (const item of given?.items ?? []) {
 		const { ref, state = 'backlog' } = item;
 		const html = item.description_html ?? NO_DESCRIPTION;
-		if (item.archived && !CLOSED.has(state))
+		if (item.archived && !CLOSED.has(item.moved ?? state))
 			throw new Error(`Plane archives a closed work item only: ${ref}`);
 		if (item.archived && item.deleted)
 			throw new Error(`a work item is archived or deleted, not both: ${ref}`);
@@ -144,9 +146,29 @@ export function staged(given: Given | undefined): { server: PlaneServer; world: 
 			external_id: item.external_id ?? null,
 			external_source: item.external_id === undefined ? null : SOURCE,
 		});
+		if (item.moved !== undefined) server.move(row.id, `${home}-${item.moved}`);
 		if (item.archived) server.archive(row.id);
 		name(ref, row);
 		world.key[ref] = `${project[home]}-${row.sequence_id}`;
+	}
+	for (const { ref, on, comment_html: html } of given?.comments ?? []) {
+		const issue = idOf(world, on);
+		const at = server.itemTime();
+		name(ref, server.addComment({ issue, actor: ME, comment_html: html, created_at: at }));
+		const item = server.items.get(issue);
+		if (item !== undefined) item.last_activity_at = at;
+	}
+	for (const { ref, access } of given?.collections ?? []) {
+		const row = { name: collectionName(ref), access: ACCESS[access] };
+		name(ref, server.addCollection(row));
+	}
+	for (const { ref, collection, name: title, archived } of given?.pages ?? []) {
+		const row = {
+			collection_id: idOf(world, collection),
+			name: title,
+			archived_at: archived ? server.itemTime() : null,
+		};
+		name(ref, server.addPage(row));
 	}
 	for (const { ref, name: title, labels } of given?.requests ?? []) {
 		const row = server.addRequest({ project: MAIN, name: title, labels: ids(labels) });

@@ -1,6 +1,9 @@
 import { esc } from '@alxwlw/plane-kit/html';
 import { type Catalog, type Locale } from '@alxwlw/plane-kit/locale';
 
+/** `2026-12-28` as `28.12.2026`. */
+const dotted = (date: string) => date.split('-').reverse().join('.');
+
 /** The English catalog: the keys and shapes every locale must have. Texts move in from the modules that send them. */
 export const en = {
 	// Delivery notes on a work item.
@@ -66,6 +69,31 @@ export const en = {
 	setupCodeExpired: 'GitHub does not know this code: it has expired, start over.\n',
 	setupGatewayFailed:
 		'GitHub did not return the App data. Start over: the setup page will give a new link.\n',
+	// The page of the weekly report. `from`, `to` and the date of `builtAt` come as YYYY-MM-DD.
+	reportTitle: (from: string, to: string) => `Week ${from} – ${to}`,
+	reportSummary: 'Summary',
+	reportProject: 'Project',
+	reportClosed: 'Closed',
+	reportCancelled: 'Cancelled',
+	reportCreated: 'Created',
+	reportStarted: 'In progress',
+	reportTotal: 'Total',
+	reportStartedAtEnd: 'In progress at the end of the week',
+	reportStates: 'States',
+	reportComments: 'Comments',
+	reportClosedCount: 'closed',
+	reportCancelledCount: 'cancelled',
+	reportMovedCount: 'state changes',
+	reportCommentedCount: 'comments',
+	reportCreatedCount: 'created',
+	reportToken: 'through a token',
+	reportStale: (days: number) => `no movement for ${days} days`,
+	reportStaleAssigned: 'Assigned and without movement for 14 days or more',
+	reportServices: 'Services',
+	reportUnmarked:
+		'Plane did not mark actions made through a token that week: they are not told apart from the person’s own.',
+	reportFootnote: (builtAt: string) =>
+		`Built ${builtAt}. Deleted work items are not seen; names and assignees are as of the build.`,
 };
 
 export type Messages = Catalog<typeof en>;
@@ -120,6 +148,42 @@ export const ru: Messages = {
 	setupCodeExpired: 'GitHub не знает этот код: код истёк, начните заново.\n',
 	setupGatewayFailed:
 		'GitHub не вернул данные App. Начните заново: страница установки выдаст новую ссылку.\n',
+	reportTitle: (from, to) => {
+		const year = from.slice(0, 4) === to.slice(0, 4);
+		return `Неделя ${year ? dotted(from.slice(5)) : dotted(from)}–${dotted(to)}`;
+	},
+	reportSummary: 'Итог',
+	reportProject: 'Проект',
+	reportClosed: 'Закрыто',
+	reportCancelled: 'Отменено',
+	reportCreated: 'Заведено',
+	reportStarted: 'В работе',
+	reportTotal: 'Всего',
+	reportStartedAtEnd: 'В работе на конец недели',
+	reportStates: 'Состояния',
+	reportComments: 'Комментарии',
+	reportClosedCount: 'закрыто',
+	reportCancelledCount: 'отменено',
+	reportMovedCount: 'сменено состояний',
+	reportCommentedCount: 'комментариев',
+	reportCreatedCount: 'заведено',
+	reportToken: 'через токен',
+	reportStale: (days) => {
+		const last = days % 10;
+		const teen = days % 100 >= 11 && days % 100 <= 14;
+		let word = 'дней';
+		if (last === 1 && !teen) word = 'день';
+		if (last >= 2 && last <= 4 && !teen) word = 'дня';
+		return `без движения ${days} ${word}`;
+	},
+	reportStaleAssigned: 'Назначено и без движения 14 дней и больше',
+	reportServices: 'Сервисы',
+	reportUnmarked:
+		'Plane в ту неделю ещё не отмечал действия через токен: они не отделены от сделанного вручную.',
+	reportFootnote: (builtAt) => {
+		const [date = '', time = ''] = builtAt.split(' ');
+		return `Собрано ${dotted(date)} ${time}. Удалённые задачи не видны; названия и исполнители — на момент сборки.`;
+	},
 };
 
 /** One catalog per locale: a new `Locale` without a catalog is a type error here. */

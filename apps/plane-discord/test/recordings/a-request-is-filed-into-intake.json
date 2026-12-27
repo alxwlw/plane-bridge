@@ -52,7 +52,7 @@
 					"created_at": "2026-01-01T00:00:01Z",
 					"updated_at": "2026-01-01T00:00:02Z",
 					"created_via": {
-						"kind": "text",
+						"kind": "api_token",
 						"id": "00000000-0000-4000-8000-000000000013"
 					},
 					"updated_via": null,
@@ -132,7 +132,7 @@
 					"updated_at": "2026-01-01T00:00:02Z",
 					"created_via": {
 						"id": "00000000-0000-4000-8000-000000000013",
-						"kind": "text"
+						"kind": "api_token"
 					},
 					"updated_via": null,
 					"point": null,
@@ -222,7 +222,7 @@
 					"updated_at": "2026-01-01T00:00:02Z",
 					"created_via": {
 						"id": "00000000-0000-4000-8000-000000000013",
-						"kind": "text"
+						"kind": "api_token"
 					},
 					"updated_via": null,
 					"point": null,
@@ -294,7 +294,7 @@
 				"updated_at": "2026-01-01T00:00:02Z",
 				"created_via": {
 					"id": "00000000-0000-4000-8000-000000000013",
-					"kind": "text"
+					"kind": "api_token"
 				},
 				"updated_via": null,
 				"point": null,
@@ -345,7 +345,7 @@
 				"created_at": "2026-01-01T00:00:06Z",
 				"updated_at": "2026-01-01T00:00:07Z",
 				"created_via": {
-					"kind": "text",
+					"kind": "api_token",
 					"id": "00000000-0000-4000-8000-000000000013"
 				},
 				"updated_via": null,
@@ -404,7 +404,7 @@
 						"updated_at": "2026-01-01T00:00:07Z",
 						"created_via": {
 							"id": "00000000-0000-4000-8000-000000000013",
-							"kind": "text"
+							"kind": "api_token"
 						},
 						"updated_via": null,
 						"hidden_reason": null,

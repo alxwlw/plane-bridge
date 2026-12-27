@@ -86,6 +86,7 @@ export class LivePlane {
 			});
 		server.addLabel({ project: this.road, name: `${JANE}: urgent` });
 		server.addModule({ project: this.road, name: `${JANE}: first quarter` });
+		server.addCollection({ name: `${JANE}: notes`, owned_by_id: this.jane });
 	}
 
 	addProject(id: string, identifier: string, name: string): void {
@@ -152,7 +153,8 @@ export class LivePlane {
 			const ids = route.exec(request)?.slice(1);
 			if (ids === undefined) continue;
 			const [project] = ids;
-			if (project !== undefined && !this.server.projects.has(project)) return { status: 403 };
+			const inside = path.startsWith('/projects/') && project !== undefined;
+			if (inside && !this.server.projects.has(project)) return { status: 403 };
 			return handler(ids, body);
 		}
 		return null;
@@ -176,6 +178,50 @@ export class LivePlane {
 		[
 			/^GET \/api\/v1\/users\/me\/$/,
 			() => ({ status: 200, body: this.server.members.get(this.me) }),
+		],
+		[
+			/^GET \/collections\/$/,
+			() => ({
+				status: 200,
+				body: [...this.server.collections.values()].map(({ members: _members, ...row }) => row),
+			}),
+		],
+		[
+			/^POST \/collections\/$/,
+			(_ids, body) => {
+				only(body, ['name', 'access']);
+				const row = { name: String(body.name), access: body.access as number };
+				return { status: 201, body: this.server.addCollection(row) };
+			},
+		],
+		[
+			// As Plane does without `archive_pages=false`: the pages stay.
+			/^DELETE \/collections\/([^/]+)\/$/,
+			([collection = '']) => ({
+				status: this.server.collections.delete(collection) ? 204 : 404,
+			}),
+		],
+		[
+			/^POST \/pages\/([^/]+)\/archive\/$/,
+			([page = '']) => {
+				const row = this.server.pages.get(page);
+				if (row === undefined) return { status: 404 };
+				// Whether Plane refuses a second archiving is not known: here it does, so a removal cannot lean on it.
+				if (row.archived_at !== null) return { status: 400 };
+				row.archived_at = new Date().toISOString();
+				return { status: 204 };
+			},
+		],
+		[
+			// An open page is not deleted (plane-sdk, the Python SDK of Plane).
+			/^DELETE \/pages\/([^/]+)\/$/,
+			([page = '']) => {
+				const row = this.server.pages.get(page);
+				if (row === undefined) return { status: 404 };
+				if (row.archived_at === null) return { status: 400 };
+				this.server.pages.delete(page);
+				return { status: 204 };
+			},
 		],
 		[
 			/^POST \/projects\/$/,

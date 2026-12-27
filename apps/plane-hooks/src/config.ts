@@ -10,6 +10,7 @@ import {
 } from '@alxwlw/plane-app/config';
 import type { Locale } from '@alxwlw/plane-kit/locale';
 
+import { isMonday, isTimeZone } from './report/index.ts';
 import { DEFAULT_DB } from './store.ts';
 
 /** Projects, states, the incident project and App installations are reloaded after this long. */
@@ -60,6 +61,15 @@ export type CheckRunRule = {
 	branch: string;
 	environment: string;
 };
+/** `from` — the Monday of the first week the service files by itself. */
+export type WeeklyReport = {
+	collection: string;
+	/** Members of the workspace who may see the pages. */
+	readers: readonly string[];
+	from: string;
+	/** IANA name. */
+	timeZone: string;
+};
 export type Tenant = PlaneTenant & {
 	/** The language of the texts sent for this tenant. */
 	locale: Locale;
@@ -72,6 +82,7 @@ export type Tenant = PlaneTenant & {
 	inputs: Readonly<Record<InputName, string | null>>;
 	/** Per watched input — the tenant inputs and `github` (any App of the tenant) — the longest silence allowed. */
 	silenceHours: Readonly<Partial<Record<SilenceInput, number>>>;
+	weeklyReport: WeeklyReport | null;
 };
 export type ServiceConfig = {
 	port: number;
@@ -230,6 +241,22 @@ function silenceHoursOf(value: Value): Tenant['silenceHours'] {
 	return hours;
 }
 
+function weeklyReportOf(value: Value): WeeklyReport {
+	const collection = value.key('collection').uuid();
+	const seen = new Set<unknown>();
+	const list = value.key('readers');
+	const readers = list.list((reader) => reader.unique(seen, (v) => v.uuid()));
+	// Silent over `readers` that is already reported.
+	if (readers.length === 0) list.fail('must list at least one reader');
+	const first = value.key('from');
+	const from = first.str();
+	if (!isMonday(from)) first.fail('must be a Monday, YYYY-MM-DD');
+	const zone = value.key('timeZone');
+	const timeZone = zone.or('UTC', (v) => v.str());
+	if (!isTimeZone(timeZone)) zone.fail('must be an IANA time zone');
+	return { collection, readers, from, timeZone };
+}
+
 /** The app's own keys of one tenant. */
 function tenantOf(
 	t: TenantReader,
@@ -259,6 +286,7 @@ function tenantOf(
 		checks: t.key('checks').or([], checksOf),
 		inputs,
 		silenceHours: t.key('silenceHours').or({}, silenceHoursOf),
+		weeklyReport: t.key('weeklyReport').or(null, weeklyReportOf),
 	};
 }
 
