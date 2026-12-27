@@ -23,8 +23,8 @@ export { publishReport, type ReportDeps, ReportRefused };
 const MAX_PAGES = 1000;
 
 /**
- * A page of 700 links was seen to need more than the default 10 s. A creation that answers too late is a page made and a
- * failure logged.
+ * The probe made a page of 700 links under this limit; how long that took was not measured. A creation that answers too
+ * late is a page made and a failure logged, so the default of 10 s is not relied on.
  */
 const TIMEOUT_MS = 60_000;
 

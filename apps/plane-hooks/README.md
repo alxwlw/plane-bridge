@@ -595,18 +595,21 @@ and assignees as of the time of its build.
 
 **By hand, through a token, services.** An action of a member who is not a bot is that person's: listed by item when
 Plane records no token or app for it (`created_via` is empty), and counted on a line "through a token" otherwise,
-which is what an agent working with the person's token looks like. Members that are bots, built-in automations among
-them, are services. Plane began to record `created_via` in November 2026 and did not fill it in for older records.
-A week in which the hub's bot has an action without the mark, or in which people acted and no action carries it, is
-not split: everything a person did is counted as their own, and the page says so.
+which is what an agent working with the person's token looks like. An action Plane names nobody for is under `?`.
+Members that are bots, built-in automations among them, are services. So is `Plane` itself: a change of state recorded
+without the old state, as the auto-close of a project is, whoever Plane names for it. Plane began to record
+`created_via` in November 2026 and did not fill it in for older records. A week in which the hub's bot has an action
+without the mark, or in which people acted and no action carries it, is not split: everything a person did is counted
+as their own, and the page says so.
 
 ### Who sees it
 
 Everyone who has the collection: nothing else keeps a page private. Before it creates a page the hub checks that the
 collection is private, that Plane lists its owner among its members (else the list is not whole) and that every member
-is listed in `readers` or is the bot; if not, there is no page and `report.failed` says why. It cannot take anything back: **a member added to the collection later sees the older pages
-too**, and the hub only stops filing new ones. The page lists work items of every project the bot sees, also of projects
-a reader of the collection may not be a member of.
+is listed in `readers` or is the bot; if not, there is no page and `report.failed` says why. It cannot take anything
+back: **a member added to the collection later sees the older pages too**, and the hub only stops filing new ones. The
+page lists work items of every project the bot sees, also of projects a reader of the collection may not be a member
+of.
 
 ### The key
 
