@@ -1,5 +1,5 @@
 import { PlaneApiError } from '@alxwlw/plane-app/http';
-import { spy } from '@alxwlw/plane-fake';
+import { type PlaneServer, spy } from '@alxwlw/plane-fake';
 import { describe, expect, spyOn, test } from 'bun:test';
 
 import { REPORT_SCOPES } from '../src/report/client.ts';
@@ -170,6 +170,39 @@ describe('buildReport', () => {
 		expect(server.pages.size).toBe(0);
 	});
 
+	/** 150 closed items; `change` to the newest, which is on the first page of the open list, after that page is answered. */
+	async function changedWhileListed(change: (server: PlaneServer, id: string) => void) {
+		const server = reportServer();
+		const ids = Array.from({ length: 150 }, () => addItem(server).id);
+		const fetch = server.fetch;
+		let changed = false;
+		Object.assign(server, {
+			fetch: async (input: string, init: RequestInit) => {
+				const answer = await fetch(input, init);
+				if (!changed && new URL(input).pathname.endsWith('/projects/p1/work-items/')) {
+					changed = true;
+					change(server, ids.at(-1) ?? '');
+				}
+				return answer;
+			},
+		});
+		const { plane } = reportClient(server);
+		const listed = await plane.items({ id: 'p1', identifier: 'APP', name: 'app' });
+		return { ids, listed: listed.map((item) => item.id) };
+	}
+
+	test('an item archived while the open list is read hides no other', async () => {
+		const { ids, listed } = await changedWhileListed((server, id) => server.archive(id));
+
+		expect(listed.sort()).toEqual(ids.sort());
+	});
+
+	test('an item deleted while the open list is read hides no other', async () => {
+		const { ids, listed } = await changedWhileListed((server, id) => server.items.delete(id));
+
+		expect(listed).toEqual(expect.arrayContaining(ids.slice(0, -1)));
+	});
+
 	test('no more than five requests of a build are in flight', async () => {
 		const server = reportServer();
 		for (let i = 0; i < 20; i++) addItem(server);
@@ -201,6 +234,17 @@ function pagedPlane(pages: number) {
 }
 
 describe('reportPlaneOf', () => {
+	test('gives a call a minute to be answered, the token its ten seconds', async () => {
+		const timeout = spyOn(AbortSignal, 'timeout');
+		try {
+			const { plane } = pagedPlane(1);
+			await plane.findPages('collection', 'title');
+			expect(timeout.mock.calls).toEqual([[10_000], [60_000]]);
+		} finally {
+			timeout.mockRestore();
+		}
+	});
+
 	test('asks a token with the scopes of the report and reads a long list of pages', async () => {
 		const { plane, calls, tokens } = pagedPlane(120);
 

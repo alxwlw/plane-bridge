@@ -22,6 +22,12 @@ export { publishReport, type ReportDeps, ReportRefused };
  */
 const MAX_PAGES = 1000;
 
+/**
+ * A page of 700 links was seen to need more than the default 10 s. A creation that answers too late is a page made and a
+ * failure logged.
+ */
+const TIMEOUT_MS = 60_000;
+
 /** The client of a tenant's report: its own token, REPORT_SCOPES and 300 requests per minute. */
 export function reportPlaneOf(
 	config: ServiceConfig,
@@ -36,6 +42,7 @@ export function reportPlaneOf(
 		now: deps.now,
 		limiter: new SlidingWindow({ max: 300, windowMs: 60_000 }),
 		maxPages: MAX_PAGES,
+		timeoutMs: TIMEOUT_MS,
 	});
 	return new ReportClient(http, tenant.auth.appInstallationId);
 }

@@ -603,8 +603,8 @@ not split: everything a person did is counted as their own, and the page says so
 ### Who sees it
 
 Everyone who has the collection: nothing else keeps a page private. Before it creates a page the hub checks that the
-collection is private and that its owner and every member is listed in `readers` or is the bot; if not, there is no page
-and `report.failed` says why. It cannot take anything back: **a member added to the collection later sees the older pages
+collection is private, that Plane lists its owner among its members (else the list is not whole) and that every member
+is listed in `readers` or is the bot; if not, there is no page and `report.failed` says why. It cannot take anything back: **a member added to the collection later sees the older pages
 too**, and the hub only stops filing new ones. The page lists work items of every project the bot sees, also of projects
 a reader of the collection may not be a member of.
 
@@ -709,8 +709,8 @@ use `/healthz` and the `listening` line to see that the hub is up), log lines wi
   from the last accepted delivery or from the start, whichever is later.
 
 A tenant with a [weekly report](#weekly-report) also has `report.created` (tenant, `week`, `items` read, `pageId`),
-`report.failed` (`level: "error"`, tenant, `week` and the cause: `reason` `collection_missing`, `collection_open` or
-`collection_readers`; `reason: "token"` with its `status`; the `status` of a failed Plane call; or the name of another
+`report.failed` (`level: "error"`, tenant, `week` and the cause: `reason` `collection_missing`, `collection_open`,
+`collection_members` or `collection_readers`; `reason: "token"` with its `status`; the `status` of a failed Plane call; or the name of another
 error) and `report.recovered` after the next success. `report.failed` is written once per cause per week, and again
 after a restart.
 

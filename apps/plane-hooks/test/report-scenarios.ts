@@ -88,14 +88,15 @@ const collections: Scenario<ReportPlane> = {
 		],
 	},
 	async run(plane, w) {
-		// The one who made a collection owns it: Plane lists the owner of a private one and nobody of an open one, and the
-		// client counts the owner in both.
+		// The one who made a collection owns it: Plane lists the owner of a private one and nobody of an open one.
 		expect(await plane.collection(idOf(w, 'report-open'))).toEqual({
 			private: false,
-			members: [w.me],
+			owner: w.me,
+			members: [],
 		});
 		expect(await plane.collection(idOf(w, 'report-closed'))).toEqual({
 			private: true,
+			owner: w.me,
 			members: [w.me],
 		});
 		expect(await plane.collection(w.missing)).toBeNull();

@@ -578,3 +578,90 @@ describe('needsRecords', () => {
 		expect(needs({ ...quiet, stateId: 'gone', assignees: ['u-anna'] })).toBe(false);
 	});
 });
+
+describe('what Plane wrote itself and what nobody is named for', () => {
+	const nobody: By = { actor: null, via: null };
+	/** The auto-close of a project: no old state, the project's creator as the actor. */
+	const autoClose = (at: string, to: string, by: By = boris): HistoryRecord => ({
+		at,
+		by,
+		state: { from: null, to },
+	});
+
+	test('an auto-close in the week closes the item, by the service Plane', () => {
+		const result = digest(
+			item(1, { stateId: 'done', history: [autoClose(TUE, 'done')] }),
+			item(2, { stateId: 'dropped', history: [autoClose(TUE, 'dropped', viaToken('u-boris'))] }),
+		);
+
+		expect(app(result)?.closed).toEqual([{ ...ref(1), by: { kind: 'service', name: 'Plane' } }]);
+		expect(app(result)?.cancelled).toBe(1);
+		expect(result.services).toEqual([
+			{ name: 'Plane', counts: { ...none, closed: 1, cancelled: 1 } },
+		]);
+		expect(result.people).toEqual([]);
+		// It says nothing about tokens.
+		expect(result.marked).toBe(true);
+	});
+
+	test('an auto-close is no movement of a person', () => {
+		const result = digest(item(1, { stateId: 'doing', history: [autoClose(TUE, 'doing')] }));
+
+		expect(app(result)?.started).toEqual([{ ...ref(1), staleDays: 33 }]);
+	});
+
+	test('an auto-close does not show that Plane marked the tokens', () => {
+		const result = digest(
+			item(1, {
+				stateId: 'done',
+				history: [autoClose(TUE, 'done', viaToken('u-boris'))],
+				comments: [comment(WED)],
+			}),
+		);
+
+		expect(result.marked).toBe(false);
+	});
+
+	test('after an auto-close past the week, where the item was is not known', () => {
+		const result = digest(
+			item(1, { stateId: 'done', history: [autoClose(AFTER, 'done')] }),
+			item(2, { stateId: 'doing', history: [autoClose(AFTER, 'done')] }),
+			item(3, {
+				stateId: 'done',
+				createdAt: TUE,
+				created: anna,
+				history: [autoClose(AFTER, 'done')],
+			}),
+		);
+
+		expect(app(result)?.closed).toEqual([]);
+		expect(app(result)?.started).toEqual([]);
+		expect(person(result, 'Anna')?.counts).toEqual({ ...none, created: 1 });
+	});
+
+	test('a change to an unknown state leaves the item neither closed nor in progress', () => {
+		const result = digest(
+			item(1, {
+				stateId: 'doing',
+				history: [{ at: TUE, by: anna, state: { from: 'doing', to: null } }],
+			}),
+		);
+
+		expect(app(result)?.started).toEqual([]);
+		expect(person(result, 'Anna')?.moved).toEqual([{ ...ref(1), from: 'In Progress', to: '?' }]);
+	});
+
+	test('people with no id are one person shown as ?, an app keeps its name', () => {
+		const byApp: By = { actor: null, via: { kind: 'oauth_app', name: 'helper' } };
+		const unnamed: By = { actor: null, via: { kind: 'oauth_app', name: null } };
+		const result = digest(
+			item(1, { createdAt: TUE, created: nobody, comments: [comment(WED, nobody)] }),
+			item(2, { comments: [comment(WED, byApp), comment(THU, unnamed)] }),
+		);
+
+		expect(result.people.map((p) => [p.name, p.counts])).toEqual([
+			['?', { ...none, created: 1, commented: 1 }],
+		]);
+		expect(result.services.map((service) => service.name)).toEqual(['?', 'helper']);
+	});
+});

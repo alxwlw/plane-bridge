@@ -81,7 +81,17 @@ describe('publishReport', () => {
 		['collection_missing', (w) => w.server.collections.delete(COLLECTION)],
 		['collection_open', (w) => (w.server.collections.get(COLLECTION)!.access = 0)],
 		['collection_readers', (w) => w.server.collections.get(COLLECTION)!.members.push(STRANGER)],
-		['collection_readers', (w) => (w.server.collections.get(COLLECTION)!.owned_by_id = STRANGER)],
+		['collection_members', (w) => (w.server.collections.get(COLLECTION)!.members = [])],
+		['collection_members', (w) => (w.server.collections.get(COLLECTION)!.members = [READER])],
+		['collection_members', (w) => (w.server.collections.get(COLLECTION)!.owned_by_id = STRANGER)],
+		[
+			'collection_readers',
+			(w) => {
+				const collection = w.server.collections.get(COLLECTION)!;
+				collection.owned_by_id = STRANGER;
+				collection.members = [STRANGER];
+			},
+		],
 	] as Array<[ReportRefused['reason'], (w: ReturnType<typeof world>) => unknown]>)(
 		'%s: refused before any item is read',
 		async (reason, spoil) => {
@@ -100,7 +110,7 @@ describe('publishReport', () => {
 
 	test('fewer members than readers are fine', async () => {
 		const { server, deps } = world();
-		server.collections.get(COLLECTION)!.members = [];
+		server.collections.get(COLLECTION)!.members = [server.botId];
 		deps.tenant.weeklyReport.readers = [READER, STRANGER];
 
 		expect(await publishReport(deps, WEEK)).toMatchObject({ kind: 'created' });

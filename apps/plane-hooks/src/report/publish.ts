@@ -3,7 +3,11 @@ import { buildReport, readAgain, type ReportDeps } from './collect.ts';
 import { pageTitle } from './page.ts';
 import type { Week } from './week.ts';
 
-type RefusalReason = 'collection_missing' | 'collection_open' | 'collection_readers';
+type RefusalReason =
+	| 'collection_missing'
+	| 'collection_open'
+	| 'collection_members'
+	| 'collection_readers';
 
 /** Why no page was made; the message has no names. */
 export class ReportRefused extends Error {
@@ -21,6 +25,8 @@ async function guard(deps: ReportDeps): Promise<void> {
 	const collection = await readAgain(deps, () => plane.collection(id));
 	if (collection === null) throw new ReportRefused('collection_missing');
 	if (!collection.private) throw new ReportRefused('collection_open');
+	// Plane lists the owner of a private collection: a list without it is not the whole list.
+	if (!collection.members.includes(collection.owner)) throw new ReportRefused('collection_members');
 	const bot = await readAgain(deps, () => plane.botId());
 	const allowed = new Set([...readers, bot]);
 	if (!collection.members.every((member) => allowed.has(member)))

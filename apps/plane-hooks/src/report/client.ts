@@ -18,8 +18,8 @@ export const REPORT_SCOPES: readonly string[] = [
 export type ReportProject = { id: string; identifier: string; name: string };
 export type ReportState = { id: string; name: string; group: string };
 export type ReportMember = { id: string; name: string; bot: boolean };
-/** Who did it and through what; null: the interface, or a Plane that did not mark it yet. */
-export type By = { actor: string; via: { kind: string; name: string | null } | null };
+/** Who did it, null: nobody is named; and through what, null: the interface, or a Plane that did not mark it yet. */
+export type By = { actor: string | null; via: { kind: string; name: string | null } | null };
 export type ReportItem = {
 	id: string;
 	key: string;
@@ -31,14 +31,15 @@ export type ReportItem = {
 	created: By;
 	lastActivityAt: string | null;
 };
-/** One record of the history. `state`: the ids a change of state went between. */
-export type HistoryRecord = { at: string; by: By; state: { from: string; to: string } | null };
-export type ItemComment = { at: string; by: By };
-export type ReportCollection = {
-	private: boolean;
-	/** Everyone who has the collection, its owner included, each once. */
-	members: string[];
+/** One record of the history. `state`: the ids a change of state went between, null: an unknown one. */
+export type HistoryRecord = {
+	at: string;
+	by: By;
+	state: { from: string | null; to: string | null } | null;
 };
+export type ItemComment = { at: string; by: By };
+/** `members`: as Plane lists them; a whole list of a private collection holds its owner. */
+export type ReportCollection = { private: boolean; owner: string; members: string[] };
 export type NewPage = { title: string; html: string; collection: string; externalId: string };
 
 export interface ReportPlane {
@@ -65,10 +66,14 @@ const ITEM_FIELDS =
 	'id,sequence_id,name,state,assignees,created_at,created_by,created_via,last_activity_at';
 const SOURCE = 'plane-hooks';
 
+/** A null is an answer: Plane names nobody, or no state. A field that is missing is still an error. */
+const strOrNull = (row: Row, key: string): string | null =>
+	row[key] === null ? null : str(row, key);
+
 function by(row: Row, actor: string): By {
 	const via = row.created_via;
 	return {
-		actor: str(row, actor),
+		actor: strOrNull(row, actor),
 		via: isRecord(via) ? { kind: str(via, 'kind'), name: optStr(via, 'name') } : null,
 	};
 }
@@ -122,13 +127,17 @@ export class ReportClient implements ReportPlane {
 
 	async items(project: ReportProject): Promise<ReportItem[]> {
 		const query = { fields: ITEM_FIELDS };
-		const open = await this.#http.listAll(path`/projects/${project.id}/work-items/`, query);
+		const open = path`/projects/${project.id}/work-items/`;
+		const first = await this.#http.listAll(open, query);
 		const archived = await this.#http.listAll(
 			path`/projects/${project.id}/archived-work-items/`,
 			query,
 		);
-		// An item archived between the two reads is in both lists: the archived row, read later, stands.
-		const rows = new Map([...open, ...archived].map((row) => [str(row, 'id'), row]));
+		// Plane pages by offset: an item that leaves the open list while it is read shifts the others, and one of them is
+		// not seen at all. So the open list is read twice: what the first read lost the second one has. A later read stands
+		// over an earlier one.
+		const again = await this.#http.listAll(open, query);
+		const rows = new Map([...first, ...archived, ...again].map((row) => [str(row, 'id'), row]));
 		return [...rows.values()].map((row) => ({
 			id: str(row, 'id'),
 			key: `${project.identifier}-${num(row, 'sequence_id')}`,
@@ -151,7 +160,10 @@ export class ReportClient implements ReportPlane {
 			by: by(row, 'actor'),
 			state:
 				row.field === 'state'
-					? { from: str(row, 'old_identifier'), to: str(row, 'new_identifier') }
+					? {
+							from: strOrNull(row, 'old_identifier'),
+							to: strOrNull(row, 'new_identifier'),
+						}
 					: null,
 		}));
 	}
@@ -172,11 +184,9 @@ export class ReportClient implements ReportPlane {
 		// Recorded: 0 is a public collection, 1 a private one. A value nobody has seen is not taken for a private one:
 		// the page of the week is written into a private collection only.
 		const isPrivate = num(body, 'access') === 1;
-		// Plane does not list the owner among the members of every collection.
 		const owner = str(body, 'owned_by_id');
 		const members = await this.#http.listAll(path`/collections/${id}/members/`);
-		const all = new Set([owner, ...members.map((row) => str(row, 'member'))]);
-		return { private: isPrivate, members: [...all] };
+		return { private: isPrivate, owner, members: members.map((row) => str(row, 'member')) };
 	}
 
 	async findPages(

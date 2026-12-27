@@ -212,6 +212,25 @@ describe('the report tick', () => {
 		]);
 	});
 
+	test('a record Plane wrote itself, with no old state and no actor, does not stop the page', async () => {
+		const { server, options, pages } = world();
+		const item = addItem(server, { created_at: '2026-12-01T10:00:00.000Z' });
+		server.addActivity({
+			issue: item.id,
+			field: 'state',
+			old_identifier: null,
+			new_identifier: 'done',
+			actor: null as unknown as string,
+			created_at: '2026-12-30T10:00:00.000Z',
+			created_via: null,
+		});
+
+		const service = await start('2027-01-04T06:00:00Z', tenantsFile(REPORT), options);
+
+		expect(pages()).toEqual([WEEK_1]);
+		expect(service.reportLines().map((line) => line.event)).toEqual(['report.created']);
+	});
+
 	test('a refusal is logged once by its reason, and its end once', async () => {
 		const { server, options, pages } = world();
 		const members = server.collections.get(COLLECTION)!.members;

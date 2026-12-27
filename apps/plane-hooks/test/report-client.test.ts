@@ -87,6 +87,7 @@ describe('ReportClient', () => {
 		const { client } = stub(
 			rows(row('a', 1), row('b', 2)),
 			rows(row('a', 1, { state: 'state read later' })),
+			rows(row('b', 2)),
 		);
 
 		const items = await client.items(PROJECT);
@@ -95,6 +96,66 @@ describe('ReportClient', () => {
 			['a', 'state read later'],
 			['b', 'state of b'],
 		]);
+	});
+
+	test('a later read of an item stands over an earlier one', async () => {
+		const { client } = stub(
+			rows(row('a', 1)),
+			rows(row('a', 1, { state: 'archived state' })),
+			rows(row('a', 1, { state: 'state of the last read' })),
+		);
+
+		expect((await client.items(PROJECT)).map((item) => item.stateId)).toEqual([
+			'state of the last read',
+		]);
+	});
+
+	test('a null actor, author and state of a record are taken as unknown', async () => {
+		const record = { created_at: '2027-01-01T10:00:00Z', actor: null, created_via: null };
+		const { client } = stub(
+			rows({ ...record, field: 'state', old_identifier: null, new_identifier: 'n' }),
+			rows({ ...record, field: 'state', old_identifier: 'o', new_identifier: null }),
+			rows(record),
+			rows(row('w1', 1, { created_by: null })),
+			rows(),
+			rows(),
+		);
+		const at = record.created_at;
+		const unknown = { actor: null, via: null };
+
+		expect(await client.history('p1', 'w1')).toEqual([
+			{ at, by: unknown, state: { from: null, to: 'n' } },
+		]);
+		expect(await client.history('p1', 'w1')).toEqual([
+			{ at, by: unknown, state: { from: 'o', to: null } },
+		]);
+		expect(await client.comments('p1', 'w1')).toEqual([{ at, by: unknown }]);
+		expect((await client.items(PROJECT))[0]?.created).toEqual(unknown);
+	});
+
+	test.each(['actor', 'old_identifier', 'new_identifier'])(
+		'a record without the field %s is still an error',
+		async (field) => {
+			const record: Record<string, unknown> = {
+				created_at: '2027-01-01T10:00:00Z',
+				actor: 'u',
+				field: 'state',
+				old_identifier: 'o',
+				new_identifier: 'n',
+			};
+			delete record[field];
+			const { client } = stub(rows(record));
+
+			const failed = await client.history('p1', 'w1').then(() => null, String);
+
+			expect(failed).toContain(`no string field "${field}"`);
+		},
+	);
+
+	test('an item without its author is still an error', async () => {
+		const { client } = stub(rows(row('w1', 1, { created_by: undefined })), rows(), rows());
+		const failed = await client.items(PROJECT).then(() => null, String);
+		expect(failed).toContain('no string field "created_by"');
 	});
 
 	test('an archived project is left out', async () => {
@@ -127,6 +188,7 @@ describe('ReportClient', () => {
 					assignees: [],
 				}),
 			),
+			rows(),
 		);
 		const items = await client.items(PROJECT);
 		const fields =
@@ -134,6 +196,7 @@ describe('ReportClient', () => {
 		expect(calls.map((c) => [c.path, c.query.fields])).toEqual([
 			['/projects/p1/work-items/', fields],
 			['/projects/p1/archived-work-items/', fields],
+			['/projects/p1/work-items/', fields],
 		]);
 		expect(items).toEqual([
 			{
@@ -222,7 +285,7 @@ describe('ReportClient', () => {
 		]);
 	});
 
-	test('the owner is among those who have a collection, listed by Plane or not', async () => {
+	test('a collection says its owner and its members as Plane lists them', async () => {
 		const { calls, client } = stub(
 			ok({ id: 'c1', access: 0, owned_by_id: 'u0' }),
 			ok([]),
@@ -232,8 +295,12 @@ describe('ReportClient', () => {
 				{ id: 'row-3', member: 'u9' },
 			]),
 		);
-		expect(await client.collection('c1')).toEqual({ private: false, members: ['u0'] });
-		expect(await client.collection('c2')).toEqual({ private: true, members: ['u9', 'u2'] });
+		expect(await client.collection('c1')).toEqual({ private: false, owner: 'u0', members: [] });
+		expect(await client.collection('c2')).toEqual({
+			private: true,
+			owner: 'u9',
+			members: ['u2', 'u9'],
+		});
 		expect(calls.map((c) => c.path)).toEqual([
 			'/collections/c1/',
 			'/collections/c1/members/',

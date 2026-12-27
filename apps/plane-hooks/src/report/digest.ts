@@ -81,13 +81,26 @@ type Who =
 	| { kind: 'person'; id: string; name: string; token: boolean }
 	| { kind: 'service'; name: string };
 
+/**
+ * What Plane did by itself, as the auto-close of a project does: its record has no old state and names the creator of the
+ * project, who did nothing. Told apart by identity.
+ */
+const AUTOMATION: By = { actor: null, via: null };
+/** A person Plane names nobody for: all of them are this one. */
+const UNKNOWN = '?';
+
+const asPlaneDid = (record: HistoryRecord): HistoryRecord =>
+	record.state?.from === null ? { ...record, by: AUTOMATION } : record;
+
 function whoIs(by: By, members: WeekData['members']): Who {
-	const member = members.get(by.actor);
+	if (by === AUTOMATION) return { kind: 'service', name: 'Plane' };
+	const actor = by.actor ?? UNKNOWN;
+	const member = members.get(actor);
 	if (member?.bot) return { kind: 'service', name: member.name };
 	if (!member && by.via?.kind === 'oauth_app') {
-		return { kind: 'service', name: by.via.name ?? by.actor };
+		return { kind: 'service', name: by.via.name ?? actor };
 	}
-	return { kind: 'person', id: by.actor, name: member?.name ?? by.actor, token: by.via !== null };
+	return { kind: 'person', id: actor, name: member?.name ?? actor, token: by.via !== null };
 }
 
 /** One act of the week, as Plane tells it. */
@@ -113,14 +126,17 @@ const byTime = (a: { at: string }, b: { at: string }) => Date.parse(a.at) - Date
 function itemWeek(item: ReportItem, data: WeekData, week: Week): ItemWeek {
 	const { history = [], comments = [] } = data.records.get(item.id) ?? {};
 	const inWeek = (at: string) => Date.parse(at) >= week.start && Date.parse(at) < week.end;
-	const stateOf = (id: string) => data.states.get(id);
-	const stateName = (id: string) => stateOf(id)?.name ?? '?';
+	const stateOf = (id: string | null) => (id === null ? undefined : data.states.get(id));
+	const stateName = (id: string | null) => stateOf(id)?.name ?? '?';
 
-	const changes = history.filter((r): r is Change => r.state !== null).toSorted(byTime);
+	const records = history.map(asPlaneDid);
+	const changes = records.filter((r): r is Change => r.state !== null).toSorted(byTime);
 	const before = changes.filter((c) => Date.parse(c.at) < week.end);
-	const createdIn = changes[0]?.state.from ?? item.stateId;
+	// An unknown state stays unknown: the current one is taken only for an item with no change at all.
+	const createdIn = changes[0] ? changes[0].state.from : item.stateId;
 	// The last change before the end; else where the first later one started; else where it is now.
-	const endState = before.at(-1)?.state.to ?? createdIn;
+	const lastChange = before.at(-1);
+	const endState = lastChange ? lastChange.state.to : createdIn;
 	const group = stateOf(endState)?.group;
 	const closing: 'closed' | 'cancelled' | null =
 		group === 'completed' ? 'closed' : group === 'cancelled' ? 'cancelled' : null;
@@ -150,7 +166,7 @@ function itemWeek(item: ReportItem, data: WeekData, week: Week): ItemWeek {
 	for (const c of comments) if (inWeek(c.at)) acts.push({ kind: 'commented', by: c.by });
 
 	// Movement is what persons did, by hand or through a token; the creation counts whoever made it.
-	const moved = [...history, ...comments]
+	const moved = [...records, ...comments]
 		.filter((r) => whoIs(r.by, data.members).kind === 'person')
 		.map((r) => Date.parse(r.at))
 		.filter((at) => at < week.end);
