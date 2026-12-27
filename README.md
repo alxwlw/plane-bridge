@@ -22,6 +22,7 @@ plane-bridge is a community project. It is not affiliated with, endorsed by or s
 
 - Sends Plane events (a work item created or closed, an assignment, a mention) to Discord channels and DMs.
 - Turns a Discord message into a work item, or into a comment on one.
+- Where a server is set to, files the message into the Intake of a project instead and brings the decision back to its thread.
 - `/plane KEY` answers in the channel with a card of the work item.
 
 [README](apps/plane-discord/README.md) · [Install checklist](apps/plane-discord/README.md#install-checklist)
