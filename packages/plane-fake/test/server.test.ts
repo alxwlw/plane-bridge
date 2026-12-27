@@ -128,6 +128,8 @@ describe('PlaneServer', () => {
 				'PATCH /releases/:release/changelog/',
 				'POST /releases/:release/work-items/',
 				'POST /runs/:run/activities/',
+				'POST /projects/:project/intake-issues/',
+				'GET /projects/:project/intake-issues/:item/',
 			].sort(),
 		);
 	});
@@ -289,8 +291,14 @@ describe('PlaneServer', () => {
 		const http = server.http();
 
 		expect(await http.listAll(path`/projects/`)).toEqual([
-			{ id: 'p', identifier: 'ENG', name: 'Engine', archived_at: null },
-			{ id: 'q', identifier: 'OPS', name: 'OPS', archived_at: '2026-10-01T00:00:00Z' },
+			{ id: 'p', identifier: 'ENG', name: 'Engine', archived_at: null, intake_view: false },
+			{
+				id: 'q',
+				identifier: 'OPS',
+				name: 'OPS',
+				archived_at: '2026-10-01T00:00:00Z',
+				intake_view: false,
+			},
 		]);
 		// Not a page: a bare array, whatever is asked of it.
 		const members = await http.request('GET', path`/members/`, { query: { per_page: '1' } });

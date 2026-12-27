@@ -438,7 +438,7 @@ describe('startService: учётные данные и журнал', () => {
 describe('startService: таймеры', () => {
 	test('периоды: прогрев 10 мин, сторож 15 мин, чистка раз в сутки', () => {
 		const { w } = start();
-		expect(w.ticks.map((t) => t.ms)).toEqual([10 * 60_000, 15 * 60_000, 24 * 60 * 60_000]);
+		expect(w.ticks.map((t) => t.ms)).toEqual([10 * 60_000, 15 * 60_000, 24 * 60 * 60_000, 300_000]);
 	});
 
 	test('тик сторожа: тишина дольше silenceHours → сообщение в служебный канал', async () => {
@@ -642,7 +642,7 @@ describe('startService: остановка', () => {
 		await w.reachedGate;
 		let stopped = false;
 		const stopping = service.stop().then(() => (stopped = true));
-		expect(cancelled).toBe(3);
+		expect(cancelled).toBe(4);
 		for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
 		expect(stopped).toBe(false);
 		await new Promise<void>((resolve, reject) => {

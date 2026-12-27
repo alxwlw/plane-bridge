@@ -25,6 +25,7 @@ export const PRIVATE = [
 	'@',
 ];
 
+const DECISION_FIELDS = ['status', 'duplicate_to', 'snoozed_till'];
 const JANE = 'Jane Roe';
 const uuid = () => crypto.randomUUID();
 const NEW_STATES = ['Backlog', 'Todo', 'In Progress', 'Done', 'Cancelled'];
@@ -66,7 +67,7 @@ export class LivePlane {
 	instead: (asked: Asked, nth: number) => Response | 'unsent' | 'lost' | undefined = () =>
 		undefined;
 	/** A new project has a sixth state. */
-	triage = false;
+	sixth = false;
 	readonly #workspace = uuid();
 	readonly #relatesTo = uuid();
 
@@ -90,9 +91,16 @@ export class LivePlane {
 	addProject(id: string, identifier: string, name: string): void {
 		this.server.addProject({ id, identifier, name });
 		for (const [i, group] of GROUPS.entries())
-			this.server.addState({ id: uuid(), project: id, name: NEW_STATES[i]!, group });
-		if (this.triage)
-			this.server.addState({ id: uuid(), project: id, name: 'Triage', group: 'triage' });
+			this.server.addState({
+				id: uuid(),
+				project: id,
+				name: NEW_STATES[i]!,
+				group,
+				default: group === 'backlog',
+			});
+		// Of an ordinary group: the triage state is not listed, so it would not be a sixth one.
+		if (this.sixth)
+			this.server.addState({ id: uuid(), project: id, name: 'In Progress', group: 'started' });
 	}
 
 	/** Identifiers of the projects that are there. */
@@ -190,6 +198,52 @@ export class LivePlane {
 			},
 		],
 		[/^DELETE \/projects\/([^/]+)\/archive\/$/, () => ({ status: 204 })],
+		[
+			/^PATCH \/projects\/([^/]+)\/$/,
+			([project = ''], body) => {
+				only(body, ['intake_view']);
+				const row = this.server.projects.get(project)!;
+				row.intake_view = body.intake_view === true;
+				return { status: 200, body: row };
+			},
+		],
+		[
+			// The clients label no request: only the stage does.
+			/^PATCH \/projects\/([^/]+)\/intake-issues\/([^/]+)\/$/,
+			([project = '', item = ''], body) => {
+				// What a live Plane v4.2.1 answers (read, 2026-12-27).
+				if (DECISION_FIELDS.some((name) => name in body))
+					return {
+						status: 400,
+						body: {
+							error:
+								'Use the intake status endpoint to update status, duplicate_to, or snoozed_till',
+						},
+					};
+				only(body, ['issue']);
+				const row = this.server.intakes.get(item);
+				if (row?.project !== project) return { status: 404 };
+				only(body.issue as Row, ['labels']);
+				const { labels } = body.issue as { labels: string[] };
+				if (labels.some((id) => this.server.labels.get(id)?.project !== project))
+					return { status: 400 };
+				this.server.items.get(item)!.labels = labels;
+				return { status: 200, body: row };
+			},
+		],
+		[
+			// The clients decide no request: only the stage does.
+			/^PATCH \/projects\/([^/]+)\/intake-issues\/([^/]+)\/status\/$/,
+			([project = '', item = ''], body) => {
+				only(body, DECISION_FIELDS);
+				const row = this.server.intakes.get(item);
+				if (row?.project !== project) return { status: 404 };
+				const of = body.duplicate_to as string | undefined;
+				this.server.decide(item, body.status as number, of);
+				row.snoozed_till = (body.snoozed_till as string | undefined) ?? null;
+				return { status: 200, body: row };
+			},
+		],
 		[
 			// No client deletes a work item, and PlaneServer takes no such request: only the stage does.
 			/^DELETE \/projects\/([^/]+)\/work-items\/([^/]+)\/$/,

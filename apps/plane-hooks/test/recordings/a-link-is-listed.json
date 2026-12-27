@@ -1,8 +1,8 @@
 {
 	"recorded": {
 		"edition": "PLANE_COMMERCIAL",
-		"version": "v4.1.0",
-		"at": "2026-12-26"
+		"version": "v4.2.1",
+		"at": "2026-12-27"
 	},
 	"world": {
 		"main": "00000000-0000-4000-8000-000000000001",
@@ -14,7 +14,7 @@
 			"task": "00000000-0000-4000-8000-000000000005"
 		},
 		"key": {
-			"task": "ZZFAKE-40"
+			"task": "ZZFAKE-47"
 		},
 		"state": {
 			"backlog": "00000000-0000-4000-8000-000000000006",
@@ -133,7 +133,12 @@
 						"updated_at": "2026-01-01T00:00:03Z",
 						"title": "Listed link",
 						"url": "https://example.com/listed-link-later",
-						"metadata": {},
+						"metadata": {
+							"url": "https://example.com/listed-link-later",
+							"title": "text",
+							"favicon": "text",
+							"favicon_url": null
+						},
 						"created_by": "00000000-0000-4000-8000-000000000003",
 						"updated_by": null,
 						"project": "00000000-0000-4000-8000-000000000001",
@@ -148,7 +153,12 @@
 						"updated_at": "2026-01-01T00:00:01Z",
 						"title": "Listed link",
 						"url": "https://example.com/listed-link",
-						"metadata": {},
+						"metadata": {
+							"url": "https://example.com/listed-link",
+							"title": "text",
+							"favicon": "text",
+							"favicon_url": null
+						},
 						"created_by": "00000000-0000-4000-8000-000000000003",
 						"updated_by": null,
 						"project": "00000000-0000-4000-8000-000000000001",

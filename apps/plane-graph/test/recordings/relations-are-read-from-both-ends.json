@@ -1,8 +1,8 @@
 {
 	"recorded": {
 		"edition": "PLANE_COMMERCIAL",
-		"version": "v4.1.0",
-		"at": "2026-12-26"
+		"version": "v4.2.1",
+		"at": "2026-12-27"
 	},
 	"world": {
 		"main": "00000000-0000-4000-8000-000000000001",
@@ -16,9 +16,9 @@
 			"related": "00000000-0000-4000-8000-000000000007"
 		},
 		"key": {
-			"blocker": "ZZFAKE-30",
-			"blocked": "ZZFAKE-31",
-			"related": "ZZFAKE-32"
+			"blocker": "ZZFAKE-37",
+			"blocked": "ZZFAKE-38",
+			"related": "ZZFAKE-39"
 		},
 		"state": {
 			"backlog": "00000000-0000-4000-8000-000000000008",

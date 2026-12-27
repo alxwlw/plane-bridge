@@ -82,6 +82,15 @@ export const en = {
 	planeNotResponding: 'Plane is not responding',
 	planeAnswered: (status: number) => `Plane answered ${status}`,
 	discordAnswered: (status: number) => `Discord answered ${status}`,
+	// The message command of a channel that files into Intake.
+	inIntake: 'in Intake: the decision will come here',
+	// No final period: a `Failure` message.
+	intakeRefused: 'Plane did not take the request, check that Intake is on in the project',
+	// The decision on a request; `targetMd` and `ofMd` are links to the request and to what it repeats.
+	requestAccepted: (targetMd: string) => `Request accepted: ${targetMd}`,
+	requestDeclined: (targetMd: string) => `Request declined: ${targetMd}`,
+	requestDuplicate: (targetMd: string, ofMd: string | null) =>
+		`Request closed as a duplicate: ${targetMd}${ofMd === null ? '' : ` → ${ofMd}`}`,
 	// `/plane` and `/plane-link`, and the work item card.
 	notThread: 'This command works in a thread.',
 	cannotJoinThread: 'Cannot join the thread: add @Plane to the thread and try again.',
@@ -166,6 +175,12 @@ export const ru: Messages = {
 	planeNotResponding: 'Plane не отвечает',
 	planeAnswered: (status) => `Plane ответил ${status}`,
 	discordAnswered: (status) => `Discord ответил ${status}`,
+	inIntake: 'в Intake: решение придёт сюда',
+	intakeRefused: 'Plane не принял запрос, проверь, включён ли Intake в проекте',
+	requestAccepted: (targetMd) => `Запрос принят: ${targetMd}`,
+	requestDeclined: (targetMd) => `Запрос отклонён: ${targetMd}`,
+	requestDuplicate: (targetMd, ofMd) =>
+		`Запрос закрыт как дубликат: ${targetMd}${ofMd === null ? '' : ` → ${ofMd}`}`,
 	notThread: 'Команда работает в треде.',
 	cannotJoinThread: 'Не могу войти в тред: добавь @Plane в тред и повтори.',
 	threadLinkedElsewhere: 'Тред уже привязан к другой задаче.',

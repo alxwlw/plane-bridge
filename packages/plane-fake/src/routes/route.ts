@@ -24,6 +24,8 @@ export type Route = {
 	base?: 'origin';
 	query?: readonly string[];
 	fields?: readonly string[];
+	/** The fields an object in the body may have, by the name of the field that holds it. */
+	inside?: Readonly<Record<string, readonly string[]>>;
 	handle: (context: Context) => Reply | Promise<Reply>;
 };
 

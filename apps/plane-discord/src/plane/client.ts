@@ -39,6 +39,19 @@ export type NewWorkItem = {
 	external_source: string;
 };
 export type NewComment = { comment_html: string; external_id: string; external_source: string };
+/** What became of a request in Intake; a snoozed one is still to be decided. */
+export type IntakeStatus = 'pending' | 'snoozed' | 'accepted' | 'declined' | 'duplicate';
+export type IntakeItem = { status: IntakeStatus; duplicateOf: string | null; item: WorkItem };
+export type NewIntakeItem = { name: string; description_html: string };
+
+/** The number Plane gives a request of Intake, for each status. */
+const INTAKE_STATUS: ReadonlyMap<number, IntakeStatus> = new Map([
+	[-2, 'pending'],
+	[0, 'snoozed'],
+	[1, 'accepted'],
+	[-1, 'declined'],
+	[2, 'duplicate'],
+]);
 
 export interface PlaneApi {
 	/** GET /auth/o/app-installation/?id= → app_bot (one per installation). Memoised on success. */
@@ -80,6 +93,10 @@ export interface PlaneApi {
 	 */
 	createComment(projectId: string, workItemId: string, comment: NewComment): Promise<Upsert>;
 	createRunActivity(runId: string, body: string): Promise<void>;
+	/** Files a request into the Intake of the project; the id is that of the work item behind it. */
+	createIntakeItem(projectId: string, item: NewIntakeItem): Promise<{ id: string }>;
+	/** By the id of the work item. null: Plane shows no such record (404): never filed, deleted, or its snooze has run out. */
+	getIntakeItem(projectId: string, workItemId: string): Promise<IntakeItem | null>;
 }
 
 export class PlaneClient implements PlaneApi {
@@ -215,6 +232,36 @@ export class PlaneClient implements PlaneApi {
 			body: { type: 'response', content: { type: 'response', body } },
 		});
 	}
+
+	async createIntakeItem(projectId: string, item: NewIntakeItem): Promise<{ id: string }> {
+		const res = await this.#http.request('POST', path`/projects/${projectId}/intake-issues/`, {
+			body: { issue: item },
+		});
+		return { id: str(res.body, 'issue') };
+	}
+
+	async getIntakeItem(projectId: string, workItemId: string): Promise<IntakeItem | null> {
+		const res = await this.#http.request(
+			'GET',
+			path`/projects/${projectId}/intake-issues/${workItemId}/`,
+			{ allowed: [404] },
+		);
+		return res.status === 404 ? null : intakeItem(res.body);
+	}
+}
+
+function intakeItem(value: unknown): IntakeItem {
+	const code = num(value, 'status');
+	const status = INTAKE_STATUS.get(code);
+	if (status === undefined) throw new Error(`Plane response: unknown intake status ${code}`);
+	const detail = isRecord(value) ? value.issue_detail : undefined;
+	// Unlike the answer for a work item, `state` is an object here.
+	const state = str(isRecord(detail) ? detail.state : undefined, 'id');
+	return {
+		status,
+		duplicateOf: optStr(value, 'duplicate_to'),
+		item: workItem({ ...(detail as object), state }),
+	};
 }
 
 /** A single item carries label objects with an `id`, a list carries ids; both are read. */

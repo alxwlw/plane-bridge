@@ -74,7 +74,9 @@ describe('reconcile', () => {
 		const w = tenantWorld();
 		await w.ready();
 		expect(delays(w)).toEqual(DAILY);
-		const expected = copyOf({ ...SPEC, syncedAt: NOW.toISOString() });
+		const seeded = copyOf({ ...SPEC, syncedAt: NOW.toISOString() });
+		// Plane does not list the triage state of a project.
+		const expected = { ...seeded, states: seeded.states.filter((s) => s.group !== 'triage') };
 		expect(normalized(w.store.copy(TENANT))).toEqual(normalized(expected));
 		const done = w.logs.find((l) => l.event === 'sync.done');
 		expect(done).toMatchObject({ tenant: TENANT, projects: 2, items: 3, edges: 2 });

@@ -1,8 +1,8 @@
 {
 	"recorded": {
 		"edition": "PLANE_COMMERCIAL",
-		"version": "v4.1.0",
-		"at": "2026-12-26"
+		"version": "v4.2.1",
+		"at": "2026-12-27"
 	},
 	"world": {
 		"main": "00000000-0000-4000-8000-000000000001",
@@ -18,9 +18,9 @@
 			"single": "00000000-0000-4000-8000-000000000009"
 		},
 		"key": {
-			"one": "ZZFAKE-27",
-			"two": "ZZFAKE-28",
-			"none": "ZZFAKE-29"
+			"one": "ZZFAKE-34",
+			"two": "ZZFAKE-35",
+			"none": "ZZFAKE-36"
 		},
 		"state": {
 			"backlog": "00000000-0000-4000-8000-000000000010",
@@ -97,8 +97,8 @@
 						"started_issues": 0,
 						"unstarted_issues": 0,
 						"backlog_issues": 0,
-						"created_at": "2026-01-01T00:00:06Z",
-						"updated_at": "2026-01-01T00:00:07Z",
+						"created_at": "2026-01-01T00:00:05Z",
+						"updated_at": "2026-01-01T00:00:06Z",
 						"name": "Graph: two work items",
 						"description": "",
 						"description_text": null,
@@ -168,11 +168,11 @@
 						"priority": "none",
 						"start_date": null,
 						"target_date": null,
-						"sequence_id": 27,
+						"sequence_id": 34,
 						"sort_order": 0,
 						"completed_at": null,
 						"archived_at": null,
-						"last_activity_at": "2026-01-01T00:00:02Z",
+						"last_activity_at": "2026-01-01T00:00:04Z",
 						"is_draft": false,
 						"external_source": null,
 						"external_id": null,
@@ -240,11 +240,11 @@
 						"priority": "none",
 						"start_date": null,
 						"target_date": null,
-						"sequence_id": 27,
+						"sequence_id": 34,
 						"sort_order": 0,
 						"completed_at": null,
 						"archived_at": null,
-						"last_activity_at": "2026-01-01T00:00:02Z",
+						"last_activity_at": "2026-01-01T00:00:04Z",
 						"is_draft": false,
 						"external_source": null,
 						"external_id": null,
@@ -270,8 +270,8 @@
 						"type_id": null,
 						"parent": null,
 						"cycle_id": null,
-						"created_at": "2026-01-01T00:00:03Z",
-						"updated_at": "2026-01-01T00:00:04Z",
+						"created_at": "2026-01-01T00:00:02Z",
+						"updated_at": "2026-01-01T00:00:03Z",
 						"created_via": {
 							"id": "00000000-0000-4000-8000-000000000016",
 							"kind": "text"
@@ -285,11 +285,11 @@
 						"priority": "none",
 						"start_date": null,
 						"target_date": null,
-						"sequence_id": 28,
+						"sequence_id": 35,
 						"sort_order": 0,
 						"completed_at": null,
 						"archived_at": null,
-						"last_activity_at": "2026-01-01T00:00:05Z",
+						"last_activity_at": "2026-01-01T00:00:07Z",
 						"is_draft": false,
 						"external_source": null,
 						"external_id": null,

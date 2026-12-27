@@ -108,6 +108,36 @@ describe('clean', () => {
 		expect(answered([{ id: me }, { id: stranger }])).toEqual([{ id: placeholder(3) }]);
 	});
 
+	test('the status of a request of Intake stays beside issue_detail, and no other number does', () => {
+		const answer = {
+			issue: task,
+			status: -2,
+			priority_rank: 7,
+			issue_detail: { id: task, status: 4 },
+		};
+		const raw = tapeOf(
+			step({ answer }),
+			step({ answer: { id: task, status: 3 } }),
+			// A text there goes by the rules of a text.
+			step({ answer: { status: 'Jane Roe', issue_detail: null } }),
+		);
+		const tape = clean(raw, own, allow);
+		expect(tape.exchanges.map((e) => e.answer)).toEqual([
+			{
+				issue: placeholder(6),
+				status: -2,
+				priority_rank: 0,
+				issue_detail: { id: placeholder(6), status: 0 },
+			},
+			{ id: placeholder(6), status: 0 },
+			{ status: 'text', issue_detail: null },
+		]);
+		expect(foreign(tape, allow)).toEqual([]);
+		const numbers = foreign(raw, allow).filter((found) => / -?\d+$/.test(found));
+		expect(numbers).toEqual(['priority_rank 7', 'status 4', 'status 3']);
+		expect(foreign(raw, allow)).toContain('Jane Roe');
+	});
+
 	test('a name, a mail and a slug in fields nobody expected become text', () => {
 		const raw = tapeOf(
 			step({

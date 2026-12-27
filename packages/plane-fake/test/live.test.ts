@@ -68,7 +68,7 @@ describe('a run', () => {
 			expect(problems).toEqual([]);
 			// The scenarios as the applications list them, a shared one once for each that has it. A literal on purpose: a
 			// shared one dropped from the `sets` of an application, or one listed twice, shows nowhere else.
-			expect(plays).toBe(54);
+			expect(plays).toBe(60);
 			const text = JSON.stringify([...tapes.values()]);
 			expect(PRIVATE.filter((word) => text.includes(word))).toEqual([]);
 		});
@@ -146,7 +146,7 @@ describe('a run', () => {
 
 	test('a new project with a sixth state is recorded with it', async () => {
 		const plane = new LivePlane();
-		plane.triage = true;
+		plane.sixth = true;
 		const { code, tapes } = await run(plane);
 		expect(code).toBe(0);
 		const [app] = apps;
@@ -155,7 +155,10 @@ describe('a run', () => {
 		const tape = tapes.get(tapeFile(home, scenario.name))!;
 		await overRecording(app!.client, scenario, tape);
 		const page = tape.exchanges[0]!.answer as { results: Array<Record<string, unknown>> };
-		expect(page.results.map((row) => [row.name, row.group]).at(-1)).toEqual(['Triage', 'triage']);
+		expect(page.results.map((row) => [row.name, row.group]).at(-1)).toEqual([
+			'In Progress',
+			'started',
+		]);
 		expect(page.results).toHaveLength(6);
 	});
 });
@@ -518,7 +521,7 @@ describe('the stage', () => {
 
 	test('what the run starts with: both projects and all their states', async () => {
 		const { plane, http } = stand();
-		plane.triage = true;
+		plane.sixth = true;
 		const { own } = await liveStage(http);
 		const states = [...plane.server.states.values()].filter((row) => row.project !== plane.road);
 		expect(states).toHaveLength(12);

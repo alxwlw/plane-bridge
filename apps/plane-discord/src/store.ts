@@ -1,18 +1,21 @@
 import { Deliveries } from '@alxwlw/plane-app/webhook';
 import { Database } from 'bun:sqlite';
 
+import { IntakeRequests } from './intake-requests.ts';
 import { ThreadLinks, type ThreadLinksOptions } from './thread-links.ts';
 
-/** SQLite state: the delivery journal of plane-app and Discord messages turned into work items; thread links share the connection. */
+/** SQLite state: the delivery journal of plane-app, Discord messages turned into work items and the requests filed into Intake; thread links share the connection. */
 export class Store {
 	readonly #db: Database;
 	readonly deliveries: Deliveries;
+	readonly intakeRequests: IntakeRequests;
 
 	/** ':memory:' in tests. Creates the schema if missing. */
 	constructor(path: string) {
 		this.#db = new Database(path, { create: true });
 		this.#db.run('PRAGMA journal_mode = WAL');
 		this.deliveries = new Deliveries(this.#db);
+		this.intakeRequests = new IntakeRequests(this.#db);
 		this.#db.run(
 			`CREATE TABLE IF NOT EXISTS discord_items (
 				tenant TEXT NOT NULL,

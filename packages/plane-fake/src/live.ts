@@ -11,9 +11,10 @@ import {
 	str,
 } from '@alxwlw/plane-app/http';
 import { SlidingWindow } from '@alxwlw/plane-kit/rate';
+import { isRecord } from '@alxwlw/plane-kit/record';
 
-import { type Given, IDENTIFIER, idOf, MISSING, SOURCE, type World } from './scenario.ts';
-import { apiPath, PlaneServer, saying } from './server.ts';
+import { DECIDED, type Given, IDENTIFIER, idOf, MISSING, SOURCE, type World } from './scenario.ts';
+import { apiPath, PlaneServer, saying, SNOOZE_MS } from './server.ts';
 
 /** Of the 60 a minute Plane gives a key, which others use too. */
 const PER_MINUTE = 40;
@@ -218,6 +219,8 @@ export async function liveStage(
 	let other: Project;
 	try {
 		main = await project(IDENTIFIER.main);
+		// A new project has no Intake, and `requests` go into that of `main`.
+		await asked.request('PATCH', path`/projects/${main.id}/`, { body: { intake_view: true } });
 		other = await project(IDENTIFIER.other);
 	} catch (error) {
 		throw new Told(failure(error), [...(await drop()), ...doubtful]);
@@ -261,6 +264,31 @@ export async function liveStage(
 			world.key[item.ref] = `${home.identifier}-${num(row, 'sequence_id')}`;
 			if (item.archived) await post(path`/projects/${home.id}/work-items/${id}/archive/`);
 		}
+		const requests = given?.requests ?? [];
+		const intake = (ref: string) => path`/projects/${main.id}/intake-issues/${idOf(world, ref)}/`;
+		const label = (ref: string, labels: unknown) =>
+			asked.request('PATCH', intake(ref), { body: { issue: { labels } } });
+		// A decision has a route of its own: the plain PATCH refuses these fields.
+		const decide = (ref: string, body: Record<string, unknown>) => {
+			const id = idOf(world, ref);
+			const route = path`/projects/${main.id}/intake-issues/${id}/status/`;
+			return asked.request('PATCH', route, { body });
+		};
+		for (const { ref, name, labels } of requests) {
+			const row = await post(path`/projects/${main.id}/intake-issues/`, { issue: { name } });
+			world.id[ref] = str(row, 'issue');
+			const detail = isRecord(row) ? row.issue_detail : undefined;
+			world.key[ref] = `${main.identifier}-${num(detail, 'sequence_id')}`;
+			if (labels) await label(ref, named(labels));
+		}
+		for (const { ref, decided, of } of requests)
+			if (decided !== undefined)
+				await decide(ref, {
+					status: DECIDED[decided],
+					duplicate_to: of === undefined ? undefined : idOf(world, of),
+					snoozed_till:
+						decided === 'snoozed' ? new Date(Date.now() + SNOOZE_MS).toISOString() : undefined,
+				});
 		for (const { ref, name, items } of given?.modules ?? []) {
 			const id = str(await post(path`/projects/${main.id}/modules/`, { name }), 'id');
 			world.id[ref] = id;

@@ -45,6 +45,7 @@ export const route = (channelId: string, over: Partial<ChannelRoute> = {}): Chan
 	projectId: PROJECT,
 	moduleId: null,
 	events: ['created', 'closed', 'mention'],
+	createIn: 'project',
 	...over,
 });
 export const tenantOf = (channels: ChannelRoute[], id = 'initech'): Tenant => ({
@@ -56,6 +57,7 @@ export const tenantOf = (channels: ChannelRoute[], id = 'initech'): Tenant => ({
 	auth: { clientId: 'client', clientSecret: 'secret', appInstallationId: ID(901) },
 	webhookSecret: 'hook',
 	serviceChannelId: null,
+	createIn: 'project',
 	silenceHours: 72,
 	hiddenProjects: [],
 	projects: null,

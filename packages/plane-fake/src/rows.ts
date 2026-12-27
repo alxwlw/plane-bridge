@@ -5,6 +5,8 @@ export type ProjectRow = {
 	identifier: string;
 	name: string;
 	archived_at: string | null;
+	/** Whether the project has Intake switched on. */
+	intake_view: boolean;
 };
 export type StateRow = {
 	id: string;
@@ -59,5 +61,14 @@ export type ReleaseRow = {
 	external_id: string;
 	changelog: string;
 	work_items: string[];
+};
+/** A request in Intake, by the id of its work item. */
+export type IntakeRow = {
+	issue: string;
+	project: string;
+	/** -2 pending, -1 declined, 0 snoozed, 1 accepted, 2 duplicate. */
+	status: number;
+	duplicate_to: string | null;
+	snoozed_till: string | null;
 };
 export type ActivityRow = { run: string; body: string };

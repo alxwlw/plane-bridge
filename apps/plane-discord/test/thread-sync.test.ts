@@ -35,6 +35,7 @@ const tenant = (): Tenant => ({
 	auth: { clientId: 'cid', clientSecret: 'csecret', appInstallationId: 'inst' },
 	webhookSecret: 'whsec',
 	serviceChannelId: null,
+	createIn: 'project',
 	silenceHours: 72,
 	hiddenProjects: [P_HIDDEN],
 	projects: null,

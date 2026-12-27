@@ -1,8 +1,8 @@
 {
 	"recorded": {
 		"edition": "PLANE_COMMERCIAL",
-		"version": "v4.1.0",
-		"at": "2026-12-26"
+		"version": "v4.2.1",
+		"at": "2026-12-27"
 	},
 	"world": {
 		"main": "00000000-0000-4000-8000-000000000001",
@@ -72,7 +72,7 @@
 						"cycle_view": false,
 						"issue_views_view": true,
 						"page_view": true,
-						"intake_view": false,
+						"intake_view": true,
 						"is_time_tracking_enabled": false,
 						"is_voting_enabled": true,
 						"is_issue_type_enabled": false,
@@ -91,7 +91,7 @@
 						"close_in": 0,
 						"auto_reminder_days": 0,
 						"created_by": "00000000-0000-4000-8000-000000000003",
-						"updated_by": null,
+						"updated_by": "00000000-0000-4000-8000-000000000003",
 						"workspace": "00000000-0000-4000-8000-000000000010",
 						"default_assignee": null,
 						"project_lead": null,

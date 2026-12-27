@@ -6,6 +6,7 @@ import { agentRoutes } from './routes/agent.ts';
 import { archiveRoutes } from './routes/archive.ts';
 import { commentRoutes } from './routes/comments.ts';
 import { directoryRoutes } from './routes/directory.ts';
+import { intakeRoutes } from './routes/intake.ts';
 import { itemRoutes, NO_DESCRIPTION, stripped } from './routes/items.ts';
 import { moduleRoutes } from './routes/modules.ts';
 import { releaseRoutes } from './routes/releases.ts';
@@ -13,6 +14,7 @@ import { type Params, Refused, type Route } from './routes/route.ts';
 import type {
 	ActivityRow,
 	CommentRow,
+	IntakeRow,
 	ItemRow,
 	LabelRow,
 	LinkRow,
@@ -32,10 +34,13 @@ const ROUTES: readonly Route[] = [
 	...archiveRoutes,
 	...moduleRoutes,
 	...releaseRoutes,
+	...intakeRoutes,
 	...agentRoutes,
 ];
 
 const EPOCH = Date.parse('2026-10-06T00:00:00Z');
+/** How long `decide` snoozes a request for. */
+export const SNOOZE_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** Plane in memory, behind HTTP. Rows are what Plane stores; every route renders them the way Plane answers. */
 export class PlaneServer {
@@ -50,6 +55,8 @@ export class PlaneServer {
 	readonly links = new Map<string, LinkRow>();
 	readonly modules = new Map<string, ModuleRow>();
 	readonly releases = new Map<string, ReleaseRow>();
+	/** Requests in Intake, by the id of the work item. */
+	readonly intakes = new Map<string, IntakeRow>();
 	relations: RelationRow[] = [];
 	readonly activities: ActivityRow[] = [];
 	/** Projects that answer 403: the bot is not a member. */
@@ -75,7 +82,7 @@ export class PlaneServer {
 	}
 
 	/** `fake-w-1`, `fake-c-1`, …: each kind counts on its own. */
-	nextId(kind: 'w' | 'c' | 'k' | 'l' | 'm' | 'r'): string {
+	nextId(kind: 'w' | 'c' | 'k' | 'l' | 'm' | 'r' | 's'): string {
 		const next = (this.#ids.get(kind) ?? 0) + 1;
 		this.#ids.set(kind, next);
 		return `fake-${kind}-${next}`;
@@ -87,7 +94,12 @@ export class PlaneServer {
 	}
 
 	addProject(row: Partial<ProjectRow> & { id: string; identifier: string }): ProjectRow {
-		return keep(this.projects, { name: row.identifier, archived_at: null, ...row });
+		return keep(this.projects, {
+			name: row.identifier,
+			archived_at: null,
+			intake_view: false,
+			...row,
+		});
 	}
 
 	addState(
@@ -135,6 +147,60 @@ export class PlaneServer {
 			id,
 			sequence_id: number,
 		});
+	}
+
+	/**
+	 * A request of Intake: a work item in the triage state of the project, which is made with the first one, and its
+	 * record, pending.
+	 */
+	addRequest(row: Partial<ItemRow> & { project: string }): ItemRow {
+		const { project } = row;
+		// The name and group of the state: recorded in 'a request is filed into Intake'. Not recorded: that Plane makes it
+		// with the first request (Community source, api/views/intake.py:188-200).
+		const triage =
+			[...this.states.values()].find((s) => s.project === project && s.group === 'triage') ??
+			this.addState({
+				id: this.nextId('s'),
+				project,
+				name: 'Triage',
+				group: 'triage',
+				sequence: 65_000,
+			});
+		const item = this.addItem({ ...row, state: triage.id });
+		this.intakes.set(item.id, {
+			issue: item.id,
+			project,
+			status: -2,
+			duplicate_to: null,
+			snoozed_till: null,
+		});
+		return item;
+	}
+
+	/**
+	 * Decides a request, or snoozes it (0) for 30 days. Accepting (1) moves its work item to the default state of the
+	 * project (recorded in 'a request is accepted'); a declined, a snoozed and a duplicate one stay in the triage state
+	 * (recorded in 'a request is declined', 'a request is snoozed' and 'a request is a duplicate'). `duplicateTo`: an
+	 * ordinary work item. Another request throws, as a live Plane answers 400 to it (read in a diagnosis of Commercial
+	 * v4.2.1, 2026-12-27; in no recording).
+	 */
+	decide(itemId: string, status: number, duplicateTo?: string): void {
+		const request = this.intakes.get(itemId);
+		const item = this.items.get(itemId);
+		if (request === undefined || item === undefined)
+			throw new Error(`fake Plane has no request ${itemId}`);
+		if (duplicateTo !== undefined && this.intakes.has(duplicateTo))
+			throw new Error(`fake Plane takes no request as the original: ${duplicateTo}`);
+		if (status === 1) {
+			// Not recorded: a project without a default state (Community source, api/serializers/intake.py:680-694).
+			const to = [...this.states.values()].find((s) => s.project === item.project && s.default);
+			if (to === undefined) throw new Error(`fake Plane has no default state in ${item.project}`);
+			item.state = to.id;
+			item.updated_at = this.itemTime();
+		}
+		request.status = status;
+		request.duplicate_to = duplicateTo ?? null;
+		request.snoozed_till = status === 0 ? new Date(Date.now() + SNOOZE_MS).toISOString() : null;
 	}
 
 	/** `project` defaults to the one of the work item. */
@@ -199,6 +265,13 @@ export class PlaneServer {
 		if (!isRecord(parsed)) throw unknown('body', kindOf(parsed));
 		for (const name of Object.keys(parsed))
 			if (!route.fields?.includes(name)) throw unknown('field', name);
+		for (const [name, fields] of Object.entries(route.inside ?? {})) {
+			const inner = parsed[name];
+			const other = isRecord(inner)
+				? Object.keys(inner).find((field) => !fields.includes(field))
+				: undefined;
+			if (other !== undefined) throw unknown('field', `${name}.${other}`);
+		}
 
 		const params = {} as Params;
 		route.path.split('/').forEach((part, i) => {

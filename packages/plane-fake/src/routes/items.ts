@@ -23,8 +23,24 @@ const SEARCH_LIMIT = 10;
  */
 export function listed(server: PlaneServer, project: string): ItemRow[] {
 	return [...server.items.values()]
-		.filter((item) => item.project === project && item.archived_at === null)
+		.filter(
+			(item) => item.project === project && item.archived_at === null && !inTriage(server, item),
+		)
 		.sort((a, b) => a.created_at.localeCompare(b.created_at));
+}
+
+/**
+ * Whether the work item is in the state group `triage`, as that of a request of Intake that is not accepted. The read by
+ * id, the list and the search do not show such a one, and it is not edited; its comments, links, the lookup by
+ * `external_id` and, for a request, the read by key see it.
+ * Hidden by id is 404: recorded in 'a request is filed into Intake', 'a request is declined', 'a request is snoozed' and
+ * 'a request is a duplicate'; its comments before a decision are, in the first of them.
+ * Not recorded: the list, the search and the edit (Community source, api/views/issue.py:434,836,2491 read
+ * `Issue.issue_objects`, which leaves triage out), nor the lookup, the links and the comments after a decision
+ * (:380,1182,1464,1558 read `Issue.objects`, which keeps it).
+ */
+function inTriage(server: PlaneServer, item: ItemRow): boolean {
+	return server.states.get(item.state)?.group === 'triage';
 }
 
 /** `description_html` of a work item made without one: recorded in 'a work item is read by key'. */
@@ -125,7 +141,11 @@ export const itemRoutes: Route[] = [
 	{
 		method: 'GET',
 		path: '/projects/:project/work-items/:item/',
-		handle: (context) => ok(detail(context.server, itemOf(context))),
+		handle: (context) => {
+			const item = itemOf(context);
+			if (inTriage(context.server, item)) throw new Refused(404);
+			return ok(detail(context.server, item));
+		},
 	},
 	{
 		method: 'PATCH',
@@ -135,6 +155,7 @@ export const itemRoutes: Route[] = [
 			// An archived work item takes a state: recorded in 'the state of an archived work item is set'. Not recorded: that
 			// it takes a description too, taken from that.
 			const item = itemOf(context);
+			if (inTriage(context.server, item)) throw new Refused(404);
 			const state = text(context.body.state);
 			if (state !== null) {
 				ofProject(context.server.states, item.project, [state]);
@@ -164,6 +185,7 @@ export const itemRoutes: Route[] = [
 				.filter(
 					(item) =>
 						item.archived_at === null &&
+						!inTriage(server, item) &&
 						(item.name.toLowerCase().includes(needle) || numbers.has(item.sequence_id)),
 				)
 				// Not recorded: at most ten, the newest first (Community source, api/views/issue.py:2464,2509 and
@@ -194,7 +216,11 @@ export const itemRoutes: Route[] = [
 			const item = [...server.items.values()].find(
 				(i) => i.project === project.id && i.sequence_id === Number(number),
 			);
-			if (item === undefined) throw new Refused(404);
+			// The work item of a request is there by key whatever became of the request, unlike by id: recorded in 'a request
+			// is filed into Intake', 'a request is declined', 'a request is snoozed' and 'a request is a duplicate'.
+			// Not recorded: that a work item in triage without a request is not.
+			if (item === undefined || (inTriage(server, item) && !server.intakes.has(item.id)))
+				throw new Refused(404);
 			return ok(detail(server, item));
 		},
 	},

@@ -157,6 +157,7 @@ describe('a tenant without locale sends no Cyrillic', () => {
 			auth: { clientId: 'c', clientSecret: 's', appInstallationId: 'i' },
 			webhookSecret: 'h',
 			serviceChannelId: SERVICE,
+			createIn: 'project',
 			silenceHours: 72,
 			hiddenProjects: [],
 			projects: null,

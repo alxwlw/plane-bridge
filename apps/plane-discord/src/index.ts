@@ -19,6 +19,7 @@ import { Gateway, type GatewayMessage, INTENTS } from './discord/gateway.ts';
 import { createInteractionHandler } from './discord/interactions.ts';
 import { createPoster } from './discord/poster.ts';
 import { DiscordRest } from './discord/rest.ts';
+import { createIntakeWatch } from './intake-watch.ts';
 import { createNotifier } from './notify.ts';
 import { parsePlaneDelivery, type PlaneEvent } from './plane/webhook.ts';
 import { createRuntime, type Runtime } from './runtime.ts';
@@ -31,6 +32,7 @@ const MINUTE_MS = 60_000;
 const SILENCE_CHECK_MS = 15 * MINUTE_MS;
 const WARM_MS = 10 * MINUTE_MS;
 const PRUNE_MS = 24 * 60 * MINUTE_MS;
+const INTAKE_MS = 5 * MINUTE_MS;
 
 /** The Gateway client as the service uses it; tests inject a fake instead of dialing Discord. */
 export type GatewayLike = { start: () => void; stop: () => Promise<void> };
@@ -55,8 +57,8 @@ export type ServiceOptions = ServeOptions &
 	};
 
 /**
- * What plane-discord is made of, on an open store: the handler, the warm-up, watchdog and prune ticks, the Gateway, and
- * `idle` over the delivery queue and the work that runs after an interaction is answered.
+ * What plane-discord is made of, on an open store: the handler, the warm-up, watchdog, prune and intake ticks, the
+ * Gateway, and `idle` over the delivery queue and the work that runs after an interaction is answered.
  */
 export function createApp(config: Config, deps: AppDeps): App {
 	const { store, log, now } = deps;
@@ -138,6 +140,17 @@ export function createApp(config: Config, deps: AppDeps): App {
 		log,
 	});
 
+	const intakeWatch = createIntakeWatch({
+		runtimes,
+		requests: store.intakeRequests,
+		links,
+		discord,
+		push: (label, run) => queue.push(label, run),
+		planeWebUrl: config.planeWebUrl,
+		log,
+		now,
+	});
+
 	// Startup waits for no network: the warm-up (projects, the bot user) runs in the background and may fail.
 	const warm = async () => {
 		await Promise.all(
@@ -179,8 +192,13 @@ export function createApp(config: Config, deps: AppDeps): App {
 				name: 'prune',
 				everyMs: PRUNE_MS,
 				atStart: true,
-				run: () => store.deliveries.prune(now()),
+				run: () => {
+					store.deliveries.prune(now());
+					store.intakeRequests.prune(now());
+				},
 			},
+			// At the start too: a decision taken while the service was down is told then.
+			{ name: 'intake', everyMs: INTAKE_MS, atStart: true, run: intakeWatch },
 		],
 		sources: [gateway],
 		idle: async () => {

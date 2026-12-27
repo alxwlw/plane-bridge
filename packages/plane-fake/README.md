@@ -42,6 +42,11 @@ server.addComment({ issue: item.id, comment_html: '<p>hello</p>' });
 - `addProject`, `addState`, `addLabel`, `addMember`, `addItem`, `addComment`, `addLink` and `addModule` add a row and
   return it; relations are pushed to `server.relations`. The maps `projects`, `states`, `labels`, `members`, `items`,
   `comments`, `links`, `modules` and `releases` hold the rows by id. A change of a row is a change in Plane.
+- `addRequest` adds a request of Intake: a work item in the triage state and its record in `server.intakes`, by the id of
+  the work item. `decide(id, status, duplicateTo?)` decides it with Plane's number (1 accepted, -1 declined, 2
+  duplicate, 0 snoozed for 30 days). `duplicateTo` is an ordinary work item: another request throws, as a live Plane
+  answers 400 to it (seen in a diagnosis, in no recording). The project needs `intake_view: true` for the routes of
+  Intake.
 - Seed a project before what is in it, and its states before its work items. `addItem` without `state` takes the
   default state of the project, else its first one; a work item made before them has an empty one, and a client refuses
   an empty field that it reads.
@@ -68,6 +73,10 @@ helpers as functions outside the class, or as fields.
   is 404.
 - A label on the POST of a work item, or a state on its PATCH, that the project does not have is 400 and nothing is
   written. The work items of a module the project does not have are an empty page (both not recorded).
+- The work item of a request that is not accepted is not shown by id (404), takes no edit, and is not in a list or in
+  the search. The read by key sees it whatever the decision. So do its comments, its links and the lookup by
+  `external_id`. Recorded: the reads by id and by key, and the comments before a decision. Not recorded: the edit, the
+  list, the search, the links, the lookup and the comments after a decision.
 - An archived work item of the project is not shown by id or by key (404) and is not in the list of work items or in
   the search. The lookup by `external_id` still finds it, and its comments, links and relations answer as those of an
   open one (not recorded).
@@ -100,7 +109,7 @@ helpers as functions outside the class, or as fields.
    assertions (`run`). One for an operation several clients have goes into `shared` in `src/shared.ts` and into the
    `sets` of the `test/plane-scenarios.ts` of each of those apps; one of a single app goes into that app's file. The
    names of work items, labels, modules and external ids are unique across all scenarios: on a live Plane they share a
-   project. Seeding a new kind of thing needs `Given` (`src/scenario.ts`), `staged` (`src/contract.ts`), the recorder's
+   project. A scenario is given requests of Intake in `requests`. Seeding a new kind of thing needs `Given` (`src/scenario.ts`), `staged` (`src/contract.ts`), the recorder's
    `liveStage` (`src/live.ts`) and, for the request it sends, the stand-in for a live Plane that the tests of the
    recorder run over (`test/live-plane.ts`). That stand-in answers some routes itself, with closed lists of the fields
    they take: a new field of such a request is added there. A recording keeps only [what is

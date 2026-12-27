@@ -13,6 +13,7 @@
 			"serviceChannelId": "222222222222222222",
 			"silenceHours": 72,
 			"hiddenProjects": [],
+			"createIn": "project",
 			"channels": [
 				{
 					"channelId": "333333333333333333",

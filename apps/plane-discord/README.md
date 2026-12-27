@@ -19,7 +19,8 @@ Phases 1 to 3 (this version; a bound thread and its work item are synced both wa
   `Add to work item` (adds a comment to a work item by key; a message can go to several work items, a repeat on
   the same one adds nothing). Attachments go in as links. In a channel without a project in the channel map (a
   thread counts as its parent channel) the `Create Plane work item` form also asks for the project: it offers the
-  projects the server sees, archived ones left out, the first 25 by identifier.
+  projects the server sees, archived ones left out, the first 25 by identifier. With `createIn: "intake"` the command
+  files a request into the project's Intake instead: see [Requests in Intake](#requests-in-intake).
 - **2, `/plane KEY`.** A slash command that answers in the channel with a public card of the work item
   (title, state, assignees, priority, link). A malformed key, an unknown key and a key of a hidden
   project get a private (ephemeral) reply; the last two look the same.
@@ -119,8 +120,9 @@ that field waits until the service is up; and the Plane installation id exists o
    the Application ID of step 2 and `<GUILD>` is the id of your server: in Discord turn on **User Settings →
    Advanced → Developer Mode**, then right-click the server → **Copy Server ID**.
 4. **Write a first `tenants.json`** in `config/` (`mkdir config && $EDITOR config/tenants.json`). Replace every
-   value; `tenants.example.json` stays the reference for every key but three optional ones: `projects`, `hiddenLabels`
-   and a channel's `events` (without it the channel gets every kind of event). `workspaceId` and `appInstallationId` are placeholders until step 9:
+   value; `tenants.example.json` stays the reference for every key but four optional ones: `projects`, `hiddenLabels`,
+   a channel's `events` (without it the channel gets every kind of event) and a channel's `createIn` (without it the
+   channel takes the tenant's). `workspaceId` and `appInstallationId` are placeholders until step 9:
 
    ```json
    {
@@ -290,10 +292,15 @@ stops it too.
 
 Tenants: [`tenants.example.json`](tenants.example.json) shows the keys of a tenant (tenant id, Discord server,
 Plane workspace and its UUID, the app's client id and installation id, the service channel, the channel
-map with an optional module, the user table, hidden projects, `locale`) except three optional ones: `projects` and
-`hiddenLabels`, both described above, and a channel's `events`, a list of `created`, `closed` and `mention` (without
-the key the channel gets all three). The tenant id matches
+map with an optional module, the user table, hidden projects, `locale`, `createIn`) except four optional ones:
+`projects` and `hiddenLabels`, both described above, a channel's `events`, a list of `created`, `closed` and `mention`
+(without the key the channel gets all three), and a channel's `createIn`. The tenant id matches
 `^[a-z][a-z0-9]{0,15}$`. UUIDs may be written in any case: they are read in lower case, as Plane sends them.
+
+`createIn` says where `Create Plane work item` puts the message: `project` (the default) makes a work item, `intake`
+files a request into the project's Intake ([Requests in Intake](#requests-in-intake)). A tenant and each channel of its
+channel map may name it. A channel without the key takes the tenant's, and so does a channel without a project in the
+map; a thread counts as its parent channel.
 
 `locale` is `en` (the default) or `ru`. Every text the bot writes (channel posts, cards, notifications, DMs, replies and command names) is in the tenant's language; logs, startup errors and the operator scripts are English. A request whose tenant is unknown is answered in English. A change takes effect after a restart.
 
@@ -331,20 +338,22 @@ The collapsed sections (Categorisation, Supported Plans, Compliance & Support, A
 optional: leave them as they are (Supported Plans: leave empty, which allows all plans).
 
 The scopes are a grid with a Read and a Write column, not machine names: tick, per row, the cells below. The rows
-are in the grid's **Projects**, **Workspaces** and **Agents** sections. Each of the 13 scope names the service
-requests is one cell:
+are in the grid's **Projects**, **Workspaces** and **Agents** sections. Each scope name the service requests is one
+cell: 13 of them for every tenant, and the two of the **Intakes** row for a tenant with `createIn: "intake"` (its own
+or a channel's):
 
-| Row in the grid      | Read | Write | Scope names                                                 |
-| -------------------- | ---- | ----- | ----------------------------------------------------------- |
-| Projects             | yes  | no    | `projects:read`                                             |
-| Project Members      | yes  | no    | `projects.members:read`                                     |
-| Project States       | yes  | no    | `projects.states:read`                                      |
-| Modules              | yes  | no    | `projects.modules:read`                                     |
-| Work Items           | yes  | yes   | `projects.work_items:read`, `projects.work_items:write`     |
-| Work Item Comments   | yes  | yes   | `projects.work_items.comments:read`, `…comments:write`      |
-| Workspace Members    | yes  | no    | `workspaces.members:read`                                   |
-| Agent Runs           | yes  | yes   | `agents.runs:read`, `agents.runs:write`                     |
-| Agent Run Activities | yes  | yes   | `agents.run_activities:read`, `agents.run_activities:write` |
+| Row in the grid      | Read | Write | Scope names                                                                       |
+| -------------------- | ---- | ----- | --------------------------------------------------------------------------------- |
+| Projects             | yes  | no    | `projects:read`                                                                   |
+| Project Members      | yes  | no    | `projects.members:read`                                                           |
+| Project States       | yes  | no    | `projects.states:read`                                                            |
+| Modules              | yes  | no    | `projects.modules:read`                                                           |
+| Work Items           | yes  | yes   | `projects.work_items:read`, `projects.work_items:write`                           |
+| Work Item Comments   | yes  | yes   | `projects.work_items.comments:read`, `…comments:write`                            |
+| Intakes              | yes  | yes   | `projects.intakes:read`, `projects.intakes:write`: only with `createIn: "intake"` |
+| Workspace Members    | yes  | no    | `workspaces.members:read`                                                         |
+| Agent Runs           | yes  | yes   | `agents.runs:read`, `agents.runs:write`                                           |
+| Agent Run Activities | yes  | yes   | `agents.run_activities:read`, `agents.run_activities:write`                       |
 
 Plane does not take the scopes from the registration, so the service sends them (space-separated) as the
 `scope` parameter of the consent URL and of every token request.
@@ -372,6 +381,63 @@ service is running (checklist step 6): Discord saves it only when the service an
 privileged `MESSAGE_CONTENT` intent in the Developer Portal (Bot, Privileged Gateway Intents): thread sync
 (phase 3) needs it; without it only thread sync stops.
 
+## Requests in Intake
+
+With `createIn: "intake"` ([Configuration](#configuration)) `Create Plane work item` files a request into the Intake of
+the project, for the team to accept or decline. `Add to work item` works as before. The project must have Intake
+switched on, else the command answers "Plane did not take the request, check that Intake is on in the project".
+
+What the person in Discord sees:
+
+- The bot replies to the message with the request's link and "in Intake: the decision will come here". In a text or
+  announcement channel it opens a thread on that reply, bound to the request: messages written there become comments on
+  the request, and comments made in Plane come into the thread.
+- The decision: "Request accepted", "Request declined" or "Request closed as a duplicate", each with the link. A
+  duplicate also links what it repeats, unless this server may not see that item or Plane refuses to show it. A snoozed
+  request is not decided yet.
+- The decision carries no reason. Whoever triages gives it as a comment on the request, which comes into the thread.
+  Where the request has no thread, its comments are not repeated in the channel the command was called in. As for any
+  work item, a comment that mentions the bot is still posted in the channels mapped for its `mention` events, and a
+  person mentioned in a comment gets a DM.
+- `/plane KEY` shows the request without a state (`—`) before the decision, and also after a decline or a duplicate.
+
+The service asks Plane about the waiting requests every five minutes and once at the start, at most 20 of a tenant in
+one round, those asked about longest ago first. A decision therefore arrives within five minutes while a tenant has no
+more than 20 requests waiting, and later with more. When Plane or its token endpoint fails, the rest of that tenant's
+requests wait for the next round. A request that could not be read is logged (`intake.check_failed`, `warn`) and asked
+about again.
+
+Plane also sends a webhook for each decision, with an `event` or `action` that is not a string, so each decision logs
+`plane.rejected` (`error`, `bad_payload`). The line is expected and nothing is lost: the service learns the decision by
+asking, not from the webhook.
+
+The decision goes to the thread of the request in the channel the command was called in. Without such a thread, or when
+it is deleted, locked or closed to the bot, the decision comes as a reply to the original message. When the channel
+refuses the reply too, the decision is dropped (`intake.undelivered`, `warn`, with the reason).
+
+The service stops asking about a request 90 days after it was filed. One deleted in Plane, or one the server no longer
+sees, is told nothing. A tenant whose `createIn` is nowhere `intake` any more is not asked about at all.
+
+Known limits:
+
+- Plane keeps no `external_id` on a request, so only the service's state file says that a message was filed: when
+  Plane's answer to a filing is lost, or the state file is lost, the command on the same message files a second request.
+- Plane does not show a request whose snooze has run out until the next action on it, so the command on the same
+  message then files a second request.
+- An accepted request moved to another project, and the command repeated, gives a second one as well.
+
+### Turning it on in a running installation
+
+1. Update the service to the release that adds `createIn` ([CHANGELOG.md](CHANGELOG.md) names it). The `:0.1` tag does
+   not reach that release, so change the tag of the image ([Image](#image)).
+2. In the Plane App form tick **Intakes** Read and Write and save.
+3. Set `createIn: "intake"` in `tenants.json` and restart the service.
+
+Keep this order. A release without `createIn` does not start with the key in `tenants.json`, for any tenant. Without
+the two marks Plane issues this tenant no token at all (`400 invalid_scope`), so everything it does with Plane stops
+until they are ticked; a repeated consent does not help. With the marks no new consent is needed and
+`appInstallationId` stays the same. This was checked on the Commercial Edition v4.2.1 and not on Plane Cloud.
+
 ## Scripts
 
 Run inside the container with the service's environment:
@@ -386,18 +452,22 @@ docker exec <container> bun scripts/list-channels.ts       # id, type, parent an
 - **Logs** are one JSON line per event on stdout: `{ts, event, tenant?, …ids, ms?, error?, code?, at?}`. Secrets and
   the text of messages, descriptions and comments never reach them.
 - **State** is one SQLite file (`/data`, a named volume): deduplication keys, links between work items and
-  Discord threads or messages, the ids and tokens of the webhooks the bot created for thread messages, the
-  watchdog heartbeat. It is not backed up. Losing it costs the deduplication window (a webhook Plane sends again
-  can be posted twice), the thread links of existing posts (new events open new posts) and the links of threads bound
-  by `Create Plane work item` or `/plane-link`: their sync stops until `/plane-link` is run again. The bot
-  adopts its own webhook found in a channel, or creates a new one; webhooks created earlier stay in the
-  channels (Discord allows 15 per channel, so remove stale ones by hand). Nothing in Plane or Discord is
-  lost.
+  Discord threads or messages, the requests filed into Intake that wait for a decision, the ids and tokens of the
+  webhooks the bot created for thread messages, the watchdog heartbeat. It is not backed up. Losing it costs the
+  deduplication window (a webhook Plane sends again can be posted twice), the thread links of existing posts (new
+  events open new posts), the links of threads bound by `Create Plane work item` or `/plane-link` (their sync stops
+  until `/plane-link` is run again) and the waiting requests: their decision is not told, and the command on a message
+  already filed creates a second request, because Intake keeps no `external_id`. The bot adopts its own
+  webhook found in a channel, or creates a new one; webhooks created earlier stay in the channels (Discord allows
+  15 per channel, so remove stale ones by hand). Nothing in Plane or Discord is lost.
 - **Queue** is in memory: a restart drops the deliveries not sent within the 8 s of the stop. A send that gets no
   answer, a 429 that outlasts the waits Discord asks for, or a 5xx is tried three more times (after 1, 5 and
   30 seconds) and then dropped with `job.dropped`: a Discord outage longer than that loses the message. Any
-  refusal not described here or under thread sync drops it at once. A Discord form open in a modal is also in memory;
-  after a restart it answers "The form has expired, run the command again.", and the command is run again.
+  refusal not described here or under thread sync drops it at once. The decision on a request in Intake is not lost
+  with its delivery: a later round queues it again, because the request stays on record until the decision is sent or
+  reported as `intake.undelivered`, or until 90 days have passed since it was filed
+  ([Requests in Intake](#requests-in-intake)). A Discord form open in a modal is also in memory; after a restart it
+  answers "The form has expired, run the command again.", and the command is run again.
 - **Retries do not post twice.** Discord may have done the work of an attempt whose answer was lost. A DM, a message
   into a text channel and a message into an existing forum post carry a nonce, by which Discord drops a repeat for a
   few minutes. A new forum post takes no nonce: the retry looks for it among the server's active threads (made by the
