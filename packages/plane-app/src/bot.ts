@@ -16,10 +16,13 @@ export function installationHttp(opts: {
 	/** As in `planeHttp`. */
 	limiter?: { acquire: () => Promise<void> };
 	maxPages?: number;
+	/** Of a call of the API; the token request keeps its own. */
+	timeoutMs?: number;
 }): PlaneHttp {
-	const { planeUrl, tenant, scopes, fetch, now, limiter, maxPages } = opts;
+	const { planeUrl, tenant, scopes, fetch, now, limiter, maxPages, timeoutMs } = opts;
 	const auth = botTokenAuth({ planeUrl, ...tenant.auth, scopes, fetch, now });
-	return planeHttp({ planeUrl, workspace: tenant.workspace, auth, fetch, limiter, maxPages });
+	const { workspace } = tenant;
+	return planeHttp({ planeUrl, workspace, auth, fetch, limiter, maxPages, timeoutMs });
 }
 
 /** app_bot of the installation; remembered after the first success, a failure is asked again. */
