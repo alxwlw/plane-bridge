@@ -5,7 +5,14 @@ export const directoryRoutes: Route[] = [
 		method: 'GET',
 		path: '/projects/',
 		query: PAGE_QUERY,
-		handle: ({ server, query }) => page(query, [...server.projects.values()]),
+		// `intake_view` is shown when it is on: a row without it is a project without Intake.
+		handle: ({ server, query }) =>
+			page(
+				query,
+				[...server.projects.values()].map(({ intake_view: on, ...row }) =>
+					on ? { ...row, intake_view: on } : row,
+				),
+			),
 	},
 	{
 		// No page like every other list but a bare array of all of them: recorded in 'members are listed'.

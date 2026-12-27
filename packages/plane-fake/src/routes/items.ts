@@ -23,8 +23,21 @@ const SEARCH_LIMIT = 10;
  */
 export function listed(server: PlaneServer, project: string): ItemRow[] {
 	return [...server.items.values()]
-		.filter((item) => item.project === project && item.archived_at === null)
+		.filter(
+			(item) => item.project === project && item.archived_at === null && !inTriage(server, item),
+		)
 		.sort((a, b) => a.created_at.localeCompare(b.created_at));
+}
+
+/**
+ * Whether the work item is the one behind a request of Intake: in the state group `triage`. The routes of work items do
+ * not show such a one, by id, by key, in a list or in the search, and do not edit it; its comments, links and the lookup
+ * by `external_id` see it.
+ * Not recorded: (Community source, api/views/issue.py:283,434,634,836,2491 read `Issue.issue_objects`, which leaves
+ * triage out; :380,1464,1558 read `Issue.objects`). Hidden by id is 404, as an archived one.
+ */
+function inTriage(server: PlaneServer, item: ItemRow): boolean {
+	return server.states.get(item.state)?.group === 'triage';
 }
 
 /** `description_html` of a work item made without one: recorded in 'a work item is read by key'. */
@@ -35,7 +48,7 @@ export const NO_DESCRIPTION = '<p></p>';
  * whole work item'). An archived one is not there (recorded in 'a work item is read by key').
  */
 function detail(server: PlaneServer, item: ItemRow): Record<string, unknown> {
-	if (item.archived_at !== null) throw new Refused(404);
+	if (item.archived_at !== null || inTriage(server, item)) throw new Refused(404);
 	const made = [...server.labels.keys()];
 	return {
 		...item,
@@ -135,6 +148,7 @@ export const itemRoutes: Route[] = [
 			// An archived work item takes a state: recorded in 'the state of an archived work item is set'. Not recorded: that
 			// it takes a description too, taken from that.
 			const item = itemOf(context);
+			if (inTriage(context.server, item)) throw new Refused(404);
 			const state = text(context.body.state);
 			if (state !== null) {
 				ofProject(context.server.states, item.project, [state]);
@@ -164,6 +178,7 @@ export const itemRoutes: Route[] = [
 				.filter(
 					(item) =>
 						item.archived_at === null &&
+						!inTriage(server, item) &&
 						(item.name.toLowerCase().includes(needle) || numbers.has(item.sequence_id)),
 				)
 				// Not recorded: at most ten, the newest first (Community source, api/views/issue.py:2464,2509 and

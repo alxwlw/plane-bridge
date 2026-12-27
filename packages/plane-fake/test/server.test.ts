@@ -128,6 +128,8 @@ describe('PlaneServer', () => {
 				'PATCH /releases/:release/changelog/',
 				'POST /releases/:release/work-items/',
 				'POST /runs/:run/activities/',
+				'POST /projects/:project/intake-issues/',
+				'GET /projects/:project/intake-issues/:item/',
 			].sort(),
 		);
 	});

@@ -2,6 +2,7 @@ export { contract, staged } from './contract.ts';
 export type {
 	ActivityRow,
 	CommentRow,
+	IntakeRow,
 	ItemRow,
 	LabelRow,
 	LinkRow,
