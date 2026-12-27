@@ -203,3 +203,94 @@ describe('PlaneClient: разбор строк', () => {
 		expect([got.externalId, got.externalSource]).toEqual([null, null]);
 	});
 });
+
+const intakeRow = (status: unknown, over: Record<string, unknown> = {}) => ({
+	issue: 'w1',
+	status,
+	duplicate_to: null,
+	issue_detail: { ...workItemRow, state: { id: 'st-9', name: 'Triage', group: 'triage' } },
+	...over,
+});
+
+describe('PlaneClient: Intake', () => {
+	test('createIntakeItem: POST intake-issues/ with the item under issue; the id is that of the work item', async () => {
+		const { calls, client } = stub([{ status: 201, body: { id: 'intake-1', issue: 'w1' } }]);
+		expect(
+			await client.createIntakeItem('p 1', { name: 'Bug', description_html: '<p>x</p>' }),
+		).toEqual({ id: 'w1' });
+		expect([calls[0]?.method, calls[0]?.url]).toEqual([
+			'POST',
+			`${ROOT}/projects/p%201/intake-issues/`,
+		]);
+		expect(calls[0]?.body).toEqual({ issue: { name: 'Bug', description_html: '<p>x</p>' } });
+	});
+
+	test('getIntakeItem reads the work item from issue_detail, whose state is an object', async () => {
+		const { calls, client } = stub([
+			{
+				status: 200,
+				body: intakeRow(2, {
+					duplicate_to: 'w2',
+					issue_detail: {
+						...workItemRow,
+						state: { id: 'st-9', name: 'Triage', group: 'triage' },
+						labels: ['l1'],
+					},
+				}),
+			},
+		]);
+		expect(await client.getIntakeItem('p1', 'w1')).toStrictEqual({
+			status: 'duplicate',
+			duplicateOf: 'w2',
+			item: {
+				id: 'w1',
+				projectId: 'p1',
+				sequenceId: 40,
+				name: 'Task',
+				stateId: 'st-9',
+				assignees: ['u1', 'u2'],
+				priority: 'high',
+				descriptionHtml: '<p>d</p>',
+				labels: ['l1'],
+			},
+		});
+		expect([calls[0]?.method, calls[0]?.url]).toEqual([
+			'GET',
+			`${ROOT}/projects/p1/intake-issues/w1/`,
+		]);
+	});
+
+	test('the five statuses of a request', async () => {
+		const table = [
+			[-2, 'pending'],
+			[0, 'snoozed'],
+			[1, 'accepted'],
+			[-1, 'declined'],
+			[2, 'duplicate'],
+		] as const;
+		const { client } = stub(table.map(([code]) => ({ status: 200, body: intakeRow(code) })));
+		for (const [code, status] of table) {
+			const got = await client.getIntakeItem('p1', 'w1');
+			expect([code, got?.status, got?.duplicateOf]).toEqual([code, status, null]);
+		}
+	});
+
+	test('a status outside the table and an answer without its work item are errors, not pending', async () => {
+		const { client } = stub([
+			{ status: 200, body: intakeRow(3) },
+			{ status: 200, body: intakeRow(undefined) },
+			{ status: 200, body: intakeRow(-2, { issue_detail: undefined }) },
+		]);
+		expect(String(await failure(client.getIntakeItem('p1', 'w1')))).toContain(
+			'unknown intake status 3',
+		);
+		expect(String(await failure(client.getIntakeItem('p1', 'w1')))).toContain('"status"');
+		expect(String(await failure(client.getIntakeItem('p1', 'w1')))).toContain('"id"');
+	});
+
+	test('getIntakeItem: 404 is null, another refusal is an error', async () => {
+		const { client } = stub([{ status: 404 }, { status: 403 }]);
+		expect(await client.getIntakeItem('p1', 'w1')).toBeNull();
+		expect(await failure(client.getIntakeItem('p1', 'w1'))).toMatchObject({ status: 403 });
+	});
+});
