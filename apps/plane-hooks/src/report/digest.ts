@@ -122,7 +122,8 @@ function itemWeek(item: ReportItem, data: WeekData, week: Week): ItemWeek {
 	// The last change before the end; else where the first later one started; else where it is now.
 	const endState = before.at(-1)?.state.to ?? createdIn;
 	const group = stateOf(endState)?.group;
-	const closing = group === 'completed' ? 'closed' : group === 'cancelled' ? 'cancelled' : null;
+	const closing: 'closed' | 'cancelled' | null =
+		group === 'completed' ? 'closed' : group === 'cancelled' ? 'cancelled' : null;
 	const changed = before.filter((c) => inWeek(c.at));
 	// The closing and the last move into its group within the week, if there was one.
 	const entry =
