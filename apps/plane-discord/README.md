@@ -408,8 +408,8 @@ requests wait for the next round. A request that could not be read is logged (`i
 about again.
 
 Plane also sends a webhook for each decision, with an `event` or `action` that is not a string, so each decision logs
-`plane.rejected` (`error`, `bad_payload`). The line is expected and nothing is lost: the service learns the decision by
-asking, not from the webhook.
+`plane.rejected` (`error`, `bad_payload`; `detail` names the types and the fields of the body, never a value). The line
+is expected and nothing is lost: the service learns the decision by asking, not from the webhook.
 
 The decision goes to the thread of the request in the channel the command was called in. Without such a thread, or when
 it is deleted, locked or closed to the bot, the decision comes as a reply to the original message. When the channel
