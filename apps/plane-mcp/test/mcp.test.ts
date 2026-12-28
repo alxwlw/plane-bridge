@@ -58,6 +58,36 @@ type ListedTool = {
 	inputSchema: { properties: Record<string, unknown>; required?: string[] };
 };
 
+describe('a failure of the handler itself', () => {
+	test('answers 500 and leaves one line: the class and the place, no text', async () => {
+		const lines: LogEntry[] = [];
+		const handler = createHandler({
+			deps: {
+				get workspaces(): Workspace[] {
+					throw new TypeError('secret detail');
+				},
+				webUrl: 'https://web.example.com',
+			},
+			allowedHosts: ['plane-mcp'],
+			log: (entry) => lines.push(entry),
+			calls: new Set(),
+		});
+		const res = await post(handler, { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} });
+		expect(res.status).toBe(500);
+		expect(lines).toEqual([
+			{ event: 'mcp.failed', level: 'error', error: 'TypeError', at: expect.any(String) },
+		]);
+		expect(JSON.stringify(lines)).not.toContain('secret detail');
+	});
+
+	test('a request the client got wrong is no failure of ours', async () => {
+		const { handler, lines } = setup();
+		const res = await post(handler, { nonsense: true });
+		expect(res.status).toBe(400);
+		expect(lines).toEqual([]);
+	});
+});
+
 describe('MCP handshake', () => {
 	test.each(['2025-06-18', '2025-03-26'])(
 		'initialize with %s is answered in that version with the tools capability',
