@@ -283,7 +283,7 @@ export function createInteractionHandler(
 						}));
 					} catch (error) {
 						if (error instanceof PlaneApiError && error.status === 400)
-							throw new Failure(m.intakeRefused);
+							throw new Failure(m.intakeRefused, { cause: error });
 						throw error;
 					}
 					filedNow = true;

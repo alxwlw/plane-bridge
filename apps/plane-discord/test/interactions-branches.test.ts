@@ -3,6 +3,7 @@ import { DEFAULT_LOCALE } from '@alxwlw/plane-kit/locale';
 import { describe, expect, test } from 'bun:test';
 
 import { createInteractionHandler } from '../src/discord/interactions.ts';
+import { describe as told } from '../src/discord/ix-common.ts';
 import { DiscordApiError } from '../src/discord/rest.ts';
 import { messages } from '../src/i18n.ts';
 import { commandPayload, makeSigner, submitPayload } from './discord-harness.ts';
@@ -148,6 +149,12 @@ describe('createInteractionHandler: ветви, которые легко пот
 			{ event: 'ix.unconfigured', interaction: '777000000000000002' },
 			{ event: 'ix.duplicate', interaction: '777000000000000001' },
 		]);
+	});
+
+	test('Discord не ответил (статус 0) — «не отвечает», а не «ответил 0»', () => {
+		const error = (status: number) => new DiscordApiError(status, 'GET', '/channels/:id');
+		expect(told(messages('ru'), error(0))).toBe('Discord не отвечает');
+		expect(told(messages('ru'), error(503))).toBe('Discord ответил 503');
 	});
 
 	test('лог ix.failed: id взаимодействия, статус Discord-ошибки и время', async () => {

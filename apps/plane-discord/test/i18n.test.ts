@@ -53,6 +53,7 @@ test('the English plain strings, pinned literally', () => {
 		keyFormat: 'Use a key like LAB-40.',
 		internalError: 'internal error',
 		planeNotResponding: 'Plane is not responding',
+		discordNotResponding: 'Discord is not responding',
 		projectNotInPlane: 'project not found in Plane',
 		appendModalTitle: 'Comment on a work item',
 		keyLabel: 'Work item key',
@@ -149,6 +150,10 @@ test('the message-command sentences carry their values, in both locales', () => 
 	expect([en.planeNotResponding, ru.planeNotResponding]).toEqual([
 		'Plane is not responding',
 		'Plane не отвечает',
+	]);
+	expect([en.discordNotResponding, ru.discordNotResponding]).toEqual([
+		'Discord is not responding',
+		'Discord не отвечает',
 	]);
 });
 

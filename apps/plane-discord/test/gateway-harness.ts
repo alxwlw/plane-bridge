@@ -189,7 +189,7 @@ export const READY = (resume: string, s = 1): Frame => ({
 	t: 'READY',
 	d: { session_id: 'sess-1', resume_gateway_url: resume },
 });
-export const messageCreate = (s: number, d: Record<string, unknown>): Frame => ({
+export const messageCreate = (s: number, d: unknown): Frame => ({
 	op: 0,
 	s,
 	t: 'MESSAGE_CREATE',

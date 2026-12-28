@@ -47,6 +47,7 @@ export const ephemeral = (content: string): Response =>
 		data: { content, flags: FLAG_EPHEMERAL, allowed_mentions: { parse: [] } },
 	});
 
+/** `message` is what the user is told; `cause` is the error behind it, for the log. */
 export class Failure extends Error {}
 
 /** What the user is told; never the response body, never a path. */
@@ -55,7 +56,8 @@ export function describe(m: Messages, error: unknown): string {
 	if ((error instanceof PlaneApiError || error instanceof PlaneAuthError) && error.status === 0)
 		return m.planeNotResponding;
 	if (error instanceof PlaneApiError) return m.planeAnswered(error.status);
-	if (error instanceof DiscordApiError) return m.discordAnswered(error.status);
+	if (error instanceof DiscordApiError)
+		return error.status === 0 ? m.discordNotResponding : m.discordAnswered(error.status);
 	if (error instanceof Failure) return error.message;
 	return m.internalError;
 }
@@ -69,13 +71,14 @@ export function failedEntry(
 	error: unknown,
 	ms: number,
 ): Parameters<Log>[0] {
+	const cause = error instanceof Failure ? (error.cause ?? error) : error;
 	return {
 		event: 'ix.failed',
 		level: 'error',
 		...base,
-		error: failure(error).error,
-		...planeFailure(error),
-		...(error instanceof DiscordApiError ? { status: error.status } : {}),
+		error: failure(cause).error,
+		...planeFailure(cause),
+		...(cause instanceof DiscordApiError ? { status: cause.status } : {}),
 		ms,
 	};
 }

@@ -131,7 +131,7 @@ describe('Gateway', () => {
 		expect(messages.every((m) => m.webhookId === null && m.applicationId === null)).toBe(true);
 	});
 
-	test('сообщение без id, channel_id или author.id пропускается с gateway.bad_message', async () => {
+	test('сообщение без id, channel_id или author.id и кадр, где d не объект, пропускаются с gateway.bad_message', async () => {
 		const { server, messages, logs } = run({ heartbeatInterval: 20 });
 		const c = await server.conn(0);
 		await c.takeOp(2);
@@ -140,14 +140,16 @@ describe('Gateway', () => {
 		c.send(messageCreate(1, noId));
 		c.send(messageCreate(2, noChannel));
 		c.send(messageCreate(3, { ...validMessage, author: { username: 'x' } }));
-		c.send(messageCreate(4, { ...validMessage, id: 'ok' }));
-		await c.take((f) => f.op === 1 && f.d === 4);
+		c.send(messageCreate(4, 'not an object'));
+		c.send(messageCreate(5, { ...validMessage, id: 'ok' }));
+		await c.take((f) => f.op === 1 && f.d === 5);
 		expect(messages.map((m) => m.id)).toEqual(['ok']);
 		const bad = logs.filter((l) => l.event === 'gateway.bad_message');
 		expect(bad.map((l) => [l.level, l.missing])).toEqual([
 			['warn', 'id'],
 			['warn', 'channel_id'],
 			['warn', 'author.id'],
+			['warn', 'd'],
 		]);
 		expect(server.conns).toHaveLength(1);
 	});
