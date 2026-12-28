@@ -468,6 +468,29 @@ describe('syncTask: края', () => {
 		expect(w.plane.calls).not.toContain('setWorkItemState');
 	});
 
+	test('задача в состоянии, созданном после чтения списка, двигается: список перечитан', async () => {
+		const w = deliveryWorld();
+		w.item('ENG-1', 'In Progress', [['acme/api', 1]]);
+		w.gh.pull({ repo: 'acme/api', number: 1, title: 'ENG-1, ENG-2 api' });
+		await syncTask(w.event(), 'ENG-1', w.pr());
+
+		w.plane.server.addState({
+			id: 'eng-paused',
+			project: 'p-eng',
+			name: 'Paused',
+			group: 'started',
+			sequence: 1,
+		});
+		const id = w.item('ENG-2', 'Paused', [['acme/api', 1]]);
+		expect(await syncTask(w.event(), 'ENG-2', w.pr())).toMatchObject({
+			action: 'moved',
+			from: 'Paused',
+			to: 'In Review',
+		});
+		expect(w.stateOf(id)).toBe('eng-in-review');
+		expect(w.plane.calls.filter((call) => call === 'listStates')).toHaveLength(2);
+	});
+
 	test('extra репозитория без правила не считается', async () => {
 		const w = deliveryWorld();
 		w.item('ENG-1', 'In Progress');

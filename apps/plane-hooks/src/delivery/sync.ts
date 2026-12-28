@@ -121,7 +121,11 @@ export async function syncTask(
 
 	// The task may have been moved by a person while the awaits above ran: decide on a fresh read.
 	const fresh = await deps.plane.getWorkItem(item.project, item.id);
-	const current = (await states()).find((s) => s.id === fresh.state);
+	const held = (list: readonly StateSummary[]) => list.find((s) => s.id === fresh.state);
+	// A state made after the list was read: the event is not repeated, so the list is.
+	const current =
+		held(await states()) ??
+		held(await deps.states(item.project, (list) => held(list) !== undefined));
 	if (!current) return noop('unknown state');
 	const refused = refusal(current, target, delivery.hold);
 	if (refused !== null) return noop(refused);
