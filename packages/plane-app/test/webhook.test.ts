@@ -288,16 +288,49 @@ describe('planeWebhook', () => {
 		expect(await delivered(deliveries, 'initech')).toBe(true);
 	});
 
-	test('подписанное тело без event или action → bad_payload', async () => {
-		for (const over of [{ event: undefined }, { action: undefined }]) {
+	test('подписанное тело без event или action → bad_payload с формой тела', async () => {
+		for (const [over, shape] of [
+			[{ event: undefined }, 'event is missing, action is string'],
+			[{ action: undefined }, 'event is string, action is missing'],
+		] as const) {
 			const { deliveries, handler, accepted, logs } = setup();
 			expect(await answered(await handler(signed(body(over))))).toEqual(OK);
-			expect(logs).toStrictEqual([
-				rejected('bad_payload', { tenant: 'initech', detail: 'event or action is not a string' }),
-			]);
+			const [line, ...rest] = logs;
+			expect(rest).toEqual([]);
+			expect(line).toMatchObject({
+				event: 'plane.rejected',
+				reason: 'bad_payload',
+				tenant: 'initech',
+			});
+			expect(line?.detail).toStartWith(
+				`event or action is not a string: ${shape}; body is object (`,
+			);
 			expect(accepted).toEqual([]);
 			expect(await delivered(deliveries, 'initech')).toBe(true);
 		}
+	});
+
+	test('форма тела — типы и имена полей: ни значений, ни имён, похожих на текст', () => {
+		const shapeOf = (body: unknown) => {
+			try {
+				readDelivery('initech', new Headers(), JSON.stringify(body));
+			} catch (error) {
+				return (error as Error).message;
+			}
+			return 'accepted';
+		};
+		expect(
+			shapeOf({
+				event: { type: 'secret text', id: 7 },
+				action: null,
+				data: ['secret text'],
+				'secret text': 1,
+			}),
+		).toBe(
+			'event or action is not a string: event is object (id, type), action is null; body is object (action, data, event)',
+		);
+		const many = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`field_${i}`, i]));
+		expect(shapeOf(many).match(/field_/g)).toHaveLength(20);
 	});
 
 	test('разбор вернул null → plane.ignored, accept не вызван', async () => {

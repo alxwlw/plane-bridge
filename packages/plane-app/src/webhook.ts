@@ -36,11 +36,26 @@ function parseJson(raw: string): unknown {
 const digest = (text: string): string =>
 	createHash('sha256').update(text).digest('hex').slice(0, 32);
 
+const FIELD = /^[a-z][a-z0-9_]{0,39}$/i;
+const MAX_FIELDS = 20;
+
+/** The type of a value and the names of its fields, for the log: no value, and no key that may be text. */
+function shape(value: unknown): string {
+	if (value === undefined) return 'missing';
+	if (value === null) return 'null';
+	if (Array.isArray(value)) return 'array';
+	if (!isRecord(value)) return typeof value;
+	const names = Object.keys(value).filter((key) => FIELD.test(key));
+	return `object (${names.sort().slice(0, MAX_FIELDS).join(', ')})`;
+}
+
 function toDelivery(tenant: string, headers: Headers, raw: string, body: unknown): PlaneDelivery {
 	if (!isRecord(body)) throw new BadDelivery('body is not an object');
 	const { event, action } = body;
 	if (typeof event !== 'string' || typeof action !== 'string')
-		throw new BadDelivery('event or action is not a string');
+		throw new BadDelivery(
+			`event or action is not a string: event is ${shape(event)}, action is ${shape(action)}; body is ${shape(body)}`,
+		);
 	// An empty header counts as missing: one id for all such deliveries would make them duplicates.
 	return { tenant, event, action, body, id: headers.get('x-plane-delivery') || digest(raw) };
 }
