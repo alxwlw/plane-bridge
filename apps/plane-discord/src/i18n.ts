@@ -80,6 +80,7 @@ export const en = {
 	failed: (reason: string) => `Failed: ${reason}.`,
 	// A request that got no answer at all.
 	planeNotResponding: 'Plane is not responding',
+	discordNotResponding: 'Discord is not responding',
 	planeAnswered: (status: number) => `Plane answered ${status}`,
 	discordAnswered: (status: number) => `Discord answered ${status}`,
 	// The message command of a channel that files into Intake.
@@ -173,6 +174,7 @@ export const ru: Messages = {
 	commentAdded: (whereMd) => `→ комментарий в ${whereMd}`,
 	failed: (reason) => `Не получилось: ${reason}.`,
 	planeNotResponding: 'Plane не отвечает',
+	discordNotResponding: 'Discord не отвечает',
 	planeAnswered: (status) => `Plane ответил ${status}`,
 	discordAnswered: (status) => `Discord ответил ${status}`,
 	inIntake: 'в Intake: решение придёт сюда',

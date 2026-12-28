@@ -1,4 +1,6 @@
-import type { Log } from '@alxwlw/plane-kit/log';
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+import { failure, type Log } from '@alxwlw/plane-kit/log';
 import { createMcpHandler, hostHeaderValidationResponse } from '@modelcontextprotocol/server';
 
 import { buildMcpServer } from './mcp.ts';
@@ -15,9 +17,16 @@ export function createHandler(opts: {
 	/** The tool calls in flight, of all requests. */
 	calls: Set<Promise<unknown>>;
 }): (req: Request) => Promise<Response> {
+	/** The first error of the request being served. */
+	const failed = new AsyncLocalStorage<{ error?: Error }>();
 	// Stateless: each request gets a fresh server from the factory; 2025-era clients are served too (legacy default).
 	const mcp = createMcpHandler(() => buildMcpServer(opts.deps, opts.log, opts.calls), {
 		maxRequestBodySize: MAX_BODY_BYTES,
+		// Called for a request the client got wrong too: which of the two it was, the status of the answer says.
+		onerror: (error) => {
+			const request = failed.getStore();
+			if (request) request.error ??= error;
+		},
 	});
 	const allowedHosts = [...opts.allowedHosts];
 	const text = (status: number, body: string) =>
@@ -32,6 +41,11 @@ export function createHandler(opts: {
 			opts.log({ event: 'mcp.host_refused' });
 			return refused;
 		}
-		return mcp.fetch(req);
+		const request: { error?: Error } = {};
+		const res = await failed.run(request, () => mcp.fetch(req));
+		// The answer is a bare 5xx: without this line nobody learns why.
+		if (res.status >= 500)
+			opts.log({ event: 'mcp.failed', level: 'error', ...failure(request.error) });
+		return res;
 	};
 }

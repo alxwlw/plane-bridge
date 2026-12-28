@@ -30,7 +30,11 @@ export type EventDeps = {
 	cursor: DeployCursor;
 	/** Identifiers of the workspace's projects. */
 	identifiers: () => Promise<ReadonlySet<string>>;
-	states: (projectId: string) => Promise<readonly StateSummary[]>;
+	/** Cached; a list that is not `enough` is read again, at most once in 30 seconds. */
+	states: (
+		projectId: string,
+		enough?: (states: readonly StateSummary[]) => boolean,
+	) => Promise<readonly StateSummary[]>;
 	environments: Environments;
 	warnOnce: (reason: string, entry: Record<string, string>) => void;
 	/**
@@ -56,7 +60,7 @@ export function eventsOf(ports: DeliveryPorts): () => EventDeps {
 		messages: messages(tenant.locale),
 		cursor: store.cursorFor(tenant.id),
 		identifiers: async () => new Set((await projects()).map((p) => p.identifier)),
-		states: (projectId) => states(projectId).get(),
+		states: (projectId, enough) => states(projectId).get(enough),
 		warnOnce,
 		moved: (move) =>
 			store.journalAdd({ tenant: tenant.id, ...move, at: new Date(now()).toISOString() }),

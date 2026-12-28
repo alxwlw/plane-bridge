@@ -346,6 +346,10 @@ describe('a channel that files into Intake', () => {
 		expect(answers(w)).toEqual([
 			'Не получилось: Plane не принял запрос, проверь, включён ли Intake в проекте.',
 		]);
+		expect(w.logs.find((l) => l.event === 'ix.failed')).toMatchObject({
+			error: 'PlaneApiError',
+			status: 400,
+		});
 		expect(replies(w)).toEqual([]);
 		expect(w.store.getDiscordItem('initech', MSG)).toBeNull();
 		expect(filed(w)).toEqual([]);

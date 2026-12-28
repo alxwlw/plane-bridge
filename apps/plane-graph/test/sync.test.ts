@@ -424,6 +424,40 @@ describe('метки агента', () => {
 		]);
 	});
 
+	test('рядом с известной меткой новая всё равно подтягивается', async () => {
+		const w = tenantWorld({ tasks: [{ key: 'ABC-2', labels: ['код:web'] }] });
+		const { plane, store } = w;
+		await w.ready();
+		plane.server.addLabel({ id: 'label:ABC:код:new', project: 'project:ABC', name: 'код:new' });
+		plane.server.items.get(idOf('ABC-2'))!.labels!.push('label:ABC:код:new');
+		await refresh(w, 'project:ABC', 'ABC-2');
+		expect(store.copy(TENANT).labels.map((l) => l.name)).toContain('код:new');
+	});
+
+	test('переименование видно в логе и тогда, когда метки перечитаны ради одной задачи', async () => {
+		const w = tenantWorld({ tasks: [{ key: 'ABC-2', labels: ['код:web'] }] });
+		const { plane, logs } = w;
+		await w.ready();
+		plane.server.labels.get('label:ABC:код:web')!.name = 'код:app';
+		plane.server.addLabel({ id: 'label:ABC:код:new', project: 'project:ABC', name: 'код:new' });
+		plane.server.items.get(idOf('ABC-2'))!.labels!.push('label:ABC:код:new');
+		await refresh(w, 'project:ABC', 'ABC-2');
+		expect(logs.filter((l) => l.event === 'label.renamed').map((l) => l.labelId)).toEqual([
+			'label:ABC:код:web',
+		]);
+	});
+
+	test('связь в обратную сторону не подтверждает пометку агента', async () => {
+		const w = tenantWorld();
+		const { plane, store, sync } = w;
+		await w.ready();
+		const [a, b] = [idOf('ABC-1'), idOf('ABC-2')];
+		plane.server.relations = [{ type: 'blocks', from: b, to: a }];
+		await sync.acceptRun(run({ relationsAdded: [{ fromId: a, toId: b }] }));
+		await sync.idle();
+		expect(store.marks(TENANT).map((m) => m.confirmedAt)).toEqual([null]);
+	});
+
 	test('известная метка не добавляет запрос меток', async () => {
 		const w = tenantWorld();
 		await w.ready();
