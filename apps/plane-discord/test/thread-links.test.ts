@@ -10,7 +10,7 @@ import type { GatewayMessage } from '../src/discord/gateway.ts';
 import { DiscordApiError } from '../src/discord/rest.ts';
 import { createRuntime } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
-import { ThreadLinks } from '../src/thread-links.ts';
+import { createThreadTables, ThreadLinks } from '../src/thread-links.ts';
 import { configOf } from './config-fixture.ts';
 import { addProjects, archive, FakePlane } from './fake-plane.ts';
 
@@ -39,6 +39,7 @@ const runtimeOver = (plane: FakePlane) =>
 
 function setup() {
 	const db = new Database(':memory:');
+	createThreadTables(db);
 	const lines: LogEntry[] = [];
 	const links = new ThreadLinks(db, { applicationId: APP, log: (entry) => lines.push(entry) });
 	/** A row written before projects were recorded: the interface cannot write one. */
@@ -400,28 +401,6 @@ describe('ThreadLinks.projectOf', () => {
 		const { links, rt } = world();
 		links.bind({ ...BOUND, workItemId: 'item-2' });
 		expect(await links.projectOf(rt, LINK)).toBe('proj-a');
-	});
-});
-
-describe('ThreadLinks.moved', () => {
-	test('every thread of the item takes the new project; other items and tenants keep theirs', () => {
-		const { links, rows, seedOld } = setup();
-		links.bind(BOUND);
-		// written before projects were recorded
-		seedOld({ ...LINK, channelId: 'chan-2', threadId: 'thread-2' });
-		links.bind({ ...BOUND, workItemId: 'item-2', threadId: 'thread-3' });
-		links.bind({ ...BOUND, tenant: 'other', threadId: 'thread-4' });
-
-		expect(links.moved('acme', 'item-1', 'proj-2')).toBe(2);
-		expect(rows().map((r) => [r.thread_id, r.project_id])).toEqual([
-			['thread-1', 'proj-2'],
-			['thread-2', 'proj-2'],
-			['thread-3', 'proj-1'],
-			['thread-4', 'proj-1'],
-		]);
-		// a repeated call changes nothing and counts the same threads
-		expect(links.moved('acme', 'item-1', 'proj-2')).toBe(2);
-		expect(links.moved('acme', 'item-9', 'proj-2')).toBe(0);
 	});
 });
 

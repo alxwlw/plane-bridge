@@ -128,7 +128,7 @@ export function createApp(config: Config, deps: AppDeps): App {
 	});
 
 	// Thread sync is a side feature: a dead Gateway (gateway.fatal) never takes the HTTP service down.
-	const threadSync = createThreadSync({ runtimes, links, log });
+	const threadSync = createThreadSync({ runtimes, links, store, log });
 	const gateway = (deps.gateway ?? ((opts) => new Gateway(opts)))({
 		token: config.discord.botToken,
 		intents: INTENTS.GUILDS | INTENTS.GUILD_MESSAGES | INTENTS.MESSAGE_CONTENT,

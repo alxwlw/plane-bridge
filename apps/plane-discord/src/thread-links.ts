@@ -25,6 +25,32 @@ const toLink = (row: Row): ThreadLink => ({
 	threadId: row.thread_id,
 });
 
+/** Creates `threads` and `webhooks` if missing; adds `project_id` to a `threads` that has none. */
+export function createThreadTables(db: Database): void {
+	db.run(
+		`CREATE TABLE IF NOT EXISTS threads (
+			tenant TEXT NOT NULL,
+			work_item_id TEXT NOT NULL,
+			channel_id TEXT NOT NULL,
+			thread_id TEXT NOT NULL UNIQUE,
+			project_id TEXT,
+			PRIMARY KEY (tenant, work_item_id, channel_id)
+		)`,
+	);
+	// Phase 1-2 databases have no project_id; such a row keeps NULL until `projectOf`, `Store.moveItem` or a new binding
+	// fills it.
+	const columns = db.query<{ name: string }, []>('PRAGMA table_info(threads)').all();
+	if (!columns.some((c) => c.name === 'project_id'))
+		db.run('ALTER TABLE threads ADD COLUMN project_id TEXT');
+	db.run(
+		`CREATE TABLE IF NOT EXISTS webhooks (
+			channel_id TEXT PRIMARY KEY,
+			webhook_id TEXT NOT NULL UNIQUE,
+			token TEXT NOT NULL
+		)`,
+	);
+}
+
 /**
  * Decides whose a thread is, what its parent channel is and, from Discord's answer, whether it is gone, and keeps
  * the bindings. A refused comment does not tell that by itself: the poster asks Discord about the thread first.
@@ -35,32 +61,11 @@ export class ThreadLinks {
 	readonly #applicationId: string;
 	readonly #log: Log;
 
-	/** Creates `threads` and `webhooks` on the connection of the store if missing; adds `project_id` to a `threads` that has none. */
+	/** On a connection with the tables of `createThreadTables`. */
 	constructor(db: Database, opts: ThreadLinksOptions) {
 		this.#db = db;
 		this.#applicationId = opts.applicationId;
 		this.#log = opts.log;
-		db.run(
-			`CREATE TABLE IF NOT EXISTS threads (
-				tenant TEXT NOT NULL,
-				work_item_id TEXT NOT NULL,
-				channel_id TEXT NOT NULL,
-				thread_id TEXT NOT NULL UNIQUE,
-				project_id TEXT,
-				PRIMARY KEY (tenant, work_item_id, channel_id)
-			)`,
-		);
-		// Phase 1-2 databases have no project_id; such a row keeps NULL until `projectOf`, `moved` or a new binding fills it.
-		const columns = db.query<{ name: string }, []>('PRAGMA table_info(threads)').all();
-		if (!columns.some((c) => c.name === 'project_id'))
-			db.run('ALTER TABLE threads ADD COLUMN project_id TEXT');
-		db.run(
-			`CREATE TABLE IF NOT EXISTS webhooks (
-				channel_id TEXT PRIMARY KEY,
-				webhook_id TEXT NOT NULL UNIQUE,
-				token TEXT NOT NULL
-			)`,
-		);
 	}
 
 	/** The threads of a work item, one per channel. */
@@ -145,13 +150,6 @@ export class ThreadLinks {
 			)
 			.run(found, link.threadId, link.workItemId);
 		return found;
-	}
-
-	/** The item now lives in another project: every thread of it records that one. Returns how many threads it has. */
-	moved(tenant: string, workItemId: string, projectId: string): number {
-		return this.#db
-			.query('UPDATE threads SET project_id = ? WHERE tenant = ? AND work_item_id = ?')
-			.run(projectId, tenant, workItemId).changes;
 	}
 
 	/** The link of a message somebody wrote in a bound thread; null elsewhere and for our own messages. */

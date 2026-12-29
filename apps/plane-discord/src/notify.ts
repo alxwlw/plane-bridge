@@ -20,7 +20,7 @@ import { mentionOwner, type VisibleItem } from './visibility.ts';
 export type NotifyDeps = {
 	runtimes: ReadonlyMap<string, TenantRuntime>;
 	links: ThreadLinks;
-	store: Pick<Store, 'moveDiscordItems'>;
+	store: Pick<Store, 'moveItem'>;
 	poster: Poster;
 	planeUrl: string;
 	/** Plane web address, for work-item links (`planeUrl` is the API host: avatars). */
@@ -321,8 +321,7 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 		event: Extract<PlaneEvent, { kind: 'workitem.transferred' }>,
 	): Delivery[] {
 		const tenant = rt.tenant.id;
-		deps.store.moveDiscordItems(tenant, event.workItemId, event.projectId);
-		const threads = deps.links.moved(tenant, event.workItemId, event.projectId);
+		const threads = deps.store.moveItem(tenant, event.workItemId, event.projectId);
 		if (threads > 0) deps.log({ event: 'thread.moved', tenant, item: event.workItemId, threads });
 		return [];
 	}

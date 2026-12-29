@@ -9,6 +9,7 @@ import type { GatewayMessage } from './discord/gateway.ts';
 import { attachmentsHtml, messageLinkHtml } from './discord/ix-common.ts';
 import { messages } from './i18n.ts';
 import type { TenantRuntime } from './runtime.ts';
+import type { Store } from './store.ts';
 import { discordToPlaneHtml, planeMentionHtml } from './text.ts';
 import type { ThreadLinks } from './thread-links.ts';
 import type { VisibleItem } from './visibility.ts';
@@ -22,9 +23,10 @@ const NAME_MAX = 80;
 export function createThreadSync(deps: {
 	runtimes: ReadonlyMap<string, TenantRuntime>;
 	links: ThreadLinks;
+	store: Pick<Store, 'moveItem'>;
 	log: Log;
 }): (message: GatewayMessage) => Promise<void> {
-	const { runtimes, links, log } = deps;
+	const { runtimes, links, store, log } = deps;
 
 	/**
 	 * The item to comment on, in the project that holds it now; null: hidden from this server. It is read first because
@@ -48,7 +50,7 @@ export function createThreadSync(deps: {
 		const found = await rt.locate(workItemId);
 		if (found === null || found === recorded) return rt.item(project, workItemId);
 		const tenant = rt.tenant.id;
-		const threads = links.moved(tenant, workItemId, found);
+		const threads = store.moveItem(tenant, workItemId, found);
 		if (threads > 0) log({ event: 'thread.moved', tenant, item: workItemId, threads });
 		const next = rt.project(found);
 		return next === null ? null : rt.readById(next, workItemId);

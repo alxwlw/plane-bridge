@@ -132,8 +132,9 @@ export function createIntakeWatch(deps: {
 			content = status === 'accepted' ? m.requestAccepted(targetMd) : m.requestDeclined(targetMd);
 		const label = `intake:${request.workItemId}:${status}`;
 		deps.push(label, async () => {
-			// An earlier job of this decision may have told it while this one waited in the queue.
-			if (!requests.has(request)) return;
+			// While this one waited in the queue, an earlier job of the decision may have told it, or the item may have moved
+			// to another project: the next round asks there, if the server sees that one, and tells the new key.
+			if (!requests.waits(request)) return;
 			await deliver(request, content, label);
 			requests.close(request);
 		});

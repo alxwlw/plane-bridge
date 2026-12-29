@@ -2,14 +2,17 @@ import { PlaneApiError } from '@alxwlw/plane-app/http';
 import type { Locale } from '@alxwlw/plane-kit/locale';
 import type { LogEntry } from '@alxwlw/plane-kit/log';
 import { CYRILLIC } from '@alxwlw/plane-kit/testing';
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import type { Tenant } from '../src/config.ts';
 import type { GatewayMessage } from '../src/discord/gateway.ts';
 import { DiscordApiError } from '../src/discord/rest.ts';
 import { createRuntime } from '../src/runtime.ts';
-import { ThreadLinks } from '../src/thread-links.ts';
+import { Store } from '../src/store.ts';
 import { createThreadSync } from '../src/thread-sync.ts';
 import { addProjects, archive, FakePlane } from './fake-plane.ts';
 
@@ -59,6 +62,25 @@ const message = (over: Partial<GatewayMessage> = {}): GatewayMessage => ({
 	...over,
 });
 
+const dirs: string[] = [];
+afterEach(() => {
+	for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+/** A store with a row written before projects were recorded: the interface cannot write one. */
+function storeWithOldRow(): Store {
+	const dir = mkdtempSync(join(tmpdir(), 'plane-discord-sync-'));
+	dirs.push(dir);
+	const path = join(dir, 'state.sqlite');
+	const store = new Store(path);
+	const raw = new Database(path);
+	raw
+		.query('INSERT INTO threads (tenant, work_item_id, channel_id, thread_id) VALUES (?, ?, ?, ?)')
+		.run('initech', ITEM, PARENT, THREAD);
+	raw.close();
+	return store;
+}
+
 function setup(
 	opts: { bind?: boolean; projectId?: string | null; itemProject?: string; locale?: Locale } = {},
 ) {
@@ -77,31 +99,25 @@ function setup(
 	});
 	const t = { ...tenant(), locale: opts.locale ?? 'ru' };
 	const rt = createRuntime(t, { planeUrl: 'https://plane.example.com', plane });
-	const db = new Database(':memory:');
-	const links = new ThreadLinks(db, { applicationId: APP, log: () => {} });
 	const projectId = opts.projectId === undefined ? P_ENG : opts.projectId;
-	if (opts.bind !== false) {
-		if (projectId === null)
-			// A row written before projects were recorded: the interface cannot write one.
-			db.query(
-				'INSERT INTO threads (tenant, work_item_id, channel_id, thread_id) VALUES (?, ?, ?, ?)',
-			).run('initech', ITEM, PARENT, THREAD);
-		else
-			links.bind({
-				tenant: 'initech',
-				workItemId: ITEM,
-				channelId: PARENT,
-				threadId: THREAD,
-				projectId,
-			});
-	}
+	const store = projectId === null ? storeWithOldRow() : new Store(':memory:');
+	const links = store.threadLinks({ applicationId: APP, log: () => {} });
+	if (opts.bind !== false && projectId !== null)
+		links.bind({
+			tenant: 'initech',
+			workItemId: ITEM,
+			channelId: PARENT,
+			threadId: THREAD,
+			projectId,
+		});
 	const logs: LogEntry[] = [];
 	const sync = createThreadSync({
 		runtimes: new Map([['initech', rt]]),
 		links,
+		store,
 		log: (e) => logs.push(e),
 	});
-	return { plane, links, sync, logs, tenant: t };
+	return { plane, store, links, sync, logs, tenant: t };
 }
 
 describe('createThreadSync', () => {
@@ -476,6 +492,26 @@ describe('перенос задачи без события', () => {
 			expect(w.logs).toEqual([moved, done]);
 		},
 	);
+
+	test('перенесена → новый проект записан и за сообщением, из которого задача, и за её заявкой', async () => {
+		const w = setup();
+		w.store.putDiscordItem('initech', 'msg-1', P_ENG, ITEM);
+		w.store.intakeRequests.file(
+			{
+				tenant: 'initech',
+				workItemId: ITEM,
+				projectId: P_ENG,
+				channelId: PARENT,
+				messageId: 'msg-1',
+			},
+			1,
+		);
+		transfer(w, P_LAB);
+		await w.sync(message());
+		expect(await recorded(w)).toBe(P_LAB);
+		expect(w.store.getDiscordItem('initech', 'msg-1')?.projectId).toBe(P_LAB);
+		expect(w.store.intakeRequests.due('initech', 5).map((r) => r.projectId)).toEqual([P_LAB]);
+	});
 
 	test('перенесена в скрытый проект → комментария нет нигде, следующее сообщение Plane не спрашивает', async () => {
 		const w = setup();
