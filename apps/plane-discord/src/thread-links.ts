@@ -50,7 +50,7 @@ export class ThreadLinks {
 				PRIMARY KEY (tenant, work_item_id, channel_id)
 			)`,
 		);
-		// Phase 1-2 databases have no project_id; such a row keeps NULL until `projectOf` or a new binding fills it.
+		// Phase 1-2 databases have no project_id; such a row keeps NULL until `projectOf`, `moved` or a new binding fills it.
 		const columns = db.query<{ name: string }, []>('PRAGMA table_info(threads)').all();
 		if (!columns.some((c) => c.name === 'project_id'))
 			db.run('ALTER TABLE threads ADD COLUMN project_id TEXT');
@@ -145,6 +145,13 @@ export class ThreadLinks {
 			)
 			.run(found, link.threadId, link.workItemId);
 		return found;
+	}
+
+	/** The item now lives in another project: every thread of it records that one. Returns how many threads it has. */
+	moved(tenant: string, workItemId: string, projectId: string): number {
+		return this.#db
+			.query('UPDATE threads SET project_id = ? WHERE tenant = ? AND work_item_id = ?')
+			.run(projectId, tenant, workItemId).changes;
 	}
 
 	/** The link of a message somebody wrote in a bound thread; null elsewhere and for our own messages. */

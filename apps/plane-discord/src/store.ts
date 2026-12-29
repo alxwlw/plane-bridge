@@ -54,6 +54,13 @@ export class Store {
 			.run(tenant, messageId, projectId, workItemId);
 	}
 
+	/** The item now lives in another project: every message turned into it records that one. */
+	moveDiscordItems(tenant: string, workItemId: string, projectId: string): void {
+		this.#db
+			.query('UPDATE discord_items SET project_id = ? WHERE tenant = ? AND work_item_id = ?')
+			.run(projectId, tenant, workItemId);
+	}
+
 	close(): void {
 		this.#db.close();
 	}

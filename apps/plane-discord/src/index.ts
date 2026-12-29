@@ -88,6 +88,7 @@ export function createApp(config: Config, deps: AppDeps): App {
 	const notify = createNotifier({
 		runtimes,
 		links,
+		store,
 		poster,
 		planeUrl: config.planeUrl,
 		planeWebUrl: config.planeWebUrl,

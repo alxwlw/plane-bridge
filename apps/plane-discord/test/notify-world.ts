@@ -167,11 +167,12 @@ export function build(
 		runtimes: new Map(all.map((t) => [t.id, runtimeOf(t)])),
 		poster,
 		links,
+		store,
 		planeUrl: urls.planeUrl ?? PLANE_URL,
 		planeWebUrl: urls.planeWebUrl ?? PLANE_URL,
 		log: (e) => logs.push(e),
 	});
-	return { plane, discord, links, logs, notify, poster, tenant };
+	return { plane, discord, links, store, logs, notify, poster, tenant };
 }
 
 /** Binds a thread the way `/plane-link` does. */
@@ -216,6 +217,13 @@ export const comment = (commentHtml: string | null, actorId = CAROL): PlaneEvent
 	workItemId: ITEM,
 	commentId: ID(200),
 	commentHtml,
+});
+export const transferred = (projectId: string, workItemId = ITEM): PlaneEvent => ({
+	kind: 'workitem.transferred',
+	tenant: 'initech',
+	eventKey: `issue.transferred:${workItemId}:d1`,
+	workItemId,
+	projectId,
 });
 export const agentMention = (commentId: string | null = ID(200)): PlaneEvent => ({
 	kind: 'agent.mention',
