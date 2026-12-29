@@ -254,8 +254,8 @@ export function createInteractionHandler(
 				if (item === null) return edit(token, m.itemMissing);
 			} catch (error) {
 				// Deleted in Plane: the message may become a work item again. A deleted one is 403 by id, as is one the
-				// project no longer holds or a project the bot is not in: with Intake it counts as gone only in the project of the form, where a lost access is
-				// refused again by the lookup below.
+				// project no longer holds or a project the bot is not in: with Intake it counts as gone only in the
+				// project of the form, where a lost access is refused again by the lookup below.
 				const gone =
 					error instanceof PlaneApiError &&
 					(error.status === 404 ||

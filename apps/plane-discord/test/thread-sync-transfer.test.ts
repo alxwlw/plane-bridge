@@ -185,13 +185,20 @@ describe('перенос задачи без события', () => {
 		},
 	);
 
-	test.each(['the record of the former project', 'a 403'] as const)(
-		'перенесена, а Intake прежнего проекта отвечает: %s → комментарий в новом проекте',
-		async (answer) => {
+	test.each([
+		['the record of the former project', 403],
+		['the record of the former project', 404],
+		['a 403', 403],
+		['a 403', 404],
+	] as const)(
+		'перенесена, а Intake прежнего проекта отвечает: %s → комментарий в новом проекте (%i)',
+		async (answer, former) => {
 			const w = setup();
 			w.tenant.createIn = 'intake';
-			const stale = await w.plane.getWorkItem(P_ENG, ITEM);
-			transfer(w, P_LAB);
+			// From a world of its own: a read in this one would make its former project answer 404.
+			const stale = await setup().plane.getWorkItem(P_ENG, ITEM);
+			transfer(w, P_LAB, ITEM, former);
+			await expect(w.plane.getWorkItem(P_ENG, ITEM)).rejects.toMatchObject({ status: former });
 			w.plane.getIntakeItem = async () => {
 				if (answer === 'a 403') throw new PlaneApiError(403, 'GET', '/intake-issues/');
 				return { status: 'accepted', duplicateOf: null, item: stale };
