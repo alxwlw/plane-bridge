@@ -337,6 +337,13 @@ describe('what the server may not see', () => {
 		});
 	});
 
+	test('readById: скрытая метка — null, без неё задача', async () => {
+		const { rt } = seen();
+		const project = rt.project(A)!;
+		expect(await rt.readById(project, 'labelled')).toBeNull();
+		expect(await rt.readById(project, 'plain')).toMatchObject({ id: 'plain', projectId: A });
+	});
+
 	test('read и item: задачи, которой нет в Plane, — ошибка Plane: 403, архивная — 404', async () => {
 		const { rt, plane } = seen();
 		archive(plane, 'plain');
@@ -380,7 +387,7 @@ describe('what the server may not see', () => {
 	test('locate: после 404 спрашивает следующий проект', async () => {
 		const { rt, plane } = seen();
 		const read = plane.getWorkItem.bind(plane);
-		// A canned answer: the live Plane answers 403 for a work item of another project (DX-330).
+		// A canned answer: 404 is what a project the item was transferred out of says.
 		plane.getWorkItem = async (projectId, id) => {
 			if (projectId === A) throw new PlaneApiError(404, 'GET', '/work-items/');
 			return read(projectId, id);
@@ -395,7 +402,21 @@ describe('what the server may not see', () => {
 		expect(await rt.locate('plain')).toBeNull();
 	});
 
-	test.failing('DX-330: locate называет проект и скрытой задачи', async () => {
+	test('locate: задачи, которой нет ни в одном проекте, нигде не находит', async () => {
+		const { rt, plane, calls } = seen();
+		plane.failNext('getWorkItem', new PlaneApiError(404, 'GET', '/work-items/'));
+		expect(await rt.locate('gone')).toBeNull();
+		expect(calls).toEqual(['listProjects', 'getWorkItem', 'getWorkItem', 'getWorkItem']);
+	});
+
+	test('locate: отказ не 404 и не 403 пробрасывается, дальше не спрашивает', async () => {
+		const { rt, plane, calls } = seen();
+		plane.failNext('getWorkItem');
+		expect(await statusOf(rt.locate('secret'))).toBe(500);
+		expect(calls).toEqual(['listProjects', 'getWorkItem']);
+	});
+
+	test('locate называет проект и скрытой задачи', async () => {
 		const { rt } = seen();
 		expect(await Promise.all(['secret', 'labelled', 'plain'].map((id) => rt.locate(id)))).toEqual([
 			B,

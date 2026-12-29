@@ -1,8 +1,10 @@
 import { PlaneApiError } from '@alxwlw/plane-app/http';
+import { readDelivery } from '@alxwlw/plane-app/webhook';
 import { describe, expect, test } from 'bun:test';
 
 import type { CopyView } from '../src/contract.ts';
 import { buildGraph } from '../src/graph.ts';
+import { parsePlaneDelivery } from '../src/plane/webhook.ts';
 import { copyOf, idOf } from './copy-builder.ts';
 import {
 	fireReconcile,
@@ -671,5 +673,106 @@ describe('метки агента', () => {
 			answer = sync.acceptRun(run());
 		}).not.toThrow();
 		await expect(answer).rejects.toThrow();
+	});
+});
+
+describe('a work item transferred to another project', () => {
+	const SPEC_MOVE = {
+		tasks: [{ key: 'ABC-1', labels: ['area:api'] }, { key: 'ABC-2' }, { key: 'DEF-1' }],
+		edges: [['ABC-1', 'blocks', 'ABC-2'] as [string, 'blocks', string]],
+	};
+	const moved = idOf('ABC-1');
+
+	/** The webhook of the transfer, as the service parses it. */
+	const webhook = (projectId: string) =>
+		parsePlaneDelivery(
+			readDelivery(
+				TENANT,
+				new Headers({ 'x-plane-delivery': 'd1' }),
+				JSON.stringify({
+					event: 'issue',
+					action: 'transferred',
+					data: { id: moved, project: projectId },
+				}),
+			),
+		)!;
+	const rows = (w: World) => w.store.copy(TENANT).items.filter((i) => i.id === moved);
+	const BLOCKS = [`blocks|${moved}|${idOf('ABC-2')}`];
+
+	test('one row in the new project: new number, same relation, labels of the new project', async () => {
+		const w = tenantWorld(SPEC_MOVE);
+		await w.ready();
+		expect(rows(w).map((i) => [i.projectId, i.sequenceId])).toEqual([['project:ABC', 1]]);
+		// made after the reconcile: the copy learns it only by reading the labels of the new project
+		w.plane.server.addLabel({ id: 'label:DEF:area:api', project: 'project:DEF', name: 'area:api' });
+		w.plane.server.transfer(moved, 'project:DEF');
+
+		w.sync.accept(webhook('project:DEF'));
+		await w.sync.idle();
+
+		expect(rows(w).map((i) => [i.projectId, i.sequenceId, i.labelIds])).toEqual([
+			['project:DEF', 2, ['label:DEF:area:api']],
+		]);
+		expect(w.store.copy(TENANT).edges.map(edgeKey)).toEqual(BLOCKS);
+		expect(w.store.copy(TENANT).labels).toContainEqual({
+			id: 'label:DEF:area:api',
+			projectId: 'project:DEF',
+			name: 'area:api',
+		});
+		expect(w.logs.filter((l) => l.event === 'sync.stale_copy')).toEqual([]);
+	});
+
+	test('a project the copy does not know: the row is kept and a reconcile is asked for', async () => {
+		const w = tenantWorld(SPEC_MOVE);
+		await w.ready();
+		w.plane.server.addProject({ id: 'project:new', identifier: 'NEW' });
+		w.plane.server.addState({
+			id: 'state:new:started',
+			project: 'project:new',
+			name: 'State started',
+			group: 'started',
+		});
+		w.plane.server.transfer(moved, 'project:new');
+
+		w.sync.accept(webhook('project:new'));
+		await w.sync.idle();
+
+		expect(rows(w).map((i) => [i.projectId, i.sequenceId])).toEqual([['project:new', 1]]);
+		expect(w.store.copy(TENANT).edges.map(edgeKey)).toEqual(BLOCKS);
+		expect(w.logs.filter((l) => l.event === 'sync.stale_copy')).toMatchObject([
+			{ workItemId: moved, projectId: 'project:new' },
+		]);
+		expect(delays(w)).toEqual(RETRY);
+	});
+
+	test('a read of the former project that was under way drops the item, the transfer brings it back', async () => {
+		const w = tenantWorld(SPEC_MOVE);
+		await w.ready();
+		const projects: string[] = [];
+		const real = w.plane.getWorkItem.bind(w.plane);
+		w.plane.getWorkItem = (projectId, id) => {
+			projects.push(projectId);
+			return real(projectId, id);
+		};
+		const order: string[] = [];
+		const release = gate(w, 'getWorkItem', order);
+		const deleted: string[] = [];
+		const drop = w.store.deleteItem.bind(w.store);
+		w.store.deleteItem = (tenant, id) => {
+			deleted.push(id);
+			drop(tenant, id);
+		};
+		w.sync.accept(touched('project:ABC', moved));
+		for (let i = 0; i < 100 && order.length === 0; i++) await Promise.resolve();
+		expect(order).toEqual(['start']);
+		w.plane.server.transfer(moved, 'project:DEF');
+		w.sync.accept(webhook('project:DEF'));
+		release();
+		await w.sync.idle();
+
+		expect(projects).toEqual(['project:ABC', 'project:DEF']);
+		expect(deleted).toEqual([moved]);
+		expect(rows(w).map((i) => [i.projectId, i.sequenceId])).toEqual([['project:DEF', 2]]);
+		expect(w.store.copy(TENANT).edges.map(edgeKey)).toEqual(BLOCKS);
 	});
 });

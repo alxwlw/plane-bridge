@@ -39,6 +39,14 @@ export type PlaneEvent =
 			commentHtml: string | null;
 	  }
 	| {
+			/** The work item moved to another project; its id stays. */
+			kind: 'workitem.transferred';
+			tenant: string;
+			eventKey: string;
+			workItemId: string;
+			projectId: string;
+	  }
+	| {
 			kind: 'agent.mention';
 			tenant: string;
 			eventKey: string;
@@ -88,10 +96,29 @@ function snapshot(data: Obj): WorkItemSnapshot {
 }
 
 /**
+ * Only the item and its new project: nothing else of the body is relied on. The key holds the delivery id (see
+ * `parsePlaneDelivery`).
+ */
+function transferred({ tenant, body, id }: PlaneDelivery): PlaneEvent {
+	const data = obj(body, 'data', 'body');
+	const workItemId = str(data, 'id', 'data');
+	return {
+		kind: 'workitem.transferred',
+		tenant,
+		eventKey: `issue.transferred:${workItemId}:${id}`,
+		workItemId,
+		projectId: str(data, 'project', 'data'),
+	};
+}
+
+/**
  * A verified delivery → event; null for what the service ignores (other entities, delete, archive).
  * The signed body is authoritative: the unsigned x-plane-event header is not consulted.
  * The event key comes from the content, not from x-plane-delivery or a body hash: Plane sends many
- * changes as two deliveries with different ids and bodies (design §10).
+ * changes as two deliveries with different ids and bodies (design §10). The exception is a transfer, keyed on
+ * the delivery id (x-plane-delivery, or a digest of the body without that header): the body carries nothing
+ * known that tells a second transfer to the same project (A → B → A → B) from a repeat, and two deliveries
+ * of one transfer only give two harmless events.
  */
 export function parsePlaneDelivery(delivery: PlaneDelivery): PlaneEvent | null {
 	const { tenant, event, action, body } = delivery;
@@ -114,11 +141,15 @@ export function parsePlaneDelivery(delivery: PlaneDelivery): PlaneEvent | null {
 		};
 	}
 	if (event !== 'issue' && event !== 'issue_comment') return null;
+	// The sign of a transfer (here and the `updated` form below) is inferred: the body has not been seen.
+	if (event === 'issue' && action === 'transferred') return transferred(delivery);
 	if (action !== 'created' && action !== 'updated') return null;
 	const activity = obj(body, 'activity', 'body');
 	const field = activity.field;
 	if (field !== null && typeof field !== 'string')
 		throw new BadDelivery('activity.field is not a string');
+	if (event === 'issue' && action === 'updated' && field === 'project')
+		return transferred(delivery);
 
 	if (event === 'issue_comment') {
 		if (action !== 'created') return null;

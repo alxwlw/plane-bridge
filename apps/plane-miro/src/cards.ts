@@ -200,6 +200,9 @@ export class Cards {
 		// A sync of a change that landed while the card was being made found no row to update.
 		const fresh = await rt.read(item, item.id);
 		if (fresh === null) return null;
+		// Plane has just shown the item in this project. The rows may hold a former one: an event about its transfer that
+		// was lost, or that came before the row of a card then being placed.
+		this.moved(rt.tenant.id, fresh.id, fresh.projectId);
 		const shown = await cardFor(rt, fresh);
 		const hash = fieldsHash(shown);
 		// compared with the row, not with what was written above: a sync may have written the card since
@@ -252,6 +255,16 @@ export class Cards {
 			},
 			log,
 		);
+	}
+
+	/**
+	 * The item lives in this project now: every card of it records that one. Returns how many cards there are.
+	 * Asks Miro nothing.
+	 */
+	moved(tenant: string, workItemId: string, projectId: string): number {
+		return this.#db
+			.query('UPDATE cards SET project_id = ? WHERE tenant = ? AND work_item_id = ?')
+			.run(projectId, tenant, workItemId).changes;
 	}
 
 	/** Whose card it is; null: not a card of the tenant. */

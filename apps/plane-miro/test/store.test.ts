@@ -49,6 +49,29 @@ describe('Store: источники, токены', () => {
 	});
 });
 
+describe('Store: a work item transferred to another project', () => {
+	test('moveSources: project and key of every sticker of that item of that tenant, and how many', () => {
+		const s = new Store(':memory:');
+		const before = { workItemId: 'w1', projectId: 'p1', key: 'LAB-1' };
+		s.putSource('acme', 'uXjVb1=', '101', before);
+		s.putSource('acme', 'uXjVb2=', '102', before);
+		s.putSource('acme', 'uXjVb1=', '103', { workItemId: 'w2', projectId: 'p1', key: 'LAB-2' });
+		s.putSource('beta', 'uXjVb1=', '101', before);
+
+		expect(s.moveSources('acme', 'w1', 'p2', 'WEB-9')).toBe(2);
+		const after = { workItemId: 'w1', projectId: 'p2', key: 'WEB-9' };
+		expect(s.getSource('acme', 'uXjVb1=', '101')).toEqual(after);
+		expect(s.getSource('acme', 'uXjVb2=', '102')).toEqual(after);
+		expect(s.getSource('acme', 'uXjVb1=', '103')).toEqual({
+			workItemId: 'w2',
+			projectId: 'p1',
+			key: 'LAB-2',
+		});
+		expect(s.getSource('beta', 'uXjVb1=', '101')).toEqual(before);
+		expect(s.moveSources('acme', 'w3', 'p2', '')).toBe(0);
+	});
+});
+
 describe('Store: файл', () => {
 	test('файл базы переживает переоткрытие', () => {
 		const path = tmpPath();

@@ -12,6 +12,7 @@ import type { Delivery, Poster } from './discord/poster.ts';
 import { type Messages, messages } from './i18n.ts';
 import type { PlaneEvent } from './plane/webhook.ts';
 import type { TenantRuntime } from './runtime.ts';
+import type { Store } from './store.ts';
 import { planeHtmlToDiscord, planeMentions } from './text.ts';
 import type { ThreadLinks } from './thread-links.ts';
 import { mentionOwner, type VisibleItem } from './visibility.ts';
@@ -19,6 +20,7 @@ import { mentionOwner, type VisibleItem } from './visibility.ts';
 export type NotifyDeps = {
 	runtimes: ReadonlyMap<string, TenantRuntime>;
 	links: ThreadLinks;
+	store: Pick<Store, 'moveItem'>;
 	poster: Poster;
 	planeUrl: string;
 	/** Plane web address, for work-item links (`planeUrl` is the API host: avatars). */
@@ -313,6 +315,17 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 		];
 	}
 
+	/** Only records: nothing is published, and Plane is asked nothing. */
+	function onTransferred(
+		rt: TenantRuntime,
+		event: Extract<PlaneEvent, { kind: 'workitem.transferred' }>,
+	): Delivery[] {
+		const tenant = rt.tenant.id;
+		const threads = deps.store.moveItem(tenant, event.workItemId, event.projectId);
+		if (threads > 0) deps.log({ event: 'thread.moved', tenant, item: event.workItemId, threads });
+		return [];
+	}
+
 	async function onMention(
 		rt: TenantRuntime,
 		event: Extract<PlaneEvent, { kind: 'agent.mention' }>,
@@ -398,6 +411,8 @@ export function createNotifier(deps: NotifyDeps): (event: PlaneEvent) => Promise
 		const rt = deps.runtimes.get(event.tenant);
 		if (!rt) return (skip(event, 'unknown_tenant', 'error'), []);
 		if (event.kind === 'agent.mention') return onMention(rt, event);
+		// Before the check of hidden projects: a transfer into one must be recorded, or the thread stays visible.
+		if (event.kind === 'workitem.transferred') return onTransferred(rt, event);
 		// Hidden projects (the owner's decision 2026-10-23), projects outside `projects` and items with a hidden label:
 		// no topics, no DMs, no comments. A mention is answered in `onMention`.
 		const project = rt.project('item' in event ? event.item.projectId : event.projectId);

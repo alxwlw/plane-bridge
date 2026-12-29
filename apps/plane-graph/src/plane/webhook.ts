@@ -16,22 +16,45 @@ export type PlaneEvent =
 	| { kind: 'item.deleted'; tenant: string; eventKey: string; workItemId: string };
 
 /**
+ * A transfer to another project; the work item keeps its id. Only the item and its new project are taken:
+ * nothing else of the body is relied on. The key holds the delivery id (see `parsePlaneDelivery`).
+ */
+function transferred({ tenant, body, id }: PlaneDelivery): PlaneEvent {
+	const data = obj(body, 'data', 'body');
+	const workItemId = str(data, 'id', 'data');
+	return {
+		kind: 'item.touched',
+		tenant,
+		eventKey: `issue.touched:${workItemId}:transferred:${id}`,
+		projectId: str(data, 'project', 'data'),
+		workItemIds: [workItemId],
+	};
+}
+
+/**
  * A verified delivery → event; null for what the service ignores (comments, other entities, other actions).
  * The signed body is authoritative: the unsigned x-plane-event header is not consulted.
  * Probe findings (design §10): a relation has no event of its own. Adding one arrives as issue/updated,
  * removing one as issue/deleted with data = {id} and activity.field naming the relation — the item lives.
  * Only activity.field "issue" is a real deletion.
+ * A transfer is keyed on the delivery id (x-plane-delivery, or a digest of the body without that header), not
+ * on last_activity_at: nothing but the item and its new project is relied on, and those do not tell a second
+ * transfer to the same project (A → B → A → B) from a repeat. Two deliveries of one transfer only give two
+ * reads of the item.
  */
 export function parsePlaneDelivery(delivery: PlaneDelivery): PlaneEvent | null {
 	const { tenant, event, action, body } = delivery;
 	// Everything the service ignores is decided before the shape of data is demanded.
 	if (event !== 'issue') return null;
+	// The sign of a transfer (here and the `updated` form below) is inferred: the body has not been seen.
+	if (action === 'transferred') return transferred(delivery);
 	if (action !== 'created' && action !== 'updated' && action !== 'deleted') return null;
 
 	const activity = obj(body, 'activity', 'body');
 	const field = activity.field;
 	if (field !== null && typeof field !== 'string')
 		throw new BadDelivery('activity.field is not a string');
+	if (action === 'updated' && field === 'project') return transferred(delivery);
 	const data = obj(body, 'data', 'body');
 	const id = str(data, 'id', 'data');
 

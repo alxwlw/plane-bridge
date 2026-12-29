@@ -2,7 +2,7 @@ import { Deliveries } from '@alxwlw/plane-app/webhook';
 import { Database } from 'bun:sqlite';
 
 import { IntakeRequests } from './intake-requests.ts';
-import { ThreadLinks, type ThreadLinksOptions } from './thread-links.ts';
+import { createThreadTables, ThreadLinks, type ThreadLinksOptions } from './thread-links.ts';
 
 /** SQLite state: the delivery journal of plane-app, Discord messages turned into work items and the requests filed into Intake; thread links share the connection. */
 export class Store {
@@ -16,6 +16,7 @@ export class Store {
 		this.#db.run('PRAGMA journal_mode = WAL');
 		this.deliveries = new Deliveries(this.#db);
 		this.intakeRequests = new IntakeRequests(this.#db);
+		createThreadTables(this.#db);
 		this.#db.run(
 			`CREATE TABLE IF NOT EXISTS discord_items (
 				tenant TEXT NOT NULL,
@@ -52,6 +53,22 @@ export class Store {
 					project_id = excluded.project_id, work_item_id = excluded.work_item_id`,
 			)
 			.run(tenant, messageId, projectId, workItemId);
+	}
+
+	/**
+	 * The item now lives in another project: its threads, the messages turned into it and its request that waits for a
+	 * decision all record that one, or none does. Returns how many threads it has.
+	 */
+	moveItem(tenant: string, workItemId: string, projectId: string): number {
+		const move = (table: 'threads' | 'discord_items' | 'intake_requests'): number =>
+			this.#db
+				.query(`UPDATE ${table} SET project_id = ? WHERE tenant = ? AND work_item_id = ?`)
+				.run(projectId, tenant, workItemId).changes;
+		return this.#db.transaction(() => {
+			move('discord_items');
+			move('intake_requests');
+			return move('threads');
+		})();
 	}
 
 	close(): void {

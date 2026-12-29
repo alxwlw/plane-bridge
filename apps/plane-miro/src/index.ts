@@ -41,6 +41,32 @@ const PRUNE_MS = 24 * 60 * MINUTE_MS;
 const LONG_ROUTES: readonly string[] = ['/miro/api/convert', '/miro/api/bind'];
 const BEARER = /^Bearer (\S+)$/;
 
+/**
+ * A work item transferred to another project: its cards and stickers record the new project, and the cards show
+ * the new key. Safe to run again. The project is recorded, with no key, before Plane is asked: a sticker left on
+ * the former project would read its item as deleted there, and "To Plane" would make a twin.
+ */
+export async function handleTransferred(
+	rt: TenantRuntime,
+	store: Store,
+	event: Extract<PlaneEvent, { kind: 'workitem.transferred' }>,
+	log: Log,
+): Promise<void> {
+	const { workItemId, projectId } = event;
+	const tenant = rt.tenant.id;
+	const cards = store.cards.moved(tenant, workItemId, projectId);
+	const stickers = store.moveSources(tenant, workItemId, projectId, '');
+	const project = rt.project(projectId);
+	// Into a hidden project: nothing of the item may reach Miro, and Plane is not asked about it.
+	if (project === null) return store.cards.retire(rt, workItemId, log);
+	if (cards + stickers === 0) return;
+	// null proves nothing about the card (an archived item is 404 by id as well): it stays as it is.
+	const item = await rt.read(project, workItemId);
+	if (item === null) return;
+	store.moveSources(tenant, workItemId, projectId, await rt.keyOf(item, item.sequenceId));
+	await store.cards.refresh(rt, item, log);
+}
+
 export type AppDeps = {
 	store: Store;
 	/** The built pages of the front. */
@@ -101,6 +127,8 @@ export function createApp(
 				return () => handleCommentLinks(runtime, store, event, log);
 			case 'link.created':
 				return () => handleLinkCreated(runtime, store, event, log);
+			case 'workitem.transferred':
+				return () => handleTransferred(runtime, store, event, log);
 		}
 	};
 	// The label carries no work item id: it reaches the log on a retry or a drop.

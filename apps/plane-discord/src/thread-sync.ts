@@ -1,5 +1,6 @@
 // Messages of a thread bound to a work item become Plane comments (design §3 stage 3, Discord → Plane).
 // Edits and deletions are not synced (design §9). Logs carry ids and reasons, never message text.
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { commentIds } from '@alxwlw/plane-kit/comment-id';
 import { esc, truncate } from '@alxwlw/plane-kit/html';
 import type { Log } from '@alxwlw/plane-kit/log';
@@ -7,9 +8,11 @@ import type { Log } from '@alxwlw/plane-kit/log';
 import type { GatewayMessage } from './discord/gateway.ts';
 import { attachmentsHtml, messageLinkHtml } from './discord/ix-common.ts';
 import { messages } from './i18n.ts';
-import type { TenantRuntime } from './runtime.ts';
+import { CACHE_TTL_MS, type TenantRuntime } from './runtime.ts';
+import type { Store } from './store.ts';
 import { discordToPlaneHtml, planeMentionHtml } from './text.ts';
 import type { ThreadLinks } from './thread-links.ts';
+import type { VisibleItem } from './visibility.ts';
 
 const SOURCE = 'discord';
 /** Message types worth a comment: DEFAULT and REPLY. */
@@ -20,9 +23,62 @@ const NAME_MAX = 80;
 export function createThreadSync(deps: {
 	runtimes: ReadonlyMap<string, TenantRuntime>;
 	links: ThreadLinks;
+	store: Pick<Store, 'moveItem'>;
 	log: Log;
+	now: () => number;
 }): (message: GatewayMessage) => Promise<void> {
-	const { runtimes, links, log } = deps;
+	const { runtimes, links, store, log, now } = deps;
+	/**
+	 * Searches that found nothing, by tenant, item and the project recorded then, and until when each is taken at its
+	 * word. A search reads the item in every project, and an item no project shows (a request that waits for a decision,
+	 * an archived one) would cost that with every message of its thread. The projects it walks are cached as long.
+	 */
+	const fruitless = new Map<string, number>();
+
+	/** `locate`, asked at most once in `CACHE_TTL_MS` while it finds nothing. */
+	async function search(
+		rt: TenantRuntime,
+		workItemId: string,
+		key: string,
+	): Promise<string | null> {
+		const at = now();
+		for (const [old, until] of fruitless) if (until <= at) fruitless.delete(old);
+		if (fruitless.has(key)) return null;
+		const found = await rt.locate(workItemId);
+		if (found === null) fruitless.set(key, at + CACHE_TTL_MS);
+		return found;
+	}
+
+	/**
+	 * The item to comment on, in the project that holds it now; null: hidden from this server. It is read first because
+	 * Plane answers 201 to a comment posted through a former project and does not list it on the item: after a transfer
+	 * whose event was lost the text would be lost too. Where it is now is asked by id alone: what Plane answers for the
+	 * Intake record of a transferred item is not measured.
+	 */
+	async function target(
+		rt: TenantRuntime,
+		workItemId: string,
+		recorded: string,
+	): Promise<VisibleItem | null> {
+		const project = rt.project(recorded);
+		if (project === null) return null;
+		const tenant = rt.tenant.id;
+		const key = `${tenant}:${workItemId}:${recorded}`;
+		try {
+			const item = await rt.readById(project, workItemId);
+			fruitless.delete(key);
+			return item;
+		} catch (error) {
+			if (!(error instanceof PlaneApiError) || error.status !== 404) throw error;
+		}
+		// Transferred, or archived: only a project that shows the item tells the two apart.
+		const found = await search(rt, workItemId, key);
+		if (found === null || found === recorded) return rt.item(project, workItemId);
+		const threads = store.moveItem(tenant, workItemId, found);
+		if (threads > 0) log({ event: 'thread.moved', tenant, item: workItemId, threads });
+		const next = rt.project(found);
+		return next === null ? null : rt.readById(next, workItemId);
+	}
 
 	return async (message) => {
 		// Read when the job runs: `/plane-link` may have moved the thread while the message was queued.
@@ -45,8 +101,7 @@ export function createThreadSync(deps: {
 			log({ event: 'sync.unresolved', level: 'warn', ...ids, item: link.workItemId });
 			return;
 		}
-		const project = rt.project(projectId);
-		const item = project === null ? null : await rt.item(project, link.workItemId);
+		const item = await target(rt, link.workItemId, projectId);
 		if (item === null) {
 			// Discord text must not reach Plane (and so the AI side) from a hidden project or item.
 			log({ event: 'sync.skipped', ...ids, reason: 'hidden' });

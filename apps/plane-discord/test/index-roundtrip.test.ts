@@ -124,3 +124,26 @@ describe('round trip: Plane → Discord → Plane', () => {
 		expect(executed[0]).toContain('from Discord');
 	});
 });
+
+describe('a work item transferred to another project', () => {
+	test('the assembled service records it for the bound thread and posts nothing', async () => {
+		const { w, service, url } = await linked();
+		const before = w.discord.length;
+
+		await post(
+			url(''),
+			signed('plane-app-workitem-created', (b) => {
+				b.action = 'transferred';
+				b.data = { id: 'w1', project: '00000000-0000-4000-8000-000000000012' };
+				delete b.activity;
+			}),
+		);
+		await service.idle();
+
+		expect(w.entries().filter((e) => e.event === 'thread.moved')).toMatchObject([
+			{ tenant: 'acme', item: 'w1', threads: 1 },
+		]);
+		expect(w.entries().filter((e) => e.event === 'job.dropped')).toEqual([]);
+		expect(w.discord).toHaveLength(before);
+	});
+});

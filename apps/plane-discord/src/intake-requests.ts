@@ -74,12 +74,14 @@ export class IntakeRequests {
 			}));
 	}
 
-	/** Whether the request still waits for its decision to be told. */
-	has(request: FiledRequest): boolean {
+	/** Whether the request still waits for its decision to be told, in the project it names. */
+	waits(request: FiledRequest): boolean {
 		return (
 			this.#db
-				.query('SELECT 1 FROM intake_requests WHERE tenant = ? AND work_item_id = ?')
-				.get(request.tenant, request.workItemId) !== null
+				.query(
+					'SELECT 1 FROM intake_requests WHERE tenant = ? AND work_item_id = ? AND project_id = ?',
+				)
+				.get(request.tenant, request.workItemId, request.projectId) !== null
 		);
 	}
 

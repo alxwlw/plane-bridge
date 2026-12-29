@@ -5,9 +5,11 @@ import type { LogEntry } from '@alxwlw/plane-kit/log';
 import { describe, expect, test } from 'bun:test';
 
 import { loadConfig } from '../src/config.ts';
+import { createPoster } from '../src/discord/poster.ts';
 import { deliveryNonce, DiscordApiError } from '../src/discord/rest.ts';
 import { createApp } from '../src/index.ts';
 import { createIntakeWatch } from '../src/intake-watch.ts';
+import { createNotifier } from '../src/notify.ts';
 import { createRuntime, type TenantRuntime } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
 import { ENV, TENANTS } from './index-world.ts';
@@ -16,6 +18,7 @@ import {
 	MAPPED,
 	MSG,
 	OTHER_GUILD,
+	P_ENG,
 	P_HIDDEN,
 	P_LAB,
 	PLANE_URL,
@@ -26,8 +29,8 @@ import {
 
 const WEB = 'https://web.example.com';
 const NAME = 'Broken login';
-const linkMd = (number: number, name: string) =>
-	`[\`LAB-${number}\` «${name}»](<${WEB}/example-ws/browse/LAB-${number}/>)`;
+const linkMd = (number: number, name: string, project = 'LAB') =>
+	`[\`${project}-${number}\` «${name}»](<${WEB}/example-ws/browse/${project}-${number}/>)`;
 const ACCEPTED = 1;
 const DECLINED = -1;
 const SNOOZED = 0;
@@ -51,6 +54,17 @@ async function world() {
 		planeWebUrl: WEB,
 		log: (entry) => void w.logs.push(entry),
 		now: () => ++clock,
+	});
+	const log = (entry: LogEntry) => void w.logs.push(entry);
+	const { applicationId } = w.discord;
+	const notify = createNotifier({
+		runtimes,
+		links: w.links,
+		store: w.store,
+		poster: createPoster({ discord: w.discord, applicationId, links: w.links, log }),
+		planeUrl: PLANE_URL,
+		planeWebUrl: WEB,
+		log,
 	});
 	const runJobs = async () => {
 		for (const job of jobs.splice(0)) await job.run();
@@ -101,11 +115,22 @@ async function world() {
 				threadId: THREAD,
 				projectId: P_LAB,
 			}),
-		hideLabel: (labelId: string) =>
+		hideLabel: (labelId: string, projectId = P_LAB) =>
 			void (w.rt.tenant = {
 				...w.rt.tenant,
-				hiddenLabels: [{ projectId: P_LAB, labelId }],
+				hiddenLabels: [{ projectId, labelId }],
 			}),
+		/** What Plane's event about a transfer makes the service do; the transfer itself is made on `server`. */
+		heardOfTransfer: async (workItemId: string, projectId: string) => {
+			const deliveries = await notify({
+				kind: 'workitem.transferred',
+				tenant: 'initech',
+				eventKey: `issue.transferred:${workItemId}:d1`,
+				workItemId,
+				projectId,
+			});
+			expect(deliveries).toEqual([]);
+		},
 	};
 }
 
@@ -488,6 +513,68 @@ describe('a request the server may not see', () => {
 		w.file();
 		expect(w.rows().slice(1)).toEqual([request.workItemId, later.workItemId]);
 	});
+});
+
+describe('a request accepted and moved to another project', () => {
+	const accepted = async () => {
+		const w = await world();
+		const { workItemId } = w.file();
+		w.plane.server.decide(workItemId, ACCEPTED);
+		return { w, workItemId };
+	};
+	const TEXT = `Запрос принят: ${linkMd(1, NAME, 'ENG')}`;
+
+	test('is told with its new key, once', async () => {
+		const { w, workItemId } = await accepted();
+		w.plane.server.transfer(workItemId, P_ENG);
+		await w.heardOfTransfer(workItemId, P_ENG);
+		await w.tell();
+		expect(w.told()).toEqual([[MAPPED, TEXT, MSG]]);
+		expect(w.rows()).toEqual([]);
+	});
+
+	test('a hidden one: nothing is told and Plane is not asked', async () => {
+		const { w, workItemId } = await accepted();
+		w.plane.server.transfer(workItemId, P_HIDDEN);
+		await w.heardOfTransfer(workItemId, P_HIDDEN);
+		w.planeCalls.length = 0;
+		await w.tell();
+		expect(w.planeCalls).toEqual([]);
+		expect(w.told()).toEqual([]);
+		expect(w.logs).toEqual([]);
+		expect(w.rows()).toEqual([workItemId]);
+	});
+
+	test('one where its label is hidden: nothing is told', async () => {
+		const { w, workItemId } = await accepted();
+		w.hideLabel('l-secret', P_ENG);
+		w.plane.server.transfer(workItemId, P_ENG);
+		w.plane.server.items.get(workItemId)!.labels = ['l-secret'];
+		await w.heardOfTransfer(workItemId, P_ENG);
+		await w.tell();
+		expect(w.told()).toEqual([]);
+		expect(w.logs).toEqual([]);
+		expect(w.store.intakeRequests.due('initech', 5)).toMatchObject([
+			{ workItemId, projectId: P_ENG },
+		]);
+	});
+
+	for (const [what, project, later] of [
+		['a visible', P_ENG, [[MAPPED, TEXT, MSG]]],
+		['a hidden', P_HIDDEN, []],
+	] as const)
+		test(`${what} one, the decision queued before: the former key is not told`, async () => {
+			const { w, workItemId } = await accepted();
+			await w.round();
+			expect(w.jobs).toHaveLength(1);
+			w.plane.server.transfer(workItemId, project);
+			await w.heardOfTransfer(workItemId, project);
+			await w.runJobs();
+			expect(w.told()).toEqual([]);
+			expect(w.rows()).toEqual([workItemId]);
+			await w.tell();
+			expect(w.told()).toEqual(later.map((line) => [...line]));
+		});
 });
 
 describe('a round', () => {

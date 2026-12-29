@@ -69,6 +69,17 @@ export class Store {
 			.run(tenant, boardId, itemId, row.workItemId, row.projectId, row.key);
 	}
 
+	/**
+	 * The item now lives in another project: every sticker turned into it or bound to it records that one, with
+	 * the key it has there; '' while the key is not known, and a conversion computes it. Returns how many stickers
+	 * there are.
+	 */
+	moveSources(tenant: string, workItemId: string, projectId: string, key: string): number {
+		return this.#db
+			.query('UPDATE sources SET project_id = ?, key = ? WHERE tenant = ? AND work_item_id = ?')
+			.run(projectId, key, tenant, workItemId).changes;
+	}
+
 	getMiroToken(teamId: string): string | null {
 		const row = this.#db
 			.query<{ token: string }, [string]>('SELECT token FROM miro_tokens WHERE team_id = ?')

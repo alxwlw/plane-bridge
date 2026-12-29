@@ -1,107 +1,33 @@
+import { rmSync } from 'node:fs';
+
 import { PlaneApiError } from '@alxwlw/plane-app/http';
-import type { Locale } from '@alxwlw/plane-kit/locale';
-import type { LogEntry } from '@alxwlw/plane-kit/log';
 import { CYRILLIC } from '@alxwlw/plane-kit/testing';
-import { describe, expect, test } from 'bun:test';
-import { Database } from 'bun:sqlite';
+import { afterEach, describe, expect, test } from 'bun:test';
 
-import type { Tenant } from '../src/config.ts';
-import type { GatewayMessage } from '../src/discord/gateway.ts';
-import { createRuntime } from '../src/runtime.ts';
-import { ThreadLinks } from '../src/thread-links.ts';
-import { createThreadSync } from '../src/thread-sync.ts';
-import { addProjects, archive, FakePlane } from './fake-plane.ts';
+import { archive } from './fake-plane.ts';
+import {
+	APP,
+	AUTHOR,
+	GUILD,
+	ITEM,
+	LINKED,
+	MSG,
+	PARENT,
+	PLANE_USER,
+	P_ENG,
+	P_HIDDEN,
+	P_LAB,
+	SECRET_TEXT,
+	THREAD,
+	dirs,
+	message,
+	setup,
+	tenant,
+} from './thread-sync-world.ts';
 
-const APP = '999999999999999999';
-const GUILD = '111111111111111111';
-const THREAD = '222222222222222224';
-const PARENT = '222222222222222221';
-const MSG = '444444444444444441';
-const AUTHOR = '555555555555555551';
-const LINKED = '555555555555555552';
-const P_LAB = '00000000-0000-4000-8000-0000000000a1';
-const P_ENG = '00000000-0000-4000-8000-0000000000a2';
-const P_HIDDEN = '00000000-0000-4000-8000-0000000000a3';
-const ITEM = '00000000-0000-4000-8000-000000000101';
-const PLANE_USER = 'plane-user-1';
-const SECRET_TEXT = 'сверхсекретный текст сообщения';
-
-const tenant = (): Tenant => ({
-	id: 'initech',
-	guildId: GUILD,
-	workspace: 'example-ws',
-	locale: 'ru',
-	workspaceId: '00000000-0000-4000-8000-000000000002',
-	auth: { clientId: 'cid', clientSecret: 'csecret', appInstallationId: 'inst' },
-	webhookSecret: 'whsec',
-	serviceChannelId: null,
-	createIn: 'project',
-	silenceHours: 72,
-	hiddenProjects: [P_HIDDEN],
-	projects: null,
-	hiddenLabels: [],
-	channels: [],
-	users: [{ plane: PLANE_USER, discord: LINKED }],
+afterEach(() => {
+	for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
-
-const message = (over: Partial<GatewayMessage> = {}): GatewayMessage => ({
-	id: MSG,
-	channelId: THREAD,
-	guildId: GUILD,
-	type: 0,
-	content: 'Нашёл причину, правка в пути',
-	author: { id: AUTHOR, name: 'Мира', bot: false },
-	webhookId: null,
-	applicationId: null,
-	attachments: [],
-	mentions: [],
-	...over,
-});
-
-function setup(
-	opts: { bind?: boolean; projectId?: string | null; itemProject?: string; locale?: Locale } = {},
-) {
-	const plane = new FakePlane();
-	addProjects(plane, [
-		{ id: P_LAB, identifier: 'LAB', name: 'Lab', archived: false },
-		{ id: P_ENG, identifier: 'ENG', name: 'Eng', archived: false },
-		{ id: P_HIDDEN, identifier: 'ZEN', name: 'Hidden', archived: false },
-	]);
-	plane.server.addItem({
-		id: ITEM,
-		project: opts.itemProject ?? P_ENG,
-		sequence_id: 7,
-		name: 'Задача',
-		state: 's',
-	});
-	const t = { ...tenant(), locale: opts.locale ?? 'ru' };
-	const rt = createRuntime(t, { planeUrl: 'https://plane.example.com', plane });
-	const db = new Database(':memory:');
-	const links = new ThreadLinks(db, { applicationId: APP, log: () => {} });
-	const projectId = opts.projectId === undefined ? P_ENG : opts.projectId;
-	if (opts.bind !== false) {
-		if (projectId === null)
-			// A row written before projects were recorded: the interface cannot write one.
-			db.query(
-				'INSERT INTO threads (tenant, work_item_id, channel_id, thread_id) VALUES (?, ?, ?, ?)',
-			).run('initech', ITEM, PARENT, THREAD);
-		else
-			links.bind({
-				tenant: 'initech',
-				workItemId: ITEM,
-				channelId: PARENT,
-				threadId: THREAD,
-				projectId,
-			});
-	}
-	const logs: LogEntry[] = [];
-	const sync = createThreadSync({
-		runtimes: new Map([['initech', rt]]),
-		links,
-		log: (e) => logs.push(e),
-	});
-	return { plane, links, sync, logs, tenant: t };
-}
 
 describe('createThreadSync', () => {
 	test('сообщение в привязанном треде → комментарий «Имя (Discord): …» со ссылкой и external_id', async () => {
@@ -240,14 +166,11 @@ describe('createThreadSync', () => {
 		expect(w.plane.server.createdComments.map((c) => c.project)).toEqual([P_LAB]);
 	});
 
-	test.failing(
-		'DX-330: старая строка без project_id → комментарий ушёл в найденный проект',
-		async () => {
-			const w = setup({ projectId: null, itemProject: P_ENG });
-			await w.sync(message());
-			expect(w.plane.server.createdComments[0]!.project).toBe(P_ENG);
-		},
-	);
+	test('старая строка без project_id → комментарий ушёл в найденный проект', async () => {
+		const w = setup({ projectId: null, itemProject: P_ENG });
+		await w.sync(message());
+		expect(w.plane.server.createdComments[0]!.project).toBe(P_ENG);
+	});
 
 	const unresolved = [
 		{
@@ -268,18 +191,15 @@ describe('createThreadSync', () => {
 		expect(w.logs).toEqual(unresolved.map((entry) => ({ ...entry, item: ITEM })));
 	});
 
-	test.failing(
-		'DX-330: строка без project_id и задача нигде не найдена → sync.unresolved',
-		async () => {
-			const w = setup({ projectId: null });
-			w.plane.server.items.clear();
-			await w.sync(message());
-			expect(w.plane.server.createdComments).toHaveLength(0);
-			expect(w.logs).toEqual(unresolved.map((entry) => ({ ...entry, item: ITEM })));
-		},
-	);
+	test('строка без project_id и задача нигде не найдена → sync.unresolved', async () => {
+		const w = setup({ projectId: null });
+		w.plane.server.items.clear();
+		await w.sync(message());
+		expect(w.plane.server.createdComments).toHaveLength(0);
+		expect(w.logs).toEqual(unresolved.map((entry) => ({ ...entry, item: ITEM })));
+	});
 
-	test('строка без project_id: сбой Plane (не 404) при обходе пробрасывается', async () => {
+	test('строка без project_id: сбой Plane (не 404 и не 403) при обходе пробрасывается', async () => {
 		const w = setup({ projectId: null });
 		w.plane.getWorkItem = async () => {
 			throw new PlaneApiError(500, 'GET', '/x/');
@@ -352,6 +272,7 @@ describe('createThreadSync', () => {
 		const w = setup({ projectId: P_HIDDEN, itemProject: P_HIDDEN });
 		await w.sync(message({ content: SECRET_TEXT }));
 		expect(w.plane.server.createdComments).toHaveLength(0);
+		expect(w.plane.calls).toEqual([]);
 		expect(w.logs).toEqual([
 			{ event: 'sync.skipped', tenant: 'initech', thread: THREAD, message: MSG, reason: 'hidden' },
 		]);
@@ -376,7 +297,7 @@ describe('createThreadSync', () => {
 		expect(w.logs.map((l) => l.event)).toEqual(['sync.skipped']);
 	});
 
-	test.failing('DX-330: скрытый проект, найденный обходом → тоже пропуск', async () => {
+	test('скрытый проект, найденный обходом → тоже пропуск', async () => {
 		const w = setup({ projectId: null, itemProject: P_HIDDEN });
 		await w.sync(message({ content: SECRET_TEXT }));
 		expect(w.plane.server.createdComments).toHaveLength(0);

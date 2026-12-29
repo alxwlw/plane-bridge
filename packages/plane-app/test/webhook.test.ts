@@ -103,7 +103,7 @@ const signed = (raw: string, secret = SECRET) => post(raw, sign(raw, secret));
 const answered = async (res: Response) => ({ status: res.status, text: await res.text() });
 const OK = { status: 200, text: 'ok' };
 
-const rejected = (reason: string, extra: Record<string, string> = {}) => ({
+const rejected = (reason: string, extra: Record<string, unknown> = {}) => ({
 	event: 'plane.rejected',
 	level: 'error' as const,
 	reason,
@@ -282,10 +282,58 @@ describe('planeWebhook', () => {
 		const { deliveries, handler, accepted, logs } = setup();
 		expect(await answered(await handler(signed(body({ data: { id: 5 } }))))).toEqual(OK);
 		expect(logs).toStrictEqual([
-			rejected('bad_payload', { tenant: 'initech', detail: 'data.id is not a string' }),
+			rejected('bad_payload', {
+				tenant: 'initech',
+				detail: 'data.id is not a string',
+				on: 'issue',
+				action: 'created',
+				data: 'object (id)',
+			}),
 		]);
 		expect(accepted).toEqual([]);
 		expect(await delivered(deliveries, 'initech')).toBe(true);
+	});
+
+	/** The one line of a signed delivery whose parser wants `data.project`. */
+	async function refused(over: Record<string, unknown>) {
+		const { handler, logs } = setup({
+			parse: (d) => {
+				str(obj(d.body, 'data', 'body'), 'project', 'data');
+				return null;
+			},
+		});
+		expect(await answered(await handler(signed(body(over))))).toEqual(OK);
+		expect(logs).toHaveLength(1);
+		return logs[0];
+	}
+
+	test('отказ разбора называет событие, действие и поля data, но не их значения', async () => {
+		const data = { id: ITEM, project_id: 'secret text', 'secret text': 1 };
+		expect(await refused({ action: 'transferred', data })).toStrictEqual(
+			rejected('bad_payload', {
+				tenant: 'initech',
+				detail: 'data.project is not a string',
+				on: 'issue',
+				action: 'transferred',
+				data: 'object (id, project_id)',
+			}),
+		);
+	});
+
+	test.each([
+		[['secret text'], 'array'],
+		['secret text', 'string'],
+		[undefined, 'missing'],
+	])('data не объект (%j) → в bad_payload только её тип', async (data, type) => {
+		expect(await refused({ data })).toStrictEqual(
+			rejected('bad_payload', {
+				tenant: 'initech',
+				detail: 'body.data is not an object',
+				on: 'issue',
+				action: 'created',
+				data: type,
+			}),
+		);
 	});
 
 	test('подписанное тело без event или action → bad_payload с формой тела', async () => {
@@ -297,11 +345,10 @@ describe('planeWebhook', () => {
 			expect(await answered(await handler(signed(body(over))))).toEqual(OK);
 			const [line, ...rest] = logs;
 			expect(rest).toEqual([]);
-			expect(line).toMatchObject({
-				event: 'plane.rejected',
-				reason: 'bad_payload',
-				tenant: 'initech',
-			});
+			// The shape of the body is in `detail` alone: no `on`, `action` or `data` beside it.
+			expect(line).toStrictEqual(
+				rejected('bad_payload', { tenant: 'initech', detail: expect.any(String) }),
+			);
 			expect(line?.detail).toStartWith(
 				`event or action is not a string: ${shape}; body is object (`,
 			);
@@ -336,9 +383,45 @@ describe('planeWebhook', () => {
 	test('разбор вернул null → plane.ignored, accept не вызван', async () => {
 		const { deliveries, handler, accepted, logs } = setup();
 		expect(await answered(await handler(signed(body({ event: 'noise' }))))).toEqual(OK);
-		expect(logs).toStrictEqual([{ event: 'plane.ignored', tenant: 'initech' }]);
+		expect(logs).toStrictEqual([
+			{ event: 'plane.ignored', tenant: 'initech', on: 'noise', action: 'created' },
+		]);
 		expect(accepted).toEqual([]);
 		expect(await delivered(deliveries, 'initech')).toBe(true);
+	});
+
+	test('plane.ignored называет событие и действие, но не значения тела', async () => {
+		const { handler, logs } = setup({ parse: () => null });
+		const raw = body({ action: 'transferred', data: { id: ITEM, name: 'secret text' } });
+		expect(await answered(await handler(signed(raw)))).toEqual(OK);
+		expect(logs).toStrictEqual([
+			{ event: 'plane.ignored', tenant: 'initech', on: 'issue', action: 'transferred' },
+		]);
+	});
+
+	test('имя события или действия длиннее 40 знаков в лог не попадает', async () => {
+		const fits = 'a'.repeat(40);
+		const long = 'a'.repeat(41);
+		for (const [over, names] of [
+			[{ action: long }, { on: 'issue' }],
+			[{ event: long }, { action: 'created' }],
+			[
+				{ event: fits, action: fits },
+				{ on: fits, action: fits },
+			],
+		] as const) {
+			const { handler, logs } = setup({ parse: () => null });
+			expect(await answered(await handler(signed(body(over))))).toEqual(OK);
+			expect(logs).toStrictEqual([{ event: 'plane.ignored', tenant: 'initech', ...names }]);
+			expect(await refused(over)).toStrictEqual(
+				rejected('bad_payload', {
+					tenant: 'initech',
+					detail: 'data.project is not a string',
+					...names,
+					data: 'object (id)',
+				}),
+			);
+		}
 	});
 
 	test('сбой журнала, разбора и accept → internal, текста ошибки в логе нет', async () => {

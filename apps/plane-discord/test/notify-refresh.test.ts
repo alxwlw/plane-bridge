@@ -92,7 +92,8 @@ function world(opts: { projects: ProjectSummary[]; states?: StateSummary[] }) {
 		minGapMs: 0,
 	});
 	const logs: LogEntry[] = [];
-	const links = new Store(':memory:').threadLinks({
+	const store = new Store(':memory:');
+	const links = store.threadLinks({
 		applicationId: discord.applicationId,
 		log: (e) => logs.push(e),
 	});
@@ -105,6 +106,7 @@ function world(opts: { projects: ProjectSummary[]; states?: StateSummary[] }) {
 			log: (e) => logs.push(e),
 		}),
 		links,
+		store,
 		planeUrl: 'https://plane.example.com',
 		planeWebUrl: 'https://plane.example.com',
 		log: (e) => logs.push(e),

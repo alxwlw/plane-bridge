@@ -336,3 +336,57 @@ describe('parsePlaneDelivery', () => {
 		).toThrow('data.sequence_id is not an integer');
 	});
 });
+
+/** A delivery of its own: `x-plane-delivery` is what tells two transfers apart. */
+const delivered = (body: unknown, delivery: string) =>
+	parseRaw(new Headers({ 'x-plane-delivery': delivery }), JSON.stringify(body));
+
+describe('parsePlaneDelivery: a work item transferred to another project', () => {
+	const data = { id: ID(3), project: ID(12) };
+	const transferred = { event: 'issue', action: 'transferred', data };
+	const updatedProject = {
+		event: 'issue',
+		action: 'updated',
+		activity: { field: 'project' },
+		data,
+	};
+	const moved = (delivery: string) => ({
+		kind: 'workitem.transferred',
+		tenant: 'initech',
+		eventKey: `issue.transferred:${ID(3)}:${delivery}`,
+		workItemId: ID(3),
+		projectId: ID(12),
+	});
+
+	test.each([
+		['action transferred, no activity', transferred],
+		['action transferred, activity null', { ...transferred, activity: null }],
+		['action transferred, activity a string', { ...transferred, activity: 'moved' }],
+		['action transferred, unknown activity fields', { ...transferred, activity: { field: 5 } }],
+		['action updated, field project', updatedProject],
+	])('%s', (_, body) => {
+		expect(delivered(body, 'd1')).toEqual(moved('d1') as PlaneEvent);
+	});
+
+	test('two deliveries have two keys: a way back is not a repeat of the way there', () => {
+		expect(delivered(transferred, 'd1')).toMatchObject(moved('d1'));
+		expect(delivered(transferred, 'd2')).toMatchObject(moved('d2'));
+	});
+
+	test.each([
+		['no data', { event: 'issue', action: 'transferred' }],
+		['no data.id', { ...transferred, data: { project: ID(12) } }],
+		['no data.project', { ...transferred, data: { id: ID(3) } }],
+		['data.project not a string', { ...transferred, data: { id: ID(3), project: { id: ID(12) } } }],
+		['updated without data.project', { ...updatedProject, data: { id: ID(3) } }],
+		['updated without activity', { event: 'issue', action: 'updated', data }],
+	])('%s → BadDelivery', (_, body) => {
+		expect(() => delivered(body, 'd1')).toThrow(BadDelivery);
+	});
+
+	test('the sign holds for work items only', () => {
+		expect(delivered({ ...transferred, event: 'issue_comment' }, 'd1')).toBeNull();
+		expect(delivered({ ...updatedProject, event: 'issue_comment' }, 'd1')).toBeNull();
+		expect(delivered({ ...updatedProject, action: 'created' }, 'd1')).toBeNull();
+	});
+});

@@ -11,6 +11,7 @@ import {
 	BOB,
 	BOT,
 	CAROL,
+	clock,
 	comment,
 	created,
 	D_ALICE,
@@ -259,7 +260,9 @@ describe('createNotifier: comment.created → тред', () => {
 		const sync = createThreadSync({
 			runtimes: new Map([['initech', rt]]),
 			links: w.links,
+			store: w.store,
 			log: () => {},
+			now: () => clock.t,
 		});
 		await sync(webhookMessage(made.id));
 		expect(w.plane.server.createdComments).toEqual([]);

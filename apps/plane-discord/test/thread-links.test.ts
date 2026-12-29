@@ -10,7 +10,7 @@ import type { GatewayMessage } from '../src/discord/gateway.ts';
 import { DiscordApiError } from '../src/discord/rest.ts';
 import { createRuntime } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
-import { ThreadLinks } from '../src/thread-links.ts';
+import { createThreadTables, ThreadLinks } from '../src/thread-links.ts';
 import { configOf } from './config-fixture.ts';
 import { addProjects, archive, FakePlane } from './fake-plane.ts';
 
@@ -39,6 +39,7 @@ const runtimeOver = (plane: FakePlane) =>
 
 function setup() {
 	const db = new Database(':memory:');
+	createThreadTables(db);
 	const lines: LogEntry[] = [];
 	const links = new ThreadLinks(db, { applicationId: APP, log: (entry) => lines.push(entry) });
 	/** A row written before projects were recorded: the interface cannot write one. */
@@ -295,7 +296,7 @@ describe('ThreadLinks.projectOf', () => {
 		expect(ask).toHaveBeenCalledTimes(1);
 	});
 
-	test.failing('DX-330: an old row: the item of the second project is found', async () => {
+	test('an old row: the item of the second project is found', async () => {
 		const { links, rt, plane, seedOld, rows } = world('proj-b');
 		seedOld(LINK);
 		const ask = spyOn(plane, 'getWorkItem');
@@ -317,7 +318,7 @@ describe('ThreadLinks.projectOf', () => {
 		expect(ask).toHaveBeenCalledTimes(2);
 	});
 
-	test.failing('DX-330: an old row whose item is nowhere', async () => {
+	test('an old row whose item is nowhere', async () => {
 		const { links, rt, plane, seedOld, rows } = world();
 		const lost = { ...LINK, workItemId: 'item-9' };
 		seedOld(lost);
@@ -329,7 +330,7 @@ describe('ThreadLinks.projectOf', () => {
 		expect(ask).toHaveBeenCalledTimes(6);
 	});
 
-	test('a failure of Plane other than 404 is thrown', async () => {
+	test('a failure of Plane other than 404 and 403 is thrown', async () => {
 		const { links, rt, plane, seedOld, rows } = world();
 		seedOld(LINK);
 		plane.getWorkItem = async () => {
