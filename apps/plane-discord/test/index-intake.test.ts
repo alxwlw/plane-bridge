@@ -29,6 +29,8 @@ import {
 import { MSG, msg } from './interactions-world.ts';
 
 const OTHER_PROJECT = '00000000-0000-4000-8000-0000000000e2';
+/** The second project of the tenant on Intake; no channel is mapped to it. */
+const NEXT_PROJECT = '00000000-0000-4000-8000-0000000000e3';
 const OTHER_GUILD = '111111111111111112';
 const OTHER_CHANNEL = '333333333333333334';
 const THREAD = '777777777777777771';
@@ -56,6 +58,7 @@ function intakeWorld() {
 	for (const [id, identifier] of [
 		[PROJECT, 'LAB'],
 		[OTHER_PROJECT, 'OPS'],
+		[NEXT_PROJECT, 'WEB'],
 	] as const) {
 		plane.addProject({ id, identifier, intake_view: true });
 		plane.addState({
@@ -94,7 +97,7 @@ function intakeWorld() {
 	const [acme] = JSON.parse(TENANTS).tenants;
 	const tenants = JSON.stringify({
 		tenants: [
-			{ ...acme, projects: [PROJECT], createIn: 'intake' },
+			{ ...acme, projects: [PROJECT, NEXT_PROJECT], createIn: 'intake' },
 			{
 				...acme,
 				id: 'beta',
@@ -123,6 +126,20 @@ function intakeWorld() {
 			.map((c) => String(c.body?.content));
 	return { w, plane, env, tokens, calls, asks, posted };
 }
+
+/** What a person writes in the thread of the request. */
+const IN_THREAD: GatewayMessage = {
+	id: '888888888888888881',
+	channelId: THREAD,
+	guildId: GUILD,
+	type: 0,
+	content: 'from Discord',
+	author: { id: '555555555555555551', name: 'mira', bot: false },
+	webhookId: null,
+	applicationId: null,
+	attachments: [],
+	mentions: [],
+};
 
 /** The message command and its form, sent to the running service. */
 async function command(base: string, guildId: string, channelId: string, id: string) {
@@ -167,18 +184,7 @@ describe('startService: a request of Intake', () => {
 		]);
 
 		// A person writes in the thread: a comment of the request.
-		w.gateways[0]!.opts.onMessage({
-			id: '888888888888888881',
-			channelId: THREAD,
-			guildId: GUILD,
-			type: 0,
-			content: 'from Discord',
-			author: { id: '555555555555555551', name: 'mira', bot: false },
-			webhookId: null,
-			applicationId: null,
-			attachments: [],
-			mentions: [],
-		} satisfies GatewayMessage);
+		w.gateways[0]!.opts.onMessage(IN_THREAD);
 		await first.service.idle();
 		expect(plane.commentsOf(id).map((c) => c.comment_html)).toEqual([
 			expect.stringContaining('from Discord'),
@@ -253,5 +259,31 @@ describe('startService: a request of Intake', () => {
 		expect(asks()).toBe(asked);
 		expect(posted(THREAD)).toEqual([`Запрос принят: ${link}`]);
 		expect(posted(CHANNEL)).toHaveLength(1);
+	});
+
+	test('accepted and moved, the event lost: a message in its thread finds it, and the decision has the new key', async () => {
+		const { w, plane, env, posted } = intakeWorld();
+		const { service, url } = start(w, env);
+		await command(url(''), GUILD, CHANNEL, '90000000000000001');
+		await service.idle();
+		const [id] = [...plane.intakes.keys()] as [string];
+		plane.decide(id, 1);
+		plane.transfer(id, NEXT_PROJECT);
+
+		w.gateways[0]!.opts.onMessage(IN_THREAD);
+		await service.idle();
+		expect(w.entries().filter((e) => e.event === 'thread.moved')).toMatchObject([
+			{ tenant: 'acme', item: id, threads: 1 },
+		]);
+		expect(plane.commentsOf(id).map((c) => c.comment_html)).toEqual([
+			expect.stringContaining('from Discord'),
+		]);
+
+		w.ticks.find((t) => t.ms === 5 * 60_000)!.tick();
+		await w.until(() => posted(THREAD).length > 0);
+		await service.idle();
+		expect(posted(THREAD)).toEqual([
+			`Запрос принят: [\`WEB-1\` «${TITLE}»](<${PLANE}/example-ws/browse/WEB-1/>)`,
+		]);
 	});
 });
