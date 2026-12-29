@@ -7,6 +7,7 @@ import {
 	PLANE_HOOKS_SCOPES,
 	PlaneClient,
 	RELEASE_ITEMS_MAX,
+	RELEASE_SCOPES,
 } from '../src/plane.ts';
 import { FakePlane } from './fake-plane.ts';
 
@@ -294,5 +295,14 @@ describe('PlaneClient: бот-токен Plane App', () => {
 			'projects.labels:read',
 			'projects.labels:write',
 		]);
+	});
+
+	test('скоупы релизов — отдельно: без галочек в приложении Plane отказал бы в общем токене', () => {
+		expect(RELEASE_SCOPES).toEqual([
+			'releases:read',
+			'releases:write',
+			'releases.work_items:write',
+		]);
+		expect(PLANE_HOOKS_SCOPES.filter((scope) => scope.startsWith('releases'))).toEqual([]);
 	});
 });

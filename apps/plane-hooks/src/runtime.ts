@@ -20,7 +20,7 @@ import {
 	resolveIncidentProject,
 } from './incident.ts';
 import { runJob } from './jobs.ts';
-import { PLANE_HOOKS_SCOPES, type PlaneApi, PlaneClient } from './plane.ts';
+import { PLANE_HOOKS_SCOPES, type PlaneApi, PlaneClient, RELEASE_SCOPES } from './plane.ts';
 import type { InboxJob, Store } from './store.ts';
 
 /** The inbox kinds and the normalised event each one carries as its payload. */
@@ -103,17 +103,10 @@ function createRuntime(
 	deps: RuntimeDeps,
 	now: () => number,
 ): { runtime: TenantRuntime; enqueue: (job: InboxJob) => void } {
+	const http = (scopes: readonly string[]) =>
+		installationHttp({ planeUrl: config.planeUrl, tenant, scopes, fetch: deps.fetch, now });
 	const plane =
-		deps.plane?.(tenant) ??
-		new PlaneClient(
-			installationHttp({
-				planeUrl: config.planeUrl,
-				tenant,
-				scopes: PLANE_HOOKS_SCOPES,
-				fetch: deps.fetch,
-				now,
-			}),
-		);
+		deps.plane?.(tenant) ?? new PlaneClient(http(PLANE_HOOKS_SCOPES), http(RELEASE_SCOPES));
 
 	const warned = new Set<string>();
 	const warnOnce = (reason: string, entry: Record<string, string>): void => {
