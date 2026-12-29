@@ -8,7 +8,7 @@ import type { Log } from '@alxwlw/plane-kit/log';
 import type { GatewayMessage } from './discord/gateway.ts';
 import { attachmentsHtml, messageLinkHtml } from './discord/ix-common.ts';
 import { messages } from './i18n.ts';
-import type { TenantRuntime } from './runtime.ts';
+import { CACHE_TTL_MS, type TenantRuntime } from './runtime.ts';
 import type { Store } from './store.ts';
 import { discordToPlaneHtml, planeMentionHtml } from './text.ts';
 import type { ThreadLinks } from './thread-links.ts';
@@ -25,8 +25,29 @@ export function createThreadSync(deps: {
 	links: ThreadLinks;
 	store: Pick<Store, 'moveItem'>;
 	log: Log;
+	now: () => number;
 }): (message: GatewayMessage) => Promise<void> {
-	const { runtimes, links, store, log } = deps;
+	const { runtimes, links, store, log, now } = deps;
+	/**
+	 * Searches that found nothing, by tenant, item and the project recorded then, and until when each is taken at its
+	 * word. A search reads the item in every project, and an item no project shows (a request that waits for a decision,
+	 * an archived one) would cost that with every message of its thread. The projects it walks are cached as long.
+	 */
+	const fruitless = new Map<string, number>();
+
+	/** `locate`, asked at most once in `CACHE_TTL_MS` while it finds nothing. */
+	async function search(
+		rt: TenantRuntime,
+		workItemId: string,
+		key: string,
+	): Promise<string | null> {
+		const at = now();
+		for (const [old, until] of fruitless) if (until <= at) fruitless.delete(old);
+		if (fruitless.has(key)) return null;
+		const found = await rt.locate(workItemId);
+		if (found === null) fruitless.set(key, at + CACHE_TTL_MS);
+		return found;
+	}
 
 	/**
 	 * The item to comment on, in the project that holds it now; null: hidden from this server. It is read first because
@@ -41,15 +62,18 @@ export function createThreadSync(deps: {
 	): Promise<VisibleItem | null> {
 		const project = rt.project(recorded);
 		if (project === null) return null;
+		const tenant = rt.tenant.id;
+		const key = `${tenant}:${workItemId}:${recorded}`;
 		try {
-			return await rt.readById(project, workItemId);
+			const item = await rt.readById(project, workItemId);
+			fruitless.delete(key);
+			return item;
 		} catch (error) {
 			if (!(error instanceof PlaneApiError) || error.status !== 404) throw error;
 		}
 		// Transferred, or archived: only a project that shows the item tells the two apart.
-		const found = await rt.locate(workItemId);
+		const found = await search(rt, workItemId, key);
 		if (found === null || found === recorded) return rt.item(project, workItemId);
-		const tenant = rt.tenant.id;
 		const threads = store.moveItem(tenant, workItemId, found);
 		if (threads > 0) log({ event: 'thread.moved', tenant, item: workItemId, threads });
 		const next = rt.project(found);
