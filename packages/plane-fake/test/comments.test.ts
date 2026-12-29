@@ -150,4 +150,52 @@ describe('comments and links', () => {
 		]);
 		expect(server.linksOf(b.id).map((row) => row.id)).toEqual(['fake-k-2']);
 	});
+
+	test('a comment posted through the former project of a work item is not among its comments', async () => {
+		const { server, http, a, comments } = seeded();
+		server.addComment({ id: 'before', issue: a.id });
+		server.addLink({ id: 'link', issue: a.id, url: 'https://example.com/1' });
+		server.transfer(a.id, 'q');
+		const [old, now] = [comments('p', a.id), comments('q', a.id)];
+		const posted = await http.request('POST', old, { body: { comment_html: '<p>late</p>' } });
+		expect(posted.status).toBe(201);
+		expect(posted.body).toMatchObject({ id: 'fake-c-1', project: 'p', issue: a.id });
+
+		const ids = async (route: ReturnType<typeof comments>) =>
+			(await http.listAll(route)).map((row) => row.id);
+		expect(await ids(now)).toEqual(['before']);
+		expect(await ids(old)).toEqual(['fake-c-1']);
+		expect(server.commentsOf(a.id).map((row) => row.id)).toEqual(['before']);
+		expect(await http.listAll(path`/projects/p/work-items/${a.id}/links/`)).toEqual([]);
+		expect(await ids(path`/projects/q/work-items/${a.id}/links/`)).toEqual(['link']);
+		expect(server.linksOf(a.id).map((row) => row.id)).toEqual(['link']);
+		// Nor is it read or edited by its id through the new project.
+		const stray = path`/projects/q/work-items/${a.id}/comments/fake-c-1/`;
+		expect(await status(http.request('GET', stray))).toBe(404);
+		const edit = http.request('PATCH', stray, { body: { comment_html: 'n' } });
+		expect(await status(edit)).toBe(403);
+		// A work item that is gone keeps its rows.
+		server.items.delete(a.id);
+		expect(server.commentsOf(a.id).map((row) => row.project)).toEqual(['q', 'p']);
+		expect(server.linksOf(a.id).map((row) => row.id)).toEqual(['link']);
+	});
+
+	test('a comment external_id is unique in the project the comment is posted through', async () => {
+		const { server, http, a, b, comments } = seeded();
+		await http.upsert(comments('p', a.id), body('s', 'gone'));
+		await http.upsert(comments('p', b.id), body('s', 'stayed'));
+		server.transfer(a.id, 'q');
+		const old = comments('p', a.id);
+
+		expect(await http.upsert(comments('q', a.id), body('s', 'gone'))).toEqual({
+			id: 'fake-c-1',
+			created: false,
+		});
+		expect(await http.upsert(old, body('s', 'stayed'))).toEqual({
+			id: 'fake-c-2',
+			created: false,
+		});
+		expect(await http.upsert(old, body('s', 'gone'))).toEqual({ id: 'fake-c-3', created: true });
+		expect(await http.upsert(old, body('s', 'gone'))).toEqual({ id: 'fake-c-3', created: false });
+	});
 });

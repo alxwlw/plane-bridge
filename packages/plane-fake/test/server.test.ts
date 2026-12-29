@@ -20,6 +20,41 @@ async function failure(call: Promise<unknown>): Promise<{ status: number; reason
 	return { status: error.status, reason: error.reason };
 }
 
+/** `w1` in `p` under the review state, with two labels; `q` has other states, one label of the same name, and `r` is a third. */
+function twoProjects() {
+	const server = seeded();
+	server.addProject({ id: 'q', identifier: 'OPS' });
+	server.addProject({ id: 'r', identifier: 'SEC' });
+	server.addState({ id: 'st-review', project: 'p', name: 'Review', group: 'started' });
+	server.addState({ id: 'q-backlog', project: 'q', name: 'Backlog', group: 'backlog' });
+	server.addState({
+		id: 'q-ready',
+		project: 'q',
+		name: 'Ready',
+		group: 'unstarted',
+		default: true,
+	});
+	server.addState({ id: 'q-review', project: 'q', name: 'Review', group: 'started' });
+	server.addLabel({ id: 'p-own', project: 'p', name: 'engine' });
+	server.addLabel({ id: 'p-bug', project: 'p', name: 'bug' });
+	server.addLabel({ id: 'q-other', project: 'q', name: 'ops' });
+	server.addLabel({ id: 'q-bug', project: 'q', name: 'bug' });
+	server.addItem({ project: 'q', id: 'q7', sequence_id: 7 });
+	const item = server.addItem({
+		project: 'p',
+		id: 'w1',
+		sequence_id: 3,
+		state: 'st-review',
+		labels: ['p-own', 'p-bug'],
+		external_source: 's',
+		external_id: 'x',
+	});
+	const http = server.http();
+	const status = async (method: string, route: PlanePath, body?: Record<string, string>) =>
+		(await http.request(method, route, { body, allowed: [400, 403, 404] })).status;
+	return { server, http, item, status };
+}
+
 describe('PlaneServer', () => {
 	test('an unknown route, query parameter or body field is refused by name', async () => {
 		const server = seeded();
@@ -137,6 +172,129 @@ describe('PlaneServer', () => {
 				'POST /pages/',
 			].sort(),
 		);
+	});
+
+	test('a transferred work item reads through its new project only, under the next number of it', async () => {
+		const { server, http, status } = twoProjects();
+		server.transfer('w1', 'q');
+
+		const old = path`/projects/p/work-items/w1/`;
+		expect(await http.request('GET', old, { allowed: [404] })).toStrictEqual({
+			status: 404,
+			body: { error: expect.any(String) },
+		});
+		expect(await status('PATCH', old, { state: 'st-todo' })).toBe(404);
+		const read = await http.request('GET', path`/projects/q/work-items/w1/`);
+		expect(read.status).toBe(200);
+		expect(read.body).toMatchObject({ project: 'q', sequence_id: 8, state: 'q-review' });
+		expect(read.body).not.toHaveProperty('former');
+		expect(await status('GET', path`/work-items/ENG-3/`)).toBe(404);
+		expect(await status('GET', path`/work-items/OPS-8/`)).toBe(200);
+		expect(await status('GET', path`/projects/r/work-items/w1/`)).toBe(403);
+		expect(await status('GET', path`/projects/r/work-items/w1/comments/`)).toBe(403);
+		expect(await http.listAll(path`/projects/p/work-items/`)).toEqual([]);
+		// The number stays taken in both.
+		expect(server.addItem({ project: 'p' }).sequence_id).toBe(4);
+		expect(server.addItem({ project: 'q' }).sequence_id).toBe(9);
+	});
+
+	test('a transfer keeps what has a namesake and drops the rest; children and relations stay', () => {
+		const { server, item } = twoProjects();
+		const child = server.addItem({ project: 'p', parent: 'w1' });
+		server.relations = [{ from: 'w1', to: child.id, type: 'blocks' }];
+		const comment = server.addComment({ issue: 'w1' });
+		const link = server.addLink({ issue: 'w1', url: 'https://example.com/1' });
+		const before = structuredClone(item);
+		server.transfer('w1', 'q');
+
+		expect(item).toStrictEqual({
+			...before,
+			project: 'q',
+			sequence_id: 8,
+			state: 'q-review',
+			labels: ['q-bug'],
+			updated_at: expect.any(String),
+			last_activity_at: item.updated_at,
+		});
+		expect(item.updated_at > child.created_at).toBe(true);
+		expect([child.project, child.parent]).toEqual(['p', 'w1']);
+		expect(server.relations).toEqual([{ from: 'w1', to: child.id, type: 'blocks' }]);
+		expect([comment.project, link.project]).toEqual(['q', 'q']);
+		expect([...server.history.values()].filter((row) => row.issue === 'w1').at(-1)).toMatchObject({
+			verb: 'transferred',
+			field: 'project',
+			project: 'q',
+			old_value: null,
+			new_value: null,
+			created_at: item.updated_at,
+		});
+	});
+
+	test('a state without a namesake becomes the default one, else the first; unreadable labels stay so', () => {
+		const { server, item } = twoProjects();
+		item.state = 'st-todo';
+		item.labels = null;
+		server.transfer('w1', 'q');
+		expect([item.state, item.labels]).toEqual(['q-ready', null]);
+
+		// `r` has no default state.
+		server.addState({ id: 'r-first', project: 'r', name: 'Open', group: 'unstarted' });
+		server.addState({ id: 'r-second', project: 'r', name: 'Shut', group: 'completed' });
+		server.transfer('w1', 'r');
+		expect([item.state, item.sequence_id]).toEqual(['r-first', 1]);
+
+		server.addProject({ id: 'bare', identifier: 'BARE' });
+		server.transfer('w1', 'bare');
+		expect(item.state).toBe('');
+	});
+
+	test('a transfer to its own project changes nothing; an unknown work item or project throws', () => {
+		const { server, item } = twoProjects();
+		const before = structuredClone(item);
+		const records = server.history.size;
+		server.transfer('w1', 'p');
+		expect(item).toStrictEqual(before);
+		expect(server.history.size).toBe(records);
+		expect(() => server.transfer('none', 'q')).toThrow('fake Plane has no work item none');
+		expect(() => server.transfer('w1', 'none')).toThrow('fake Plane has no project none');
+		expect(item).toStrictEqual(before);
+	});
+
+	test('under a former project the lists of comments and links and a new comment answer, the rest is 404', async () => {
+		const { server, status } = twoProjects();
+		server.addComment({ id: 'old', issue: 'w1' });
+		server.transfer('w1', 'q');
+		const at = path`/projects/p/work-items/w1/`;
+		const under = (rest: string) => `${at}${rest}` as PlanePath;
+		const asked: Array<[number, string, PlanePath, Record<string, string>?]> = [
+			[404, 'GET', at],
+			[404, 'PATCH', at, { state: 'st-todo' }],
+			[200, 'GET', under('comments/')],
+			[201, 'POST', under('comments/'), { comment_html: '<p>x</p>' }],
+			[404, 'GET', under('comments/old/')],
+			[404, 'PATCH', under('comments/old/'), { comment_html: '<p>x</p>' }],
+			[200, 'GET', under('links/')],
+			[404, 'POST', under('links/'), { url: 'https://example.com/', title: 'x' }],
+			[404, 'GET', under('relations/')],
+			[404, 'GET', under('activities/')],
+			[404, 'POST', under('archive/')],
+			[404, 'DELETE', under('unarchive/')],
+		];
+		for (const [expected, method, route, body] of asked)
+			expect([method, route, await status(method, route, body)]).toEqual([method, route, expected]);
+		const known = PlaneServer.routes.filter((route) => route.includes('/work-items/:item/'));
+		expect(asked).toHaveLength(known.length);
+	});
+
+	test('a work item transferred back reads through its first project, and the second is the former one', async () => {
+		const { server, http, status } = twoProjects();
+		server.transfer('w1', 'q');
+		server.transfer('w1', 'p');
+		const read = await http.request('GET', path`/projects/p/work-items/w1/`);
+		expect(read.body).toMatchObject({ project: 'p', sequence_id: 4 });
+		expect(await status('GET', path`/projects/q/work-items/w1/`)).toBe(404);
+		expect(await status('GET', path`/projects/q/work-items/w1/comments/`)).toBe(200);
+		expect(await status('GET', path`/work-items/ENG-3/`)).toBe(404);
 	});
 
 	test('a list comes in pages', async () => {

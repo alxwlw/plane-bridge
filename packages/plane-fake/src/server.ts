@@ -84,6 +84,8 @@ export class PlaneServer {
 	readonly createdItems: ItemRow[] = [];
 	readonly createdComments: CommentRow[] = [];
 	readonly #ids = new Map<string, number>();
+	/** The projects a work item was transferred out of, by its id. Beside the rows: no answer of Plane carries them. */
+	readonly #former = new Map<string, Set<string>>();
 	/** The highest number a work item of the project ever had. */
 	readonly #numbers = new Map<string, number>();
 	#itemSeconds = 0;
@@ -225,6 +227,56 @@ export class PlaneServer {
 	}
 
 	/**
+	 * Moves a work item to another project, as «Transfer» of Plane does; the same project is no change. Its id,
+	 * `external_source`/`external_id`, `created_at`, parent, children and relations stay, its comments and links go with
+	 * it, and it takes the next number of the new project, so the old key finds nothing. The former project answers as
+	 * `itemOf` of the routes says.
+	 * Not recorded: all of it (measured by hand on Commercial v4.2.1, 2026-12-29: the id, the old key and what the former
+	 * project answers; the history record has `verb` `transferred` and `field` `project`).
+	 * Not recorded, and nobody measured it: the state is that of the same name, else the default one, else the first; a
+	 * label stays as the one of the same name, else is dropped; `updated_at` and `last_activity_at` move; the record has
+	 * no old or new value, and earlier records keep their project; a comment posted through a former project stays
+	 * in it.
+	 */
+	transfer(workItemId: string, projectId: string): void {
+		const item = this.items.get(workItemId);
+		if (item === undefined) throw new Error(`fake Plane has no work item ${workItemId}`);
+		if (!this.projects.has(projectId)) throw new Error(`fake Plane has no project ${projectId}`);
+		const from = item.project;
+		if (from === projectId) return;
+
+		const states = [...this.states.values()].filter((s) => s.project === projectId);
+		const name = this.states.get(item.state)?.name;
+		const state = states.find((s) => s.name === name) ?? states.find((s) => s.default);
+		const labels = [...this.labels.values()].filter((l) => l.project === projectId);
+		for (const row of [...this.commentsOf(item.id), ...this.linksOf(item.id)])
+			row.project = projectId;
+		item.labels =
+			item.labels?.flatMap((id) => {
+				const old = this.labels.get(id)?.name;
+				return labels.filter((l) => l.name === old).map((l) => l.id);
+			}) ?? null;
+		item.state = (state ?? states[0])?.id ?? '';
+		item.sequence_id = (this.#numbers.get(projectId) ?? 0) + 1;
+		this.#numbers.set(projectId, item.sequence_id);
+		item.project = projectId;
+
+		const former = this.#former.get(item.id) ?? new Set<string>();
+		former.add(from).delete(projectId);
+		this.#former.set(item.id, former);
+
+		const at = this.itemTime();
+		this.addActivity({ issue: item.id, verb: 'transferred', field: 'project', created_at: at });
+		item.updated_at = at;
+		item.last_activity_at = at;
+	}
+
+	/** Whether the work item was in the project and has been transferred out of it. */
+	wasIn(itemId: string, projectId: string): boolean {
+		return this.#former.get(itemId)?.has(projectId) ?? false;
+	}
+
+	/**
 	 * A private one lists its owner among its members, a public one lists nobody: recorded in 'report: a private collection
 	 * says so'.
 	 */
@@ -353,15 +405,19 @@ export class PlaneServer {
 		item.updated_at = this.itemTime();
 	}
 
-	/** The comments of a work item, oldest first. */
-	commentsOf(itemId: string): CommentRow[] {
-		return [...this.comments.values()]
-			.filter((c) => c.issue === itemId)
-			.sort((a, b) => a.created_at.localeCompare(b.created_at));
+	/**
+	 * The comments of a work item as listed through `project`, its own unless another is named, oldest first: one posted
+	 * through a former project is listed there only. All of them for a work item that is not there.
+	 */
+	commentsOf(itemId: string, project = this.items.get(itemId)?.project): CommentRow[] {
+		return under(this.comments, itemId, project).sort((a, b) =>
+			a.created_at.localeCompare(b.created_at),
+		);
 	}
 
-	linksOf(itemId: string): LinkRow[] {
-		return [...this.links.values()].filter((l) => l.issue === itemId);
+	/** The links of a work item, by project as `commentsOf`. */
+	linksOf(itemId: string, project = this.items.get(itemId)?.project): LinkRow[] {
+		return under(this.links, itemId, project);
 	}
 
 	readonly fetch: Fetch = async (input, init) => {
@@ -448,6 +504,17 @@ export function apiPath(pathname: string): { base?: 'origin'; path: string } {
 function keep<T extends { id: string }>(rows: Map<string, T>, row: T): T {
 	rows.set(row.id, row);
 	return row;
+}
+
+/** The rows of a work item in a project; in any when none is named. */
+function under<T extends { issue: string; project: string }>(
+	rows: ReadonlyMap<string, T>,
+	issue: string,
+	project: string | undefined,
+): T[] {
+	return [...rows.values()].filter(
+		(row) => row.issue === issue && (project === undefined || row.project === project),
+	);
 }
 
 /** Whether the route's template is the whole path, not the start of it or more than it. */

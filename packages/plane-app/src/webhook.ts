@@ -36,6 +36,13 @@ function parseJson(raw: string): unknown {
 const digest = (text: string): string =>
 	createHash('sha256').update(text).digest('hex').slice(0, 32);
 
+/** An event or action name longer than this is left out of the log: it is text, not a name. */
+const MAX_NAME = 40;
+
+/** `{ [field]: name }` for the log, or nothing for a name that is too long. */
+const named = (field: string, name: string): Record<string, string> =>
+	name.length > MAX_NAME ? {} : { [field]: name };
+
 const FIELD = /^[a-z][a-z0-9_]{0,39}$/i;
 const MAX_FIELDS = 20;
 
@@ -156,16 +163,19 @@ export function planeWebhook<E extends { kind: string; eventKey: string }>(opts:
 		started: number,
 	): void {
 		deliveries.touch(tenant, now());
+		let delivery: PlaneDelivery;
 		let event: E | null;
 		try {
-			event = opts.parse(toDelivery(tenant, headers, raw, body));
+			delivery = toDelivery(tenant, headers, raw, body);
+			event = opts.parse(delivery);
 		} catch (error) {
 			if (!(error instanceof BadDelivery)) throw error;
 			rejected('bad_payload', { tenant, detail: error.message });
 			return;
 		}
 		if (event === null) {
-			log({ event: 'plane.ignored', tenant });
+			const { event: on, action } = delivery;
+			log({ event: 'plane.ignored', tenant, ...named('on', on), ...named('action', action) });
 			return;
 		}
 		if (!deliveries.claim(`plane:${tenant}:${event.eventKey}`, now())) {

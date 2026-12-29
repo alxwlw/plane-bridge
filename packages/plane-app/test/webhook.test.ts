@@ -336,9 +336,37 @@ describe('planeWebhook', () => {
 	test('разбор вернул null → plane.ignored, accept не вызван', async () => {
 		const { deliveries, handler, accepted, logs } = setup();
 		expect(await answered(await handler(signed(body({ event: 'noise' }))))).toEqual(OK);
-		expect(logs).toStrictEqual([{ event: 'plane.ignored', tenant: 'initech' }]);
+		expect(logs).toStrictEqual([
+			{ event: 'plane.ignored', tenant: 'initech', on: 'noise', action: 'created' },
+		]);
 		expect(accepted).toEqual([]);
 		expect(await delivered(deliveries, 'initech')).toBe(true);
+	});
+
+	test('plane.ignored называет событие и действие, но не значения тела', async () => {
+		const { handler, logs } = setup({ parse: () => null });
+		const raw = body({ action: 'transferred', data: { id: ITEM, name: 'secret text' } });
+		expect(await answered(await handler(signed(raw)))).toEqual(OK);
+		expect(logs).toStrictEqual([
+			{ event: 'plane.ignored', tenant: 'initech', on: 'issue', action: 'transferred' },
+		]);
+	});
+
+	test('имя события или действия длиннее 40 знаков в plane.ignored не попадает', async () => {
+		const fits = 'a'.repeat(40);
+		const long = 'a'.repeat(41);
+		for (const [over, names] of [
+			[{ action: long }, { on: 'issue' }],
+			[{ event: long }, { action: 'created' }],
+			[
+				{ event: fits, action: fits },
+				{ on: fits, action: fits },
+			],
+		] as const) {
+			const { handler, logs } = setup({ parse: () => null });
+			expect(await answered(await handler(signed(body(over))))).toEqual(OK);
+			expect(logs).toStrictEqual([{ event: 'plane.ignored', tenant: 'initech', ...names }]);
+		}
 	});
 
 	test('сбой журнала, разбора и accept → internal, текста ошибки в логе нет', async () => {
