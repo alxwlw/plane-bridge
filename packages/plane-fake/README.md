@@ -50,7 +50,7 @@ server.addComment({ issue: item.id, comment_html: '<p>hello</p>' });
 - `transfer(id, projectId)` moves a work item to another project: it takes the next number there and the state of the same
   name, else the default one, else the first; a label becomes the one of the same name, or is dropped when there is
   none; its comments and links go with it. An unknown work item or project throws. The projects it left answer as «What a
-  test meets» says, and `wasIn(id, projectId)` names them. Module membership and a record of Intake are not touched.
+  test meets» says; `wasIn(id, projectId)` names them, and `readBefore(id, projectId)` those that had read it by id. Module membership and a record of Intake are not touched.
 - `addRequest` adds a request of Intake: a work item in the triage state and its record in `server.intakes`, by the id of
   the work item. `decide(id, status, duplicateTo?)` decides it with Plane's number (1 accepted, -1 declined, 2
   duplicate, 0 snoozed for 30 days). `duplicateTo` is an ordinary work item: another request throws, as a live Plane
@@ -83,10 +83,13 @@ helpers as functions outside the class, or as fields.
 - A route under a project the server does not have answers 403. So does a route under a work item the project does not
   have: an unknown one, a deleted one, one of another project it was never in. A read by the key of an unknown or a
   deleted work item is 404.
-- Through a project a work item was transferred out of, the lists of its comments and links answer 200 with what did not
-  go with it, and a new comment is 201 and is listed there only; every other route under it is 404, and so is its old
-  key. Its request of Intake is 404 through both projects. Measured by hand: the read and the edit of the item, the new
-  comment, the two lists and the old key; the rest is not measured.
+- Through a project a work item was transferred out of, the item, the lists of its comments and links and every other
+  route under it answer 403, and a new comment is 201 and is listed there only (and on the item again after a transfer
+  back). When the item had been read by id through that project before it left, the routes are 404 instead and the two
+  lists answer 200 with what did not go with it; a live Plane answered so for about five minutes after that read, the
+  fake has no such limit. The old key is 404 and the request of Intake is 404 through both projects. Measured by hand on
+  Commercial v4.2.1, 2026-12-29: the read of the item in both forms, the new comment, the two lists, the old key and the
+  record of Intake; the edit only as 404; the rest is not measured.
 - A label on the POST of a work item, or a state on its PATCH, that the project does not have is 400 and nothing is
   written. The work items of a module the project does not have are an empty page (both not recorded).
 - The work item of a request that is not accepted is not shown by id (404), takes no edit, and is not in a list or in

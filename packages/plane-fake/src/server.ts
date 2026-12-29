@@ -84,8 +84,13 @@ export class PlaneServer {
 	readonly createdItems: ItemRow[] = [];
 	readonly createdComments: CommentRow[] = [];
 	readonly #ids = new Map<string, number>();
-	/** The projects a work item was transferred out of, by its id. Beside the rows: no answer of Plane carries them. */
-	readonly #former = new Map<string, Set<string>>();
+	/**
+	 * The projects a work item was transferred out of, by its id, and whether it had been read by id through each before
+	 * it left. Beside the rows, as `#read`: no answer of Plane carries them.
+	 */
+	readonly #former = new Map<string, Map<string, boolean>>();
+	/** The work items read by id through the project that holds them now. */
+	readonly #read = new Set<string>();
 	/** The highest number a work item of the project ever had. */
 	readonly #numbers = new Map<string, number>();
 	#itemSeconds = 0;
@@ -229,15 +234,15 @@ export class PlaneServer {
 	/**
 	 * Moves a work item to another project, as «Transfer» of Plane does; the same project is no change. Its id,
 	 * `external_source`/`external_id`, `created_at`, parent, children and relations stay, its comments and links go with
-	 * it, and it takes the next number of the new project, so the old key finds nothing. The former project answers as
-	 * `itemOf` of the routes says.
+	 * it, and it takes the next number of the new project, so the old key finds nothing, also after a transfer back. The
+	 * former project answers as `itemOf` and `listedThrough` of the routes say.
 	 * Not recorded: all of it (measured by hand on Commercial v4.2.1, 2026-12-29: the id, the old key and what the former
-	 * project answers; the history record has `verb` `transferred` and `field` `project`).
+	 * project answers; the history record has `verb` `transferred` and `field` `project`; a comment posted through a
+	 * former project is not on the item in its new one and is on it after a transfer back to that former one).
 	 * Not recorded, and nobody measured it: the state is that of the same name, else the default one, else the first; a
 	 * label stays as the one of the same name, else is dropped; `updated_at` and `last_activity_at` move; the record has
-	 * no old or new value, and earlier records keep their project; a comment posted through a former project stays
-	 * in it; module membership is not touched, so it is listed in a module of a former project again after a transfer
-	 * back.
+	 * no old or new value, and earlier records keep their project; module membership is not touched, so it is listed in
+	 * a module of a former project again after a transfer back.
 	 */
 	transfer(workItemId: string, projectId: string): void {
 		const item = this.items.get(workItemId);
@@ -262,8 +267,8 @@ export class PlaneServer {
 		this.#numbers.set(projectId, item.sequence_id);
 		item.project = projectId;
 
-		const former = this.#former.get(item.id) ?? new Set<string>();
-		former.add(from).delete(projectId);
+		const former = this.#former.get(item.id) ?? new Map<string, boolean>();
+		former.set(from, this.#read.delete(item.id)).delete(projectId);
 		this.#former.set(item.id, former);
 
 		const at = this.itemTime();
@@ -275,6 +280,16 @@ export class PlaneServer {
 	/** Whether the work item was in the project and has been transferred out of it. */
 	wasIn(itemId: string, projectId: string): boolean {
 		return this.#former.get(itemId)?.has(projectId) ?? false;
+	}
+
+	/** The work item was read by id through its project: what `readBefore` answers once it has left. */
+	noteRead(itemId: string): void {
+		this.#read.add(itemId);
+	}
+
+	/** Whether a former project of the work item had read it by id before it left. */
+	readBefore(itemId: string, projectId: string): boolean {
+		return this.#former.get(itemId)?.get(projectId) ?? false;
 	}
 
 	/**

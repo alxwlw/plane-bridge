@@ -5,6 +5,7 @@ import {
 	created,
 	itemOf,
 	itemThrough,
+	listedThrough,
 	ok,
 	page,
 	PAGE_QUERY,
@@ -33,7 +34,7 @@ export const commentRoutes: Route[] = [
 		query: PAGE_QUERY,
 		// Newest first, recorded in 'comments are listed newest first and edited': callers must not rely on it.
 		handle: (context) => {
-			const { id } = itemThrough(context);
+			const { id } = listedThrough(context);
 			return page(
 				context.query,
 				context.server.commentsOf(id, context.params.project).toReversed(),
@@ -101,7 +102,7 @@ export const commentRoutes: Route[] = [
 		query: PAGE_QUERY,
 		// Newest first: recorded in 'a link is listed'.
 		handle: (context) => {
-			const { id } = itemThrough(context);
+			const { id } = listedThrough(context);
 			return page(context.query, context.server.linksOf(id, context.params.project).toReversed());
 		},
 	},

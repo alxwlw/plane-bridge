@@ -179,11 +179,11 @@ describe('PlaneServer', () => {
 		server.transfer('w1', 'q');
 
 		const old = path`/projects/p/work-items/w1/`;
-		expect(await http.request('GET', old, { allowed: [404] })).toStrictEqual({
-			status: 404,
-			body: { error: expect.any(String) },
+		expect(await http.request('GET', old, { allowed: [403] })).toStrictEqual({
+			status: 403,
+			body: { detail: expect.any(String) },
 		});
-		expect(await status('PATCH', old, { state: 'st-todo' })).toBe(404);
+		expect(await status('PATCH', old, { state: 'st-todo' })).toBe(403);
 		const read = await http.request('GET', path`/projects/q/work-items/w1/`);
 		expect(read.status).toBe(200);
 		expect(read.body).toMatchObject({ project: 'q', sequence_id: 8, state: 'q-review' });
@@ -261,25 +261,29 @@ describe('PlaneServer', () => {
 		expect(item).toStrictEqual(before);
 	});
 
-	test('under a former project the lists of comments and links and a new comment answer, the rest is 404', async () => {
+	test.each([
+		['not read there', false, 403, 403],
+		['read there before it left', true, 404, 200],
+	])('under a former project that had %s', async (_name, read, refused, listed) => {
 		const { server, status } = twoProjects();
 		server.addComment({ id: 'old', issue: 'w1' });
-		server.transfer('w1', 'q');
 		const at = path`/projects/p/work-items/w1/`;
+		if (read) expect(await status('GET', at)).toBe(200);
+		server.transfer('w1', 'q');
 		const under = (rest: string) => `${at}${rest}` as PlanePath;
 		const asked: Array<[number, string, PlanePath, Record<string, string>?]> = [
-			[404, 'GET', at],
-			[404, 'PATCH', at, { state: 'st-todo' }],
-			[200, 'GET', under('comments/')],
+			[refused, 'GET', at],
+			[refused, 'PATCH', at, { state: 'st-todo' }],
+			[listed, 'GET', under('comments/')],
 			[201, 'POST', under('comments/'), { comment_html: '<p>x</p>' }],
-			[404, 'GET', under('comments/old/')],
-			[404, 'PATCH', under('comments/old/'), { comment_html: '<p>x</p>' }],
-			[200, 'GET', under('links/')],
-			[404, 'POST', under('links/'), { url: 'https://example.com/', title: 'x' }],
-			[404, 'GET', under('relations/')],
-			[404, 'GET', under('activities/')],
-			[404, 'POST', under('archive/')],
-			[404, 'DELETE', under('unarchive/')],
+			[refused, 'GET', under('comments/old/')],
+			[refused, 'PATCH', under('comments/old/'), { comment_html: '<p>x</p>' }],
+			[listed, 'GET', under('links/')],
+			[refused, 'POST', under('links/'), { url: 'https://example.com/', title: 'x' }],
+			[refused, 'GET', under('relations/')],
+			[refused, 'GET', under('activities/')],
+			[refused, 'POST', under('archive/')],
+			[refused, 'DELETE', under('unarchive/')],
 		];
 		for (const [expected, method, route, body] of asked)
 			expect([method, route, await status(method, route, body)]).toEqual([method, route, expected]);
@@ -294,9 +298,29 @@ describe('PlaneServer', () => {
 		expect([server.wasIn('w1', 'p'), server.wasIn('w1', 'q')]).toEqual([false, true]);
 		const read = await http.request('GET', path`/projects/p/work-items/w1/`);
 		expect(read.body).toMatchObject({ project: 'p', sequence_id: 4 });
-		expect(await status('GET', path`/projects/q/work-items/w1/`)).toBe(404);
-		expect(await status('GET', path`/projects/q/work-items/w1/comments/`)).toBe(200);
+		expect(await status('GET', path`/projects/q/work-items/w1/`)).toBe(403);
+		expect(await status('GET', path`/projects/q/work-items/w1/comments/`)).toBe(403);
 		expect(await status('GET', path`/work-items/ENG-3/`)).toBe(404);
+	});
+
+	test('the read by id that counts is one that answered 200, in the project the item then left', async () => {
+		const { server, status } = twoProjects();
+		const inP = path`/projects/p/work-items/w1/`;
+		const inQ = path`/projects/q/work-items/w1/`;
+		// Refused: no read.
+		server.archive('w1');
+		expect(await status('GET', inP)).toBe(404);
+		server.items.get('w1')!.archived_at = null;
+		server.transfer('w1', 'q');
+		expect([server.readBefore('w1', 'p'), await status('GET', inP)]).toEqual([false, 403]);
+		// The read in `q` speaks of `q` only.
+		expect(await status('GET', inQ)).toBe(200);
+		server.transfer('w1', 'p');
+		expect([server.readBefore('w1', 'q'), server.readBefore('w1', 'p')]).toEqual([true, false]);
+		// And not of the next stay in `p`, in which nothing read the item.
+		server.transfer('w1', 'q');
+		expect([server.readBefore('w1', 'p'), await status('GET', inP)]).toEqual([false, 403]);
+		expect(server.readBefore('none', 'p')).toBe(false);
 	});
 
 	test('a list comes in pages', async () => {

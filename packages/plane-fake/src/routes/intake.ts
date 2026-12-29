@@ -58,7 +58,8 @@ export const intakeRoutes: Route[] = [
 			// Not recorded: so is one of a project without Intake, and one whose snooze has run out
 			// (views/intake.py:261-272,301).
 			// Not recorded: so is one whose work item was transferred out of its project, through that project and through the
-			// new one, which has no record of it (nobody measured it).
+			// new one, which has no record of it (measured by hand on Commercial v4.2.1, 2026-12-29: a request that was
+			// accepted, with Intake off and on in the new project).
 			if (
 				row === undefined ||
 				item === undefined ||

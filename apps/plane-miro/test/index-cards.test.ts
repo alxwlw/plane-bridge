@@ -1,6 +1,7 @@
 // The built application over a signed delivery: what a hidden project does to the card of its work item.
 import { createHmac } from 'node:crypto';
 
+import { PlaneApiError } from '@alxwlw/plane-app/http';
 import { describe, expect, test } from 'bun:test';
 
 import { handleTransferred } from '../src/index.ts';
@@ -252,6 +253,25 @@ describe('a transferred work item', () => {
 		expect(source(w)).toEqual({ workItemId: 'w1', projectId: 'p2', key: 'WEB-1' });
 	});
 
+	test.each([
+		[404, 'a second item is made', { ok: true }, 1],
+		[403, 'it fails and nothing is made', { ok: false, error: 'plane_failed' }, 0],
+	])(
+		'its event lost, the former project answering %i: "To Plane" on its sticker, %s',
+		async (answer, _name, result, made) => {
+			const { w } = await converted();
+			w.plane.server.transfer('w1', 'p2');
+			if (answer === 403) w.plane.failNext('getWorkItem', new PlaneApiError(403, 'GET', '/x/'));
+
+			const res = await w.call('POST', '/miro/api/convert', {
+				body: { boardId: BOARD, projectId: 'p1', author: 'Ann', itemIds: ['101'] },
+			});
+
+			expect(await res.json()).toMatchObject({ results: [{ itemId: '101', ...result }] });
+			expect(w.plane.server.createdItems).toHaveLength(made);
+		},
+	);
+
 	test('there and back: the second transfer is not a repeat of the first', async () => {
 		const { w } = await converted();
 		w.plane.server.transfer('w1', 'p2');
@@ -309,30 +329,38 @@ describe('a transferred work item', () => {
 		expect(await panel(w, cardId)).toEqual({ status: 200, key: 'WEB-1' });
 	});
 
-	test('its event lost, a link to one board added in the new project: the panel reads the cards on every board', async () => {
-		const { w, cardId } = await converted();
-		w.miro.addBoard(BOARD2, 'Second');
-		const second = await placed(w, 'w1', BOARD2);
-		w.plane.server.transfer('w1', 'p2');
-		expect(await panel(w, cardId)).toMatchObject({ status: 404 });
+	// The former project answers 404 for a few minutes after it had read the item, as here, and 403 after that.
+	test.each([
+		[404, 404],
+		[403, 502],
+	])(
+		'its event lost, the former project answering %i: the panel gets %i until a link to one board is added in the new project',
+		async (answer, shown) => {
+			const { w, cardId } = await converted();
+			w.miro.addBoard(BOARD2, 'Second');
+			const second = await placed(w, 'w1', BOARD2);
+			w.plane.server.transfer('w1', 'p2');
+			if (answer === 403) w.plane.failNext('getWorkItem', new PlaneApiError(403, 'GET', '/x/'));
+			expect(await panel(w, cardId)).toMatchObject({ status: shown });
 
-		await handleLinkCreated(
-			w.rt,
-			w.store,
-			{
-				kind: 'link.created',
-				tenant: 'acme',
-				eventKey: 'issue.link:w1:l1',
-				actorId: 'u1',
-				projectId: 'p2',
-				workItemId: 'w1',
-				url: `https://miro.com/app/board/${BOARD}/`,
-			},
-			w.log,
-		);
+			await handleLinkCreated(
+				w.rt,
+				w.store,
+				{
+					kind: 'link.created',
+					tenant: 'acme',
+					eventKey: 'issue.link:w1:l1',
+					actorId: 'u1',
+					projectId: 'p2',
+					workItemId: 'w1',
+					url: `https://miro.com/app/board/${BOARD}/`,
+				},
+				w.log,
+			);
 
-		expect(w.miro.cardsOn(BOARD)).toHaveLength(1);
-		expect(await panel(w, cardId)).toEqual({ status: 200, key: 'WEB-1' });
-		expect(await panel(w, second, BOARD2)).toEqual({ status: 200, key: 'WEB-1' });
-	});
+			expect(w.miro.cardsOn(BOARD)).toHaveLength(1);
+			expect(await panel(w, cardId)).toEqual({ status: 200, key: 'WEB-1' });
+			expect(await panel(w, second, BOARD2)).toEqual({ status: 200, key: 'WEB-1' });
+		},
+	);
 });

@@ -387,7 +387,7 @@ describe('what the server may not see', () => {
 	test('locate: после 404 спрашивает следующий проект', async () => {
 		const { rt, plane } = seen();
 		const read = plane.getWorkItem.bind(plane);
-		// A canned answer: 404 is what a project the item was transferred out of says.
+		// A canned answer: 404 is what a former project of the item says for a few minutes after it had read it, 403 later.
 		plane.getWorkItem = async (projectId, id) => {
 			if (projectId === A) throw new PlaneApiError(404, 'GET', '/work-items/');
 			return read(projectId, id);

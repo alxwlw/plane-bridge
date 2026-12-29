@@ -745,34 +745,43 @@ describe('a work item transferred to another project', () => {
 		expect(delays(w)).toEqual(RETRY);
 	});
 
-	test('a read of the former project that was under way drops the item, the transfer brings it back', async () => {
-		const w = tenantWorld(SPEC_MOVE);
-		await w.ready();
-		const projects: string[] = [];
-		const real = w.plane.getWorkItem.bind(w.plane);
-		w.plane.getWorkItem = (projectId, id) => {
-			projects.push(projectId);
-			return real(projectId, id);
-		};
-		const order: string[] = [];
-		const release = gate(w, 'getWorkItem', order);
-		const deleted: string[] = [];
-		const drop = w.store.deleteItem.bind(w.store);
-		w.store.deleteItem = (tenant, id) => {
-			deleted.push(id);
-			drop(tenant, id);
-		};
-		w.sync.accept(touched('project:ABC', moved));
-		for (let i = 0; i < 100 && order.length === 0; i++) await Promise.resolve();
-		expect(order).toEqual(['start']);
-		w.plane.server.transfer(moved, 'project:DEF');
-		w.sync.accept(webhook('project:DEF'));
-		release();
-		await w.sync.idle();
+	// A former project answers 403, and 404 when it had read the item shortly before the transfer.
+	test.each([
+		['403 fails its job', false, []],
+		['404 drops the item', true, [moved]],
+	])(
+		'a read of the former project that was under way: %s, the transfer brings the new row',
+		async (_name, read, gone) => {
+			const w = tenantWorld(SPEC_MOVE);
+			await w.ready();
+			if (read) w.plane.server.noteRead(moved);
+			const projects: string[] = [];
+			const real = w.plane.getWorkItem.bind(w.plane);
+			w.plane.getWorkItem = (projectId, id) => {
+				projects.push(projectId);
+				return real(projectId, id);
+			};
+			const order: string[] = [];
+			const release = gate(w, 'getWorkItem', order);
+			const deleted: string[] = [];
+			const drop = w.store.deleteItem.bind(w.store);
+			w.store.deleteItem = (tenant, id) => {
+				deleted.push(id);
+				drop(tenant, id);
+			};
+			w.sync.accept(touched('project:ABC', moved));
+			for (let i = 0; i < 100 && order.length === 0; i++) await Promise.resolve();
+			expect(order).toEqual(['start']);
+			w.plane.server.transfer(moved, 'project:DEF');
+			w.sync.accept(webhook('project:DEF'));
+			release();
+			await w.sync.idle();
 
-		expect(projects).toEqual(['project:ABC', 'project:DEF']);
-		expect(deleted).toEqual([moved]);
-		expect(rows(w).map((i) => [i.projectId, i.sequenceId])).toEqual([['project:DEF', 2]]);
-		expect(w.store.copy(TENANT).edges.map(edgeKey)).toEqual(BLOCKS);
-	});
+			expect(projects).toEqual(['project:ABC', 'project:DEF']);
+			expect(deleted).toEqual(gone);
+			expect(w.logs.filter((l) => l.event === 'job.dropped')).toHaveLength(read ? 0 : 1);
+			expect(rows(w).map((i) => [i.projectId, i.sequenceId])).toEqual([['project:DEF', 2]]);
+			expect(w.store.copy(TENANT).edges.map(edgeKey)).toEqual(BLOCKS);
+		},
+	);
 });
