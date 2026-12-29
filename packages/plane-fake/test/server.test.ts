@@ -252,6 +252,7 @@ describe('PlaneServer', () => {
 		const { server, item } = twoProjects();
 		const before = structuredClone(item);
 		const records = server.history.size;
+		expect(server.wasIn('w1', 'p')).toBe(false);
 		server.transfer('w1', 'p');
 		expect(item).toStrictEqual(before);
 		expect(server.history.size).toBe(records);
