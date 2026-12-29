@@ -240,14 +240,11 @@ describe('createThreadSync', () => {
 		expect(w.plane.server.createdComments.map((c) => c.project)).toEqual([P_LAB]);
 	});
 
-	test.failing(
-		'DX-330: старая строка без project_id → комментарий ушёл в найденный проект',
-		async () => {
-			const w = setup({ projectId: null, itemProject: P_ENG });
-			await w.sync(message());
-			expect(w.plane.server.createdComments[0]!.project).toBe(P_ENG);
-		},
-	);
+	test('старая строка без project_id → комментарий ушёл в найденный проект', async () => {
+		const w = setup({ projectId: null, itemProject: P_ENG });
+		await w.sync(message());
+		expect(w.plane.server.createdComments[0]!.project).toBe(P_ENG);
+	});
 
 	const unresolved = [
 		{
@@ -268,18 +265,15 @@ describe('createThreadSync', () => {
 		expect(w.logs).toEqual(unresolved.map((entry) => ({ ...entry, item: ITEM })));
 	});
 
-	test.failing(
-		'DX-330: строка без project_id и задача нигде не найдена → sync.unresolved',
-		async () => {
-			const w = setup({ projectId: null });
-			w.plane.server.items.clear();
-			await w.sync(message());
-			expect(w.plane.server.createdComments).toHaveLength(0);
-			expect(w.logs).toEqual(unresolved.map((entry) => ({ ...entry, item: ITEM })));
-		},
-	);
+	test('строка без project_id и задача нигде не найдена → sync.unresolved', async () => {
+		const w = setup({ projectId: null });
+		w.plane.server.items.clear();
+		await w.sync(message());
+		expect(w.plane.server.createdComments).toHaveLength(0);
+		expect(w.logs).toEqual(unresolved.map((entry) => ({ ...entry, item: ITEM })));
+	});
 
-	test('строка без project_id: сбой Plane (не 404) при обходе пробрасывается', async () => {
+	test('строка без project_id: сбой Plane (не 404 и не 403) при обходе пробрасывается', async () => {
 		const w = setup({ projectId: null });
 		w.plane.getWorkItem = async () => {
 			throw new PlaneApiError(500, 'GET', '/x/');
@@ -352,6 +346,7 @@ describe('createThreadSync', () => {
 		const w = setup({ projectId: P_HIDDEN, itemProject: P_HIDDEN });
 		await w.sync(message({ content: SECRET_TEXT }));
 		expect(w.plane.server.createdComments).toHaveLength(0);
+		expect(w.plane.calls).toEqual([]);
 		expect(w.logs).toEqual([
 			{ event: 'sync.skipped', tenant: 'initech', thread: THREAD, message: MSG, reason: 'hidden' },
 		]);
@@ -376,7 +371,7 @@ describe('createThreadSync', () => {
 		expect(w.logs.map((l) => l.event)).toEqual(['sync.skipped']);
 	});
 
-	test.failing('DX-330: скрытый проект, найденный обходом → тоже пропуск', async () => {
+	test('скрытый проект, найденный обходом → тоже пропуск', async () => {
 		const w = setup({ projectId: null, itemProject: P_HIDDEN });
 		await w.sync(message({ content: SECRET_TEXT }));
 		expect(w.plane.server.createdComments).toHaveLength(0);
@@ -436,4 +431,128 @@ describe('createThreadSync', () => {
 		expect(html).not.toMatch(CYRILLIC);
 		expect(bare.plane.server.createdComments[0]!.comment_html).not.toMatch(CYRILLIC);
 	});
+});
+
+describe('перенос задачи без события', () => {
+	const skipped = {
+		event: 'sync.skipped',
+		tenant: 'initech',
+		thread: THREAD,
+		message: MSG,
+		reason: 'hidden',
+	};
+	const moved = { event: 'thread.moved', tenant: 'initech', item: ITEM, threads: 1 };
+	const done = {
+		event: 'sync.done',
+		tenant: 'initech',
+		thread: THREAD,
+		message: MSG,
+		created: true,
+	};
+	const recorded = (w: ReturnType<typeof setup>) =>
+		w.links.projectOf(
+			{ locate: async () => null },
+			{ tenant: 'initech', workItemId: ITEM, channelId: PARENT, threadId: THREAD },
+		);
+	const postedTo = (w: ReturnType<typeof setup>) =>
+		w.plane.server.createdComments.map((c) => c.project);
+	/** A transfer the service heard nothing of. */
+	const transfer = (w: ReturnType<typeof setup>, project: string) => {
+		w.plane.server.addState({ id: 's2', project, name: 'Todo', group: 'unstarted' });
+		w.plane.server.transfer(ITEM, project);
+	};
+
+	test.each(['project', 'intake'] as const)(
+		'задача перенесена → комментарий в новом проекте, он записан за тредом (createIn %s)',
+		async (createIn) => {
+			const w = setup();
+			w.tenant.createIn = createIn;
+			transfer(w, P_LAB);
+			await w.sync(message());
+			expect(postedTo(w)).toEqual([P_LAB]);
+			expect(w.plane.server.commentsOf(ITEM)).toHaveLength(1);
+			expect(await recorded(w)).toBe(P_LAB);
+			expect(w.logs).toEqual([moved, done]);
+		},
+	);
+
+	test('перенесена в скрытый проект → комментария нет нигде, следующее сообщение Plane не спрашивает', async () => {
+		const w = setup();
+		transfer(w, P_HIDDEN);
+		await w.sync(message({ content: SECRET_TEXT }));
+		expect(postedTo(w)).toEqual([]);
+		expect(await recorded(w)).toBe(P_HIDDEN);
+		expect(w.logs).toEqual([moved, skipped]);
+		w.plane.calls.length = 0;
+		await w.sync(message({ content: SECRET_TEXT }));
+		expect(w.plane.calls).toEqual([]);
+		expect(postedTo(w)).toEqual([]);
+	});
+
+	test('перенесена под скрытую метку нового проекта → комментария нет нигде', async () => {
+		const w = setup();
+		w.tenant.hiddenLabels = [{ projectId: P_LAB, labelId: 'label-1' }];
+		transfer(w, P_LAB);
+		w.plane.server.items.get(ITEM)!.labels = ['label-1'];
+		await w.sync(message({ content: SECRET_TEXT }));
+		expect(postedTo(w)).toEqual([]);
+		expect(w.logs).toEqual([moved, skipped]);
+	});
+
+	test('в архиве (404, обход не находит) → комментарий через записанный проект', async () => {
+		const w = setup();
+		archive(w.plane, ITEM);
+		await w.sync(message());
+		expect(postedTo(w)).toEqual([P_ENG]);
+		expect(await recorded(w)).toBe(P_ENG);
+		expect(w.logs).toEqual([done]);
+	});
+
+	test('404, а обход называет записанный проект → это не перенос', async () => {
+		const w = setup();
+		w.plane.failNext('getWorkItem', new PlaneApiError(404, 'GET', '/x/'));
+		await w.sync(message());
+		expect(postedTo(w)).toEqual([P_ENG]);
+		expect(w.logs).toEqual([done]);
+	});
+
+	test.each([
+		['без скрытых меток', []],
+		['со скрытой меткой в проекте', [{ projectId: P_ENG, labelId: 'label-1' }]],
+	])('задача на месте, %s → одно чтение задачи, обхода нет', async (_name, hiddenLabels) => {
+		const w = setup();
+		w.tenant.hiddenLabels = hiddenLabels;
+		w.plane.server.items.get(ITEM)!.labels = [];
+		await w.sync(message());
+		expect(w.plane.calls).toEqual(['getWorkItem', 'findCommentByExternalId', 'createComment']);
+	});
+
+	test('заявка без решения читается из Intake: обхода нет, комментарий в записанном проекте', async () => {
+		const w = setup();
+		w.tenant.createIn = 'intake';
+		w.plane.server.projects.get(P_ENG)!.intake_view = true;
+		w.plane.server.items.delete(ITEM);
+		w.plane.server.addState({ id: 't', project: P_ENG, name: 'Triage', group: 'triage' });
+		w.plane.server.addRequest({ id: ITEM, project: P_ENG, name: 'Заявка' });
+		await w.sync(message());
+		expect(postedTo(w)).toEqual([P_ENG]);
+		expect(w.plane.calls).toEqual([
+			'getWorkItem',
+			'getIntakeItem',
+			'findCommentByExternalId',
+			'createComment',
+		]);
+	});
+
+	test.each([403, 500])(
+		'чтение ответило %i → ошибка наружу, комментария и обхода нет',
+		async (status) => {
+			const w = setup();
+			w.plane.failNext('getWorkItem', new PlaneApiError(status, 'GET', '/x/'));
+			await expect(w.sync(message())).rejects.toMatchObject({ status });
+			expect(postedTo(w)).toEqual([]);
+			expect(w.plane.calls).toEqual(['getWorkItem']);
+			expect(w.logs).toEqual([]);
+		},
+	);
 });

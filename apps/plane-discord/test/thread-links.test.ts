@@ -295,7 +295,7 @@ describe('ThreadLinks.projectOf', () => {
 		expect(ask).toHaveBeenCalledTimes(1);
 	});
 
-	test.failing('DX-330: an old row: the item of the second project is found', async () => {
+	test('an old row: the item of the second project is found', async () => {
 		const { links, rt, plane, seedOld, rows } = world('proj-b');
 		seedOld(LINK);
 		const ask = spyOn(plane, 'getWorkItem');
@@ -317,7 +317,7 @@ describe('ThreadLinks.projectOf', () => {
 		expect(ask).toHaveBeenCalledTimes(2);
 	});
 
-	test.failing('DX-330: an old row whose item is nowhere', async () => {
+	test('an old row whose item is nowhere', async () => {
 		const { links, rt, plane, seedOld, rows } = world();
 		const lost = { ...LINK, workItemId: 'item-9' };
 		seedOld(lost);
@@ -329,7 +329,7 @@ describe('ThreadLinks.projectOf', () => {
 		expect(ask).toHaveBeenCalledTimes(6);
 	});
 
-	test('a failure of Plane other than 404 is thrown', async () => {
+	test('a failure of Plane other than 404 and 403 is thrown', async () => {
 		const { links, rt, plane, seedOld, rows } = world();
 		seedOld(LINK);
 		plane.getWorkItem = async () => {

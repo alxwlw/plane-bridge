@@ -192,7 +192,10 @@ export function createRuntime(
 				try {
 					await plane.getWorkItem(project.id, workItemId);
 				} catch (error) {
-					if (error instanceof PlaneApiError && error.status === 404) continue;
+					// The project is one the bot has just been listed, so a refusal speaks of the item, not of the project: Plane
+					// answers 403 for one the project never had, 404 for one transferred out of it.
+					if (error instanceof PlaneApiError && (error.status === 404 || error.status === 403))
+						continue;
 					throw error;
 				}
 				return project.id;

@@ -93,20 +93,15 @@ describe('/plane-link on a thread of an old row without a project', () => {
 		);
 	});
 
-	test.failing(
-		'DX-330: the old row item is in no project → a reply without a key, no empty project goes to Plane',
-		async () => {
-			await withOldRow(async (w) => {
-				w.plane.server.items.delete('w41');
-				const ask = spyOn(w.plane, 'getWorkItem');
-				await link(w, 'LAB-40');
-				await w.settle();
-				expect(w.discord.callsOf('followup')).toEqual(refusal(elsewhere));
-				// one question per project of the tenant, and nothing after the search came up empty
-				expect(ask.mock.calls).toEqual(
-					[...w.plane.server.projects.keys()].map((id) => [id, 'w41']),
-				);
-			});
-		},
-	);
+	test('the old row item is in no project → a reply without a key, no empty project goes to Plane', async () => {
+		await withOldRow(async (w) => {
+			w.plane.server.items.delete('w41');
+			const ask = spyOn(w.plane, 'getWorkItem');
+			await link(w, 'LAB-40');
+			await w.settle();
+			expect(w.discord.callsOf('followup')).toEqual(refusal(elsewhere));
+			// one question per project of the tenant, and nothing after the search came up empty
+			expect(ask.mock.calls).toEqual([...w.plane.server.projects.keys()].map((id) => [id, 'w41']));
+		});
+	});
 });
