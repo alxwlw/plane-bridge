@@ -103,7 +103,7 @@ const signed = (raw: string, secret = SECRET) => post(raw, sign(raw, secret));
 const answered = async (res: Response) => ({ status: res.status, text: await res.text() });
 const OK = { status: 200, text: 'ok' };
 
-const rejected = (reason: string, extra: Record<string, string> = {}) => ({
+const rejected = (reason: string, extra: Record<string, unknown> = {}) => ({
 	event: 'plane.rejected',
 	level: 'error' as const,
 	reason,
@@ -345,11 +345,10 @@ describe('planeWebhook', () => {
 			expect(await answered(await handler(signed(body(over))))).toEqual(OK);
 			const [line, ...rest] = logs;
 			expect(rest).toEqual([]);
-			expect(line).toMatchObject({
-				event: 'plane.rejected',
-				reason: 'bad_payload',
-				tenant: 'initech',
-			});
+			// The shape of the body is in `detail` alone: no `on`, `action` or `data` beside it.
+			expect(line).toStrictEqual(
+				rejected('bad_payload', { tenant: 'initech', detail: expect.any(String) }),
+			);
 			expect(line?.detail).toStartWith(
 				`event or action is not a string: ${shape}; body is object (`,
 			);
