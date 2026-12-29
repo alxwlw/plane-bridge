@@ -56,20 +56,18 @@ Phases 1 to 3 (this version; a bound thread and its work item are synced both wa
   looking for its own earlier message sends it to another thread bound by then. A thread that is still there, or that
   the bot may not read, stays bound and gets the comment through a new webhook. A 404 without that code fails the
   delivery and the link stays.
-  A work item transferred to another project keeps its threads, and nothing is posted about the transfer. Plane's event
-  about it records the new project at once (`thread.moved`). Every message in a bound thread also reads the item by id
-  in the recorded project before the comment is written: when Plane does not show it there, the bot looks for it in the
-  other projects, records the one that shows it and writes the comment there, so the message arrives though the event
-  was lost. An item no project shows (an archived one, a request not yet accepted) keeps the recorded project: its
-  comment goes through it, as before, except where that project is named in `hiddenLabels` and the labels cannot be
-  read, as for an archived item: that message is dropped. A transfer into a project this server does not see, or under a
-  hidden label there, ends the exchange both ways: nothing is written in Plane and nothing comes to the thread. When the
-  event of a transfer back out of a hidden project is lost, messages of the thread stay out of Plane until
-  `/plane-link KEY` binds it again. A lost event still loses the message when no project shows the item to the bot: it
-  was transferred into a project the app is not a member of, archived after the transfer, moved into a project made in
-  the last ten minutes, which the bot may not have listed yet, or it is a request not yet accepted, which Plane does not
-  show by id. Plane takes a comment through the former project and does not show it on the item; where that project is
-  named in `hiddenLabels`, the message is dropped unless its labels can still be read.
+  A work item transferred to another project keeps its threads, and nothing is posted about the transfer; a forum post
+  keeps the former key in its title. Plane's event about it records the new project at once (`thread.moved`). Should the
+  event be lost, the next message finds the item: before a comment the bot reads it in the recorded project, and when
+  Plane does not show it there, looks for it in the other projects and records the one that shows it. An item no project
+  shows (an archived one, a request not yet accepted) keeps the recorded project, and its comment goes through it; where
+  that project is named in `hiddenLabels` and the labels cannot be read, the message is dropped. A transfer into a
+  project this server does not see, or under a hidden label there, ends the exchange both ways; if the event of a
+  transfer back is lost, `/plane-link KEY` binds the thread again.
+  After a lost event a message is still lost while the bot cannot find the item: the app is not a member of the new
+  project, the item was archived or is a request not yet accepted, or an earlier answer still counts (the list of
+  projects and a search that found nothing are each kept for ten minutes). Plane takes a comment through the former
+  project and does not show it on the item.
 
 Hidden projects (`hiddenProjects`) are hidden completely: no channel topics, no DMs, no forwarded mentions;
 `Create Plane work item` is refused in their channels and never lists them, and their keys are answered like
@@ -89,13 +87,12 @@ exist for that server. It gets no channel topics, DMs or relayed comments, `/pla
 and "Create Plane work item" answer as for a missing item, a message in its old thread does not reach Plane, and a
 mention gets the neutral answer. The labels at the time an event is handled decide, not the ones the item was created
 with. The price is one more request to Plane for each event of a project named in `hiddenLabels` (the bot's own changes
-are skipped before the label is read). A message written in a bound thread costs that read whatever the labels (it is how
-a lost transfer is seen). When Plane answers 404 to it, the listed projects are read one by one too, and in a project
-named in `hiddenLabels` an item that none of them shows is read once more for its labels (for a tenant that uses Intake,
-its record as well). When a request fails, nothing is sent to Discord and no comment is written. The work is retried only
-after no answer, a 429 or a 5xx, three times (after 1, 5 and 30 seconds), and then dropped; any other failure drops it
-at once, save the 404 of the first read of a message, which starts that search. A mention for which Plane refuses
-that request with a 4xx other than 429 (a 403, a 404) still gets the neutral answer.
+are skipped before the label is read). A message in a bound thread costs that read whatever the labels, and after a 404
+the listed projects are read one by one, at most once in ten minutes for an item none of them shows. When a request
+fails, nothing is sent to Discord and no comment is written. The work is retried only after no answer, a 429 or a 5xx,
+three times (after 1, 5 and 30 seconds), and then dropped; any other failure drops it at once, save the 404 of a
+message's first read and the 403s and 404s of the search it starts. A mention for which Plane refuses that request with
+a 4xx other than 429 (a 403, a 404) still gets the neutral answer.
 
 ## Compatibility
 
@@ -432,8 +429,9 @@ The decision goes to the thread of the request in the channel the command was ca
 it is deleted, locked or closed to the bot, the decision comes as a reply to the original message. When the channel
 refuses the reply too, the decision is dropped (`intake.undelivered`, `warn`, with the reason).
 
-The service stops asking about a request 90 days after it was filed. One deleted in Plane, or one the server no longer
-sees, is told nothing. A tenant whose `createIn` is nowhere `intake` any more is not asked about at all.
+A request accepted and moved to another project before its decision was told is told with its new key. The service stops
+asking about a request 90 days after it was filed. One deleted in Plane, or one the server no longer sees (moved into a
+hidden project, for one), is told nothing. A tenant whose `createIn` is nowhere `intake` any more is not asked about at all.
 
 Known limits:
 
@@ -441,8 +439,9 @@ Known limits:
   Plane's answer to a filing is lost, or the state file is lost, the command on the same message files a second request.
 - Plane does not show a request whose snooze has run out until the next action on it, so the command on the same
   message then files a second request.
-- An accepted request moved to another project, and the command repeated, gives a second one when Plane's event about
-  the transfer did not arrive.
+- When Plane's event about an accepted request moved to another project does not arrive, a decision not told yet is not
+  told, and the command repeated on the message files a second request. Both are mended once a message written in the
+  thread of the request makes the bot find the new project.
 
 ### Turning it on in a running installation
 

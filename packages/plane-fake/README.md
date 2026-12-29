@@ -47,10 +47,10 @@ server.addComment({ issue: item.id, comment_html: '<p>hello</p>' });
   are `history`, `collections` and `pages`. `addItem` writes the first record of its history itself. A comment through
   the route and `move(id, stateId)`, which the PATCH of a state calls, move `last_activity_at`; `move` also writes a
   record. `addComment` and a change of a row do not.
-- `transfer(id, projectId)` moves a work item to another project: it takes the next number there, the state and labels of
-  the same names, and its comments and links; an unknown work item or project throws. The projects it left answer as
-  «What a test meets» says, and `wasIn(id, projectId)` names them. Module membership and a record of Intake are not
-  touched.
+- `transfer(id, projectId)` moves a work item to another project: it takes the next number there and the state of the same
+  name, else the default one, else the first; a label becomes the one of the same name, or is dropped when there is
+  none; its comments and links go with it. An unknown work item or project throws. The projects it left answer as «What a
+  test meets» says, and `wasIn(id, projectId)` names them. Module membership and a record of Intake are not touched.
 - `addRequest` adds a request of Intake: a work item in the triage state and its record in `server.intakes`, by the id of
   the work item. `decide(id, status, duplicateTo?)` decides it with Plane's number (1 accepted, -1 declined, 2
   duplicate, 0 snoozed for 30 days). `duplicateTo` is an ordinary work item: another request throws, as a live Plane
