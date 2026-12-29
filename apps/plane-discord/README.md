@@ -431,7 +431,8 @@ refuses the reply too, the decision is dropped (`intake.undelivered`, `warn`, wi
 
 A request accepted and moved to another project before its decision was told is told with its new key. The service stops
 asking about a request 90 days after it was filed. One deleted in Plane, or one the server no longer sees (moved into a
-hidden project, for one), is told nothing. A tenant whose `createIn` is nowhere `intake` any more is not asked about at all.
+hidden project, for one), is told nothing. A tenant whose `createIn` is nowhere `intake` any more is not asked about at
+all.
 
 Known limits:
 
