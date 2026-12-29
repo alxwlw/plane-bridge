@@ -260,7 +260,7 @@ rows are in the grid's **Projects** section. Each name the hub requests (`PLANE_
 | Work Item Comments | yes  | yes   | `projects.work_items.comments:read`, `…comments:write`  |
 | Work Item Links    | yes  | yes   | `projects.work_items.links:read`, `…links:write`        |
 
-No releases scope is requested: Plane exposes none to Apps (see [Releases](#behaviour) for what that costs).
+The releases scopes are not in this grid (see [Releases](#behaviour)).
 
 Save the **Client ID** and the **Client Secret** from the "App created" dialog at once: the Secret is shown only
 there. A tenant with a [weekly report](#weekly-report) needs more cells, for a second token of its own. **Only with
@@ -468,7 +468,7 @@ This one is a fuller tenant:
 - **`delivery.repos`** — `owner/name` or `owner/*`; the first match wins. A repository without a rule gets PR
   links but no status changes. Its **chain of positions** is `states.review`, then each environment's `state` in
   order; with no environments it is `review` → `done` (the merge is the end of the road). Environments not listed
-  change nothing. `release: true` asks for a Plane release of every deploy there; Plane does not let an App create one (see [Releases](#behaviour)).
+  change nothing. `release: true` asks for a Plane release of every deploy there; it needs scopes that the app form does not offer (see [Releases](#behaviour)).
 - **Position of a work item.** For each PR it belongs to: draft (no move at all), review, the furthest environment
   that stands on a commit containing the PR's merge commit, or the end of the road. The work item goes to the
   position of its least advanced PR, and only forward: by state group (backlog, unstarted, started, completed),
@@ -550,10 +550,11 @@ silently, and a wrong state name appears only as a later `warning` line:
   nothing changes in Plane: a `vercel.switch` warn line with `action: "no_deploy"`, and the mark is still written.
 - **Releases.** A deploy of a `release: true` environment creates one Plane release per `repository@sha` (named
   `<date> · <sha7>`, plus the title of the PR whose merge commit was deployed) with the commits and work items in
-  its changelog. Plane exposes no releases scope to Apps, and an App's bot token is refused (403, seen on a Commercial
-  instance with all ten scopes granted). So today `release: true` creates nothing: the release call fails, the hub logs one
-  `warn` line (`event: "release"`, with the error) on every deploy of that environment, and the deploy is still
-  delivered. The setting is kept so that releases start working once Plane lets an App write them.
+  its changelog. The hub makes these calls under a token of its own with `releases:read`, `releases:write` and
+  `releases.work_items:write` (`RELEASE_SCOPES` in `src/plane.ts`), asked for at the first release. Plane v4.2 names these
+  scopes among those it supports, but its app form has no row for them (Commercial Edition v4.2.1), and Plane refuses a
+  token with a scope the app was not granted. Without them `release: true` creates nothing: the hub logs one `warn` line
+  (`event: "release"`, with the error) on every deploy of that environment, and the deploy is still delivered.
 - **Previews.** One comment per work item and Vercel project; a new link rewrites it, the same link changes
   nothing. The work items are those of the branch's open PRs, else of the branch name.
 - **Limitation.** Environments are matched by commit ancestry (`compare`): promote branches between environments

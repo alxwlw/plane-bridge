@@ -14,7 +14,7 @@ import {
 } from '../src/config.ts';
 import type { PullEvent } from '../src/delivery/index.ts';
 import type { GitHubApp } from '../src/github/app.ts';
-import { PLANE_HOOKS_SCOPES } from '../src/plane.ts';
+import { PLANE_HOOKS_SCOPES, RELEASE_SCOPES } from '../src/plane.ts';
 import { createRuntimes, type RuntimeDeps } from '../src/runtime.ts';
 import { Store } from '../src/store.ts';
 import { serviceConfigOf, tenantOf, TEST_KEY_PEM } from './config-fixture.ts';
@@ -449,6 +449,61 @@ describe('runtime: настоящие клиенты', () => {
 			'Bearer bot-token',
 		]);
 		expect(runtimes.apps.get(1_000_001)?.app.config.webhookSecret).toBe('gh-secret');
+	});
+
+	test('Plane — релизы идут под своим токеном, который берётся при первом релизе', async () => {
+		const scopes: string[] = [];
+		const calls: Array<[string, string]> = [];
+		const fetch = async (url: string, init: RequestInit) => {
+			if (url.endsWith('/auth/o/token/')) {
+				const scope = new URLSearchParams(String(init.body)).get('scope') ?? '';
+				scopes.push(scope);
+				return Response.json({ access_token: `token-${scopes.length}`, expires_in: 36_000 });
+			}
+			const auth = (init.headers as Record<string, string>).Authorization ?? '';
+			calls.push([new URL(url).pathname.replace('/api/v1/workspaces/example-ws', ''), auth]);
+			return Response.json([]);
+		};
+		const runtimes = createRuntimes(serviceConfigOf([tenantOf()]), {
+			store: new Store(':memory:'),
+			log: () => {},
+			fetch,
+		});
+		const plane = runtimes.tenants.get('acme')?.plane;
+		await plane?.listProjects();
+		expect(scopes).toEqual([PLANE_HOOKS_SCOPES.join(' ')]);
+		await plane?.findReleaseByExternalId('github-deploy', 'acme/api@1');
+		await plane?.updateReleaseChangelog('r1', '<p>x</p>');
+		await plane?.addReleaseWorkItems('r1', ['w1']);
+		await plane?.listProjects();
+		expect(scopes).toEqual([PLANE_HOOKS_SCOPES.join(' '), RELEASE_SCOPES.join(' ')]);
+		expect(calls).toEqual([
+			['/projects/', 'Bearer token-1'],
+			['/releases/', 'Bearer token-2'],
+			['/releases/r1/changelog/', 'Bearer token-2'],
+			['/releases/r1/work-items/', 'Bearer token-2'],
+			['/projects/', 'Bearer token-1'],
+		]);
+	});
+
+	test('Plane — приложение без прав на релизы: отказ в их токене не трогает остальные вызовы', async () => {
+		const fetch = async (url: string, init: RequestInit) => {
+			if (!url.endsWith('/auth/o/token/')) return Response.json([]);
+			return String(init.body).includes('releases')
+				? Response.json({ error: 'invalid_scope' }, { status: 400 })
+				: Response.json({ access_token: 'bot-token', expires_in: 36_000 });
+		};
+		const runtimes = createRuntimes(serviceConfigOf([tenantOf()]), {
+			store: new Store(':memory:'),
+			log: () => {},
+			fetch,
+		});
+		const plane = runtimes.tenants.get('acme')?.plane;
+		if (plane === undefined) throw new Error('no runtime');
+		await expect(plane.findReleaseByExternalId('github-deploy', 'acme/api@1')).rejects.toThrow(
+			'400',
+		);
+		expect(await plane.listProjects()).toEqual([]);
 	});
 
 	test('Plane — бот-токен устаревает по часам сервиса', async () => {

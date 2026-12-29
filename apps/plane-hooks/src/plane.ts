@@ -54,7 +54,7 @@ export type StateSummary = {
 export type ProjectSummary = { id: string; identifier: string };
 export type LinkSummary = { id: string; url: string };
 
-/** Scopes of the "plane-hooks" Plane App registration. Plane exposes no releases scope to Apps, so none is requested. */
+/** Scopes of the "plane-hooks" Plane App registration that every tenant grants. */
 export const PLANE_HOOKS_SCOPES: readonly string[] = [
 	'projects:read',
 	'projects.work_items:read',
@@ -66,6 +66,16 @@ export const PLANE_HOOKS_SCOPES: readonly string[] = [
 	'projects.states:read',
 	'projects.labels:read',
 	'projects.labels:write',
+];
+
+/**
+ * Scopes of the releases' own token. Plane refuses the whole token when the app was not granted one of its scopes, and an
+ * app registered before Plane v4.2 has none of these: apart, they cost such a tenant its releases and nothing else.
+ */
+export const RELEASE_SCOPES: readonly string[] = [
+	'releases:read',
+	'releases:write',
+	'releases.work_items:write',
 ];
 
 export type LabelSummary = { id: string; name: string };
@@ -130,9 +140,12 @@ export const RELEASE_ITEMS_MAX = 100;
 
 export class PlaneClient implements PlaneApi {
 	readonly #http: PlaneHttp;
+	readonly #releases: PlaneHttp;
 
-	constructor(http: PlaneHttp) {
+	/** `releases`: the calls to releases, under a token with RELEASE_SCOPES. */
+	constructor(http: PlaneHttp, releases: PlaneHttp = http) {
 		this.#http = http;
+		this.#releases = releases;
 	}
 
 	createWorkItem(projectId: string, item: NewWorkItem): Promise<Upsert> {
@@ -289,18 +302,18 @@ export class PlaneClient implements PlaneApi {
 		source: string,
 		externalId: string,
 	): Promise<{ id: string } | null> {
-		const found = (await this.#http.listAll(path`/releases/`)).find(
+		const found = (await this.#releases.listAll(path`/releases/`)).find(
 			(row) => row.external_source === source && row.external_id === externalId,
 		);
 		return found ? { id: str(found, 'id') } : null;
 	}
 
 	createRelease(release: NewRelease): Promise<Upsert> {
-		return this.#http.upsert(path`/releases/`, release);
+		return this.#releases.upsert(path`/releases/`, release);
 	}
 
 	async updateReleaseChangelog(releaseId: string, html: string): Promise<void> {
-		await this.#http.request('PATCH', path`/releases/${releaseId}/changelog/`, {
+		await this.#releases.request('PATCH', path`/releases/${releaseId}/changelog/`, {
 			body: { description_html: html },
 		});
 	}
@@ -312,7 +325,7 @@ export class PlaneClient implements PlaneApi {
 				`at most ${RELEASE_ITEMS_MAX} work items per attach call, got ${workItemIds.length}`,
 			);
 		}
-		await this.#http.request('POST', path`/releases/${releaseId}/work-items/`, {
+		await this.#releases.request('POST', path`/releases/${releaseId}/work-items/`, {
 			body: { work_item_ids: workItemIds },
 		});
 	}
