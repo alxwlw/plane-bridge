@@ -42,6 +42,10 @@ const MAX_NAME = 40;
 /** `{ [field]: name }` for the log, or nothing for a name that is too long. */
 const named = (field: string, name: string): Record<string, string> =>
 	name.length > MAX_NAME ? {} : { [field]: name };
+const eventNames = ({ event, action }: PlaneDelivery): Record<string, string> => ({
+	...named('on', event),
+	...named('action', action),
+});
 
 const FIELD = /^[a-z][a-z0-9_]{0,39}$/i;
 const MAX_FIELDS = 20;
@@ -163,19 +167,21 @@ export function planeWebhook<E extends { kind: string; eventKey: string }>(opts:
 		started: number,
 	): void {
 		deliveries.touch(tenant, now());
-		let delivery: PlaneDelivery;
+		let delivery: PlaneDelivery | undefined;
 		let event: E | null;
 		try {
 			delivery = toDelivery(tenant, headers, raw, body);
 			event = opts.parse(delivery);
 		} catch (error) {
 			if (!(error instanceof BadDelivery)) throw error;
-			rejected('bad_payload', { tenant, detail: error.message });
+			// Without a delivery the message itself names the shape of the body.
+			const seen =
+				delivery === undefined ? {} : { ...eventNames(delivery), data: shape(delivery.body.data) };
+			rejected('bad_payload', { tenant, detail: error.message, ...seen });
 			return;
 		}
 		if (event === null) {
-			const { event: on, action } = delivery;
-			log({ event: 'plane.ignored', tenant, ...named('on', on), ...named('action', action) });
+			log({ event: 'plane.ignored', tenant, ...eventNames(delivery) });
 			return;
 		}
 		if (!deliveries.claim(`plane:${tenant}:${event.eventKey}`, now())) {
