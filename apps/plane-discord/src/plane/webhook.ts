@@ -96,8 +96,8 @@ function snapshot(data: Obj): WorkItemSnapshot {
 }
 
 /**
- * Only the item and its new project: nothing else of the body is relied on. The key holds the delivery id, so
- * that the way back (A → B → A) is not taken for a repeat.
+ * Only the item and its new project: nothing else of the body is relied on. The key holds the delivery id (see
+ * `parsePlaneDelivery`).
  */
 function transferred({ tenant, body, id }: PlaneDelivery): PlaneEvent {
 	const data = obj(body, 'data', 'body');
@@ -115,7 +115,10 @@ function transferred({ tenant, body, id }: PlaneDelivery): PlaneEvent {
  * A verified delivery → event; null for what the service ignores (other entities, delete, archive).
  * The signed body is authoritative: the unsigned x-plane-event header is not consulted.
  * The event key comes from the content, not from x-plane-delivery or a body hash: Plane sends many
- * changes as two deliveries with different ids and bodies (design §10).
+ * changes as two deliveries with different ids and bodies (design §10). The exception is a transfer, keyed on
+ * the delivery id (x-plane-delivery, or a digest of the body without that header): the body carries nothing
+ * known that tells a second transfer to the same project (A → B → A → B) from a repeat, and two deliveries
+ * of one transfer only give two harmless events.
  */
 export function parsePlaneDelivery(delivery: PlaneDelivery): PlaneEvent | null {
 	const { tenant, event, action, body } = delivery;
