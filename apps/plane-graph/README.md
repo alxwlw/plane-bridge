@@ -15,7 +15,8 @@ What it does:
   transaction: a read that fails halfway leaves the old copy in place, logs `sync.failed` and is retried after
   10 minutes. A webhook delivery re-reads the one item it names, with its relations; repeats of one item in the queue
   are folded into one read. A work item transferred to another project is re-read from its new project, so it shows
-  its new key at once (the delivery of a transfer is recognised by an inferred sign: its body has not been seen).
+  its new key at once; if the copy does not know that project yet, the item is left out until the reconcile that this
+  read asks for (the delivery of a transfer is recognised by an inferred sign: its body has not been seen).
 - **An order graph.** Work items joined by «blocks» are laid out in waves: wave 0 can start now, wave 1 waits for
   wave 0, and so on. Cycles are reported, not hidden; tasks of one wave that share an area label (`area:<name>`)
   are flagged as not parallel.
