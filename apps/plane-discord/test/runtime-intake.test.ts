@@ -66,6 +66,13 @@ describe('read of a request', () => {
 		expect(calls).toEqual(['getWorkItem', 'getIntakeItem']);
 	});
 
+	test('by id alone it is not read: the 404 stays, and Intake is not asked', async () => {
+		const { rt, calls, project } = world();
+		const error = await failureOf(rt.readById(project, 'asked'));
+		expect(error.status).toBe(404);
+		expect(calls).toEqual(['getWorkItem']);
+	});
+
 	test('a declined one is read too', async () => {
 		const { rt, server, project } = world();
 		server.decide('asked', -1);

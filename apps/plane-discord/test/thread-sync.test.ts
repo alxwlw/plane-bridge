@@ -528,21 +528,77 @@ describe('перенос задачи без события', () => {
 		expect(w.plane.calls).toEqual(['getWorkItem', 'findCommentByExternalId', 'createComment']);
 	});
 
-	test('заявка без решения читается из Intake: обхода нет, комментарий в записанном проекте', async () => {
+	test.each([
+		['без скрытых меток', []],
+		['со скрытой меткой в проекте', [{ projectId: P_ENG, labelId: 'label-1' }]],
+	])(
+		'заявка без решения, %s → по id не видна нигде, комментарий в записанном проекте',
+		async (_name, hiddenLabels) => {
+			const w = setup();
+			w.tenant.createIn = 'intake';
+			w.tenant.hiddenLabels = hiddenLabels;
+			w.plane.server.projects.get(P_ENG)!.intake_view = true;
+			w.plane.server.items.delete(ITEM);
+			w.plane.server.addState({ id: 't', project: P_ENG, name: 'Triage', group: 'triage' });
+			w.plane.server.addRequest({ id: ITEM, project: P_ENG, name: 'Заявка', labels: [] });
+			await w.sync(message());
+			expect(postedTo(w)).toEqual([P_ENG]);
+			expect(w.logs).toEqual([done]);
+			// The walk over the three projects; the record of Intake only for the labels, after it.
+			expect(w.plane.calls).toEqual([
+				'getWorkItem',
+				'listProjects',
+				'getWorkItem',
+				'getWorkItem',
+				'getWorkItem',
+				...(hiddenLabels.length === 0 ? [] : ['getWorkItem', 'getIntakeItem']),
+				'findCommentByExternalId',
+				'createComment',
+			]);
+		},
+	);
+
+	test.each(['the record of the former project', 'a 403'] as const)(
+		'перенесена, а Intake прежнего проекта отвечает: %s → комментарий в новом проекте',
+		async (answer) => {
+			const w = setup();
+			w.tenant.createIn = 'intake';
+			const stale = await w.plane.getWorkItem(P_ENG, ITEM);
+			transfer(w, P_LAB);
+			w.plane.getIntakeItem = async () => {
+				if (answer === 'a 403') throw new PlaneApiError(403, 'GET', '/intake-issues/');
+				return { status: 'accepted', duplicateOf: null, item: stale };
+			};
+			await w.sync(message());
+			expect(postedTo(w)).toEqual([P_LAB]);
+			expect(w.plane.server.commentsOf(ITEM)).toHaveLength(1);
+			expect(w.logs).toEqual([moved, done]);
+		},
+	);
+
+	test('чтение в найденном проекте ответило 404 → ошибка наружу, Intake не спрошен, комментария нет', async () => {
 		const w = setup();
 		w.tenant.createIn = 'intake';
-		w.plane.server.projects.get(P_ENG)!.intake_view = true;
-		w.plane.server.items.delete(ITEM);
-		w.plane.server.addState({ id: 't', project: P_ENG, name: 'Triage', group: 'triage' });
-		w.plane.server.addRequest({ id: ITEM, project: P_ENG, name: 'Заявка' });
-		await w.sync(message());
-		expect(postedTo(w)).toEqual([P_ENG]);
-		expect(w.plane.calls).toEqual([
-			'getWorkItem',
-			'getIntakeItem',
-			'findCommentByExternalId',
-			'createComment',
-		]);
+		transfer(w, P_LAB);
+		const ask = w.plane.getWorkItem.bind(w.plane);
+		let shown = 0;
+		w.plane.getWorkItem = async (projectId, workItemId) => {
+			// The search is answered; the read that follows it is refused.
+			if (projectId === P_LAB && ++shown === 2) throw new PlaneApiError(404, 'GET', '/x/');
+			return ask(projectId, workItemId);
+		};
+		await expect(w.sync(message())).rejects.toMatchObject({ status: 404 });
+		expect(w.plane.calls).not.toContain('getIntakeItem');
+		expect(postedTo(w)).toEqual([]);
+	});
+
+	test('в архиве под скрытыми метками проекта → метки не прочесть, ошибка 404 наружу, комментария нет', async () => {
+		const w = setup();
+		w.tenant.hiddenLabels = [{ projectId: P_ENG, labelId: 'label-1' }];
+		archive(w.plane, ITEM);
+		await expect(w.sync(message({ content: SECRET_TEXT }))).rejects.toMatchObject({ status: 404 });
+		expect(postedTo(w)).toEqual([]);
+		expect(w.logs).toEqual([]);
 	});
 
 	test.each([403, 500])(

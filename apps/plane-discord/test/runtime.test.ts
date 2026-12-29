@@ -337,6 +337,13 @@ describe('what the server may not see', () => {
 		});
 	});
 
+	test('readById: скрытая метка — null, без неё задача', async () => {
+		const { rt } = seen();
+		const project = rt.project(A)!;
+		expect(await rt.readById(project, 'labelled')).toBeNull();
+		expect(await rt.readById(project, 'plain')).toMatchObject({ id: 'plain', projectId: A });
+	});
+
 	test('read и item: задачи, которой нет в Plane, — ошибка Plane: 403, архивная — 404', async () => {
 		const { rt, plane } = seen();
 		archive(plane, 'plain');

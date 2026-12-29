@@ -64,6 +64,8 @@ export type TenantRuntime = {
 	 * label; an item Plane does not have throws its 404, a deleted one its 403.
 	 */
 	read(project: VisibleProject, workItemId: string): Promise<SeenWorkItem | null>;
+	/** `read` without the Intake record: a request not accepted throws the 404. It says where an item is shown. */
+	readById(project: VisibleProject, workItemId: string): Promise<SeenWorkItem | null>;
 	/**
 	 * The Intake record of an item; an item that reads without one counts as accepted. null: no record and the item is
 	 * not readable either, or the item is hidden from this server.
@@ -142,10 +144,12 @@ export function createRuntime(
 	};
 	// The rule is asked at call time, of the tenant the runtime holds then.
 	const sight = () => sightOf(runtime.tenant);
+	const readById = async (project: VisibleProject, workItemId: string) =>
+		sight().item(await plane.getWorkItem(project.projectId, workItemId));
 	// Plane does not show the work item of a request by id until it is accepted: the Intake record carries it.
 	const read = async (project: VisibleProject, workItemId: string) => {
 		try {
-			return sight().item(await plane.getWorkItem(project.projectId, workItemId));
+			return await readById(project, workItemId);
 		} catch (error) {
 			if (!(error instanceof PlaneApiError) || error.status !== 404) throw error;
 			if (!usesIntake(runtime.tenant)) throw error;
@@ -166,6 +170,7 @@ export function createRuntime(
 			return sight().item({ id: workItemId, projectId: project.projectId, labels: null });
 		},
 		read,
+		readById,
 		async request(project, workItemId) {
 			const found = await plane.getIntakeItem(project.projectId, workItemId);
 			if (found !== null) {
@@ -192,8 +197,9 @@ export function createRuntime(
 				try {
 					await plane.getWorkItem(project.id, workItemId);
 				} catch (error) {
-					// The project is one the bot has just been listed, so a refusal speaks of the item, not of the project: Plane
-					// answers 403 for one the project never had, 404 for one transferred out of it.
+					// The projects are those Plane listed to the bot, up to ten minutes ago (`CACHE_TTL_MS`), so a refusal is
+					// taken to speak of the item: Plane answers 403 for one the project never had, 404 for one transferred out
+					// of it.
 					if (error instanceof PlaneApiError && (error.status === 404 || error.status === 403))
 						continue;
 					throw error;

@@ -29,7 +29,8 @@ export function createThreadSync(deps: {
 	/**
 	 * The item to comment on, in the project that holds it now; null: hidden from this server. It is read first because
 	 * Plane answers 201 to a comment posted through a former project and does not list it on the item: after a transfer
-	 * whose event was lost the text would be lost too.
+	 * whose event was lost the text would be lost too. Where it is now is asked by id alone: what Plane answers for the
+	 * Intake record of a transferred item is not measured.
 	 */
 	async function target(
 		rt: TenantRuntime,
@@ -39,7 +40,7 @@ export function createThreadSync(deps: {
 		const project = rt.project(recorded);
 		if (project === null) return null;
 		try {
-			return await rt.read(project, workItemId);
+			return await rt.readById(project, workItemId);
 		} catch (error) {
 			if (!(error instanceof PlaneApiError) || error.status !== 404) throw error;
 		}
@@ -50,7 +51,7 @@ export function createThreadSync(deps: {
 		const threads = links.moved(tenant, workItemId, found);
 		if (threads > 0) log({ event: 'thread.moved', tenant, item: workItemId, threads });
 		const next = rt.project(found);
-		return next === null ? null : rt.read(next, workItemId);
+		return next === null ? null : rt.readById(next, workItemId);
 	}
 
 	return async (message) => {
