@@ -259,9 +259,12 @@ describe('a transferred work item', () => {
 	])(
 		'its event lost, the former project answering %i: "To Plane" on its sticker, %s',
 		async (answer, _name, result, made) => {
-			const { w } = await converted();
+			// A sticker converted before, and nothing has read its item since: that is what a former project answers 403.
+			const w = withSecondProject();
+			seedItem(w.plane, 'w1');
+			w.store.putSource('acme', BOARD, '101', { workItemId: 'w1', projectId: 'p1', key: 'LAB-7' });
+			if (answer === 404) w.plane.server.noteRead('w1');
 			w.plane.server.transfer('w1', 'p2');
-			if (answer === 403) w.plane.failNext('getWorkItem', new PlaneApiError(403, 'GET', '/x/'));
 
 			const res = await w.call('POST', '/miro/api/convert', {
 				body: { boardId: BOARD, projectId: 'p1', author: 'Ann', itemIds: ['101'] },
