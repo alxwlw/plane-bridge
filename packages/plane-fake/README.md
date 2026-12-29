@@ -47,6 +47,10 @@ server.addComment({ issue: item.id, comment_html: '<p>hello</p>' });
   are `history`, `collections` and `pages`. `addItem` writes the first record of its history itself. A comment through
   the route and `move(id, stateId)`, which the PATCH of a state calls, move `last_activity_at`; `move` also writes a
   record. `addComment` and a change of a row do not.
+- `transfer(id, projectId)` moves a work item to another project: it takes the next number there, the state and labels of
+  the same names, and its comments and links; an unknown work item or project throws. The projects it left answer as
+  «What a test meets» says, and `wasIn(id, projectId)` names them. Module membership and a record of Intake are not
+  touched.
 - `addRequest` adds a request of Intake: a work item in the triage state and its record in `server.intakes`, by the id of
   the work item. `decide(id, status, duplicateTo?)` decides it with Plane's number (1 accepted, -1 declined, 2
   duplicate, 0 snoozed for 30 days). `duplicateTo` is an ordinary work item: another request throws, as a live Plane
@@ -58,7 +62,8 @@ server.addComment({ issue: item.id, comment_html: '<p>hello</p>' });
 - `archive(id)` archives a work item as the route does, whatever its state; a work item the server does not have
   throws.
 - `createdItems` and `createdComments` are copies of what came through POST, in order; `commentsOf(id)` and
-  `linksOf(id)` give the rows of one work item; `activities` holds the answers of agent runs, not the history.
+  `linksOf(id)` give the rows of one work item in its current project, or in the one named as a second argument, and all
+  its rows once it is not on the server; `activities` holds the answers of agent runs, not the history.
 - A project id in `forbidden` stands for one the bot is not a member of: every route under it, and a read by the key
   of its work item, answer 403. The list of projects and the search still show it and its work items.
 - Two clients over the same data, such as two services of one workspace, are two `FakePlane` over one `PlaneServer`.
@@ -76,8 +81,12 @@ helpers as functions outside the class, or as fields.
 - A read of a collection the server does not have, of its members, and a page made in one answer 403. A bot outside a
   private collection is told 404 by a live Plane; the fake has one caller and does not.
 - A route under a project the server does not have answers 403. So does a route under a work item the project does not
-  have: an unknown one, a deleted one, one of another project. A read by the key of an unknown or a deleted work item
-  is 404.
+  have: an unknown one, a deleted one, one of another project it was never in. A read by the key of an unknown or a
+  deleted work item is 404.
+- Through a project a work item was transferred out of, the lists of its comments and links answer 200 with what did not
+  go with it, and a new comment is 201 and is listed there only; every other route under it is 404, and so is its old
+  key. Its request of Intake is 404 through both projects. Measured by hand: the read and the edit of the item, the new
+  comment, the two lists and the old key; the rest is not measured.
 - A label on the POST of a work item, or a state on its PATCH, that the project does not have is 400 and nothing is
   written. The work items of a module the project does not have are an empty page (both not recorded).
 - The work item of a request that is not accepted is not shown by id (404), takes no edit, and is not in a list or in

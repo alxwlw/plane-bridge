@@ -92,6 +92,18 @@ describe('Intake', () => {
 		});
 	});
 
+	test('a request transferred out of its project is in the Intake of neither', async () => {
+		const server = seeded();
+		server.addProject({ id: 'q', identifier: 'OPS', intake_view: true });
+		const { id } = server.addRequest({ project: 'p', name: 'asked' });
+		server.decide(id, 1);
+		server.transfer(id, 'q');
+		const http = server.http();
+		expect(await refused(http.request('GET', request(id)))).toBe(404);
+		const there = path`/projects/q/intake-issues/${id}/`;
+		expect(await refused(http.request('GET', there))).toBe(404);
+	});
+
 	test('the triage state of a request is not among the states of the project', async () => {
 		const server = seeded();
 		server.addRequest({ project: 'p', name: 'asked' });

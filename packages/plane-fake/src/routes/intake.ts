@@ -57,10 +57,13 @@ export const intakeRoutes: Route[] = [
 			// A request that is not there is 404: recorded in 'a request is filed into Intake'.
 			// Not recorded: so is one of a project without Intake, and one whose snooze has run out
 			// (views/intake.py:261-272,301).
+			// Not recorded: so is one whose work item was transferred out of its project, through that project and through the
+			// new one, which has no record of it (nobody measured it).
 			if (
 				row === undefined ||
 				item === undefined ||
 				row.project !== params.project ||
+				item.project !== params.project ||
 				!server.projects.get(params.project)?.intake_view ||
 				(row.snoozed_till !== null && Date.parse(row.snoozed_till) < Date.now())
 			)

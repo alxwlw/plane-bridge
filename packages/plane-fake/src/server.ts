@@ -236,7 +236,8 @@ export class PlaneServer {
 	 * Not recorded, and nobody measured it: the state is that of the same name, else the default one, else the first; a
 	 * label stays as the one of the same name, else is dropped; `updated_at` and `last_activity_at` move; the record has
 	 * no old or new value, and earlier records keep their project; a comment posted through a former project stays
-	 * in it.
+	 * in it; module membership is not touched, so it is listed in a module of a former project again after a transfer
+	 * back.
 	 */
 	transfer(workItemId: string, projectId: string): void {
 		const item = this.items.get(workItemId);

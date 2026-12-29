@@ -291,6 +291,7 @@ describe('PlaneServer', () => {
 		const { server, http, status } = twoProjects();
 		server.transfer('w1', 'q');
 		server.transfer('w1', 'p');
+		expect([server.wasIn('w1', 'p'), server.wasIn('w1', 'q')]).toEqual([false, true]);
 		const read = await http.request('GET', path`/projects/p/work-items/w1/`);
 		expect(read.body).toMatchObject({ project: 'p', sequence_id: 4 });
 		expect(await status('GET', path`/projects/q/work-items/w1/`)).toBe(404);
