@@ -7,6 +7,7 @@ import { Database } from 'bun:sqlite';
 
 import type { Tenant } from '../src/config.ts';
 import type { GatewayMessage } from '../src/discord/gateway.ts';
+import { DiscordApiError } from '../src/discord/rest.ts';
 import { createRuntime } from '../src/runtime.ts';
 import { ThreadLinks } from '../src/thread-links.ts';
 import { createThreadSync } from '../src/thread-sync.ts';
@@ -563,5 +564,20 @@ describe('перенос задачи без события', () => {
 		await expect(w.sync(message())).rejects.toBe(foreign);
 		expect(postedTo(w)).toEqual([]);
 		expect(w.plane.calls).toEqual(['getWorkItem']);
+	});
+
+	test('тред отвязан, пока искали задачу → thread.moved не пишется, комментарий доходит', async () => {
+		const w = setup();
+		transfer(w, P_LAB);
+		const ask = w.plane.getWorkItem.bind(w.plane);
+		w.plane.getWorkItem = async (projectId, workItemId) => {
+			const link = w.links.incoming(message());
+			if (link !== null)
+				w.links.dropIfGone(link, new DiscordApiError(400, 'GET', '/channels/:id', 10003));
+			return ask(projectId, workItemId);
+		};
+		await w.sync(message());
+		expect(postedTo(w)).toEqual([P_LAB]);
+		expect(w.logs).toEqual([done]);
 	});
 });
