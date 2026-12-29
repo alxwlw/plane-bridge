@@ -555,4 +555,13 @@ describe('перенос задачи без события', () => {
 			expect(w.logs).toEqual([]);
 		},
 	);
+
+	test('404 не от Plane → ошибка наружу, обхода нет', async () => {
+		const w = setup();
+		const foreign = Object.assign(new Error('not plane'), { status: 404 });
+		w.plane.failNext('getWorkItem', foreign);
+		await expect(w.sync(message())).rejects.toBe(foreign);
+		expect(postedTo(w)).toEqual([]);
+		expect(w.plane.calls).toEqual(['getWorkItem']);
+	});
 });
