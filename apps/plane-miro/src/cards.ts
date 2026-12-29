@@ -254,6 +254,16 @@ export class Cards {
 		);
 	}
 
+	/**
+	 * The item now lives in another project: every card of it records that one. Returns how many cards there are.
+	 * Asks Miro nothing.
+	 */
+	moved(tenant: string, workItemId: string, projectId: string): number {
+		return this.#db
+			.query('UPDATE cards SET project_id = ? WHERE tenant = ? AND work_item_id = ?')
+			.run(projectId, tenant, workItemId).changes;
+	}
+
 	/** Whose card it is; null: not a card of the tenant. */
 	owner(
 		tenant: string,

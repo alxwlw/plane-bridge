@@ -21,6 +21,13 @@ What it does:
   "To Plane" on its sticker again (while the tenant keeps the sticker), or a new link to the board in the work
   item, puts a new one. The link to the deleted card and its Embed block stay in the work item; the link still
   opens the board.
+- **A work item transferred to another project** keeps its cards: they show the new key, and "To Plane" on its
+  sticker again finds the same work item. Into a hidden project, its cards turn `disabled` and are forgotten,
+  as for a deleted work item, and nothing else of it is sent to Miro. When the new project does not show the
+  work item (archived there, say), or the bot is not in that project, the cards stay as they are. A transfer
+  whose event never arrives leaves the former project on record: the next change of the title, state or
+  assignees brings the new key to the cards, but the panel does not show their work item, and "To Plane" on a
+  sticker of it makes a second one.
 - **A Miro link in a comment or in "Links"** puts the work item's card on that board, if the board belongs to the
   tenant's Miro team; a board of another team gets nothing (`link.board_other_team` in the log). If the work item
   already has a card there, that card is brought up to date and no second one is put.

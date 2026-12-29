@@ -295,3 +295,67 @@ describe('parsePlaneDelivery: враждебные тела', () => {
 		expect(() => parseRaw(new Headers(), 'not json')).toThrow(BadDelivery);
 	});
 });
+
+/** A delivery of its own: `x-plane-delivery` is what tells two transfers apart. */
+const delivered = (body: unknown, delivery: string) =>
+	parseRaw(new Headers({ 'x-plane-delivery': delivery }), JSON.stringify(body));
+
+describe('parsePlaneDelivery: a work item transferred to another project', () => {
+	const data = { id: 'w1', project: 'p2' };
+	const transferred = { event: 'issue', action: 'transferred', data };
+	const updatedProject = {
+		event: 'issue',
+		action: 'updated',
+		activity: { field: 'project' },
+		data,
+	};
+	const moved = (delivery: string): PlaneEvent => ({
+		kind: 'workitem.transferred',
+		tenant: 'initech',
+		eventKey: `issue.transferred:w1:${delivery}`,
+		workItemId: 'w1',
+		projectId: 'p2',
+	});
+
+	test.each([
+		['action transferred, no activity', transferred],
+		['action transferred, activity null', { ...transferred, activity: null }],
+		['action transferred, activity a string', { ...transferred, activity: 'moved' }],
+		['action transferred, unknown activity fields', { ...transferred, activity: { field: 5 } }],
+		['action updated, field project', updatedProject],
+	])('%s', (_, body) => {
+		expect(delivered(body, 'd1')).toEqual(moved('d1'));
+	});
+
+	test('two deliveries have two keys: a way back is not a repeat of the way there', () => {
+		expect(delivered(transferred, 'd1')).toEqual(moved('d1'));
+		expect(delivered(transferred, 'd2')).toEqual(moved('d2'));
+	});
+
+	test.each([
+		['no data', { event: 'issue', action: 'transferred' }, 'body.data is not an object'],
+		['no data.id', { ...transferred, data: { project: 'p2' } }, 'data.id is not a string'],
+		['no data.project', { ...transferred, data: { id: 'w1' } }, 'data.project is not a string'],
+		[
+			'data.project not a string',
+			{ ...transferred, data: { id: 'w1', project: { id: 'p2' } } },
+			'data.project is not a string',
+		],
+		[
+			'updated without data.project',
+			{ ...updatedProject, data: { id: 'w1' } },
+			'data.project is not a string',
+		],
+	])('%s → BadDelivery', (_, body, message) => {
+		expect(() => delivered(body, 'd1')).toThrow(BadDelivery);
+		expect(() => delivered(body, 'd1')).toThrow(message);
+	});
+
+	test('the sign holds for work items and for updated or transferred only', () => {
+		expect(delivered({ ...transferred, event: 'issue_comment' }, 'd1')).toBeNull();
+		expect(delivered({ ...updatedProject, event: 'issue_comment' }, 'd1')).toBeNull();
+		// a `created` delivery with field "project" is not a transfer
+		expect(delivered({ ...updatedProject, action: 'created' }, 'd1')).toBeNull();
+		expect(delivered({ ...updatedProject, action: 'deleted' }, 'd1')).toBeNull();
+	});
+});

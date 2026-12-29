@@ -351,3 +351,22 @@ describe('owner', () => {
 		expect(w.store.cards.owner('acme', BOARD, '999')).toBeNull();
 	});
 });
+
+describe('Cards.moved', () => {
+	test('records the new project for every card of the item, not of another item, and counts them', async () => {
+		const { w, first, second } = await setup();
+		seedItem(w.plane, 'w2', { sequenceId: 8 });
+		const other = await placed(w, 'w2', BOARD);
+
+		expect(w.store.cards.moved('beta', 'w1', 'p2')).toBe(0);
+		expect(w.store.cards.owner('acme', BOARD, first)?.projectId).toBe('p1');
+		expect(w.store.cards.moved('acme', 'w1', 'p2')).toBe(2);
+		expect(w.store.cards.owner('acme', BOARD, first)).toEqual({
+			workItemId: 'w1',
+			projectId: 'p2',
+		});
+		expect(w.store.cards.owner('acme', BOARD2, second)?.projectId).toBe('p2');
+		expect(w.store.cards.owner('acme', BOARD, other)?.projectId).toBe('p1');
+		expect(w.miro.calls).toEqual([]);
+	});
+});
