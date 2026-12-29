@@ -43,8 +43,8 @@ const BEARER = /^Bearer (\S+)$/;
 
 /**
  * A work item transferred to another project: its cards and stickers record the new project, and the cards show
- * the new key. Safe to run again. The project is recorded, with no key, before Plane is asked: a sticker left on
- * the former project would read its item as deleted there, and "To Plane" would make a twin.
+ * the new key. Safe to run again. The project is recorded, with no key, before Plane is asked: for a sticker left
+ * on the former project "To Plane" would fail (Plane answers 403 there), or make a twin while it still answers 404.
  */
 export async function handleTransferred(
 	rt: TenantRuntime,

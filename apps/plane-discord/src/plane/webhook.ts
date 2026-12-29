@@ -141,7 +141,8 @@ export function parsePlaneDelivery(delivery: PlaneDelivery): PlaneEvent | null {
 		};
 	}
 	if (event !== 'issue' && event !== 'issue_comment') return null;
-	// The sign of a transfer (here and the `updated` form below) is inferred: the body has not been seen.
+	// The sign of a transfer (here and the `updated` form below) is inferred. A transfer is recognised on a live v4.2.1
+	// (2026-12-29); which of the two forms its body has is not known.
 	if (event === 'issue' && action === 'transferred') return transferred(delivery);
 	if (action !== 'created' && action !== 'updated') return null;
 	const activity = obj(body, 'activity', 'body');

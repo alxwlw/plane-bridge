@@ -157,7 +157,9 @@ export const itemRoutes: Route[] = [
 		handle: (context) => {
 			const item = itemOf(context);
 			if (inTriage(context.server, item)) throw new Refused(404);
-			return ok(detail(context.server, item));
+			const body = detail(context.server, item);
+			context.server.noteRead(item.id);
+			return ok(body);
 		},
 	},
 	{

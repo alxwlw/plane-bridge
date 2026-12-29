@@ -27,7 +27,9 @@ What it does:
   work item (archived there, say), or the bot is not in that project, the cards stay as they are. A transfer
   whose event never arrives leaves the former project on record: the next change of the title, state or
   assignees brings the new key to the cards, but the panel shows their work item only after a Miro link is added
-  to it (the next point), and "To Plane" on a sticker of it makes a second one.
+  to it (the next point), and "To Plane" on a sticker of it fails: Plane answers 403 through the former project.
+  For a few minutes after the service had read the work item there Plane answers 404 instead, and "To Plane" then
+  makes a second one.
 - **A Miro link in a comment or in "Links"** puts the work item's card on that board, if the board belongs to the
   tenant's Miro team; a board of another team gets nothing (`link.board_other_team` in the log). If the work item
   already has a card there, that card is brought up to date and no second one is put.

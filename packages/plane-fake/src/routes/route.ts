@@ -86,9 +86,8 @@ export const person = ({ is_bot: _bot, ...row }: MemberRow) => ({ ...row, avatar
 export const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 
 /**
- * The work item of the path, for a route that answers through a former project of it too: the lists of its comments and
- * links, which hold what was not taken along, and a new comment, which is 201 there and stays there.
- * Not recorded: that they answer (measured by hand on Commercial v4.2.1, 2026-12-29).
+ * The work item of the path, for a new comment, which is 201 through a former project of it too and stays there.
+ * Not recorded: that it is (measured by hand on Commercial v4.2.1, 2026-12-29).
  * One the project never had is 403 as in `itemOf`.
  */
 export function itemThrough({ server, params }: Context): ItemRow {
@@ -102,9 +101,24 @@ export function itemThrough({ server, params }: Context): ItemRow {
 }
 
 /**
- * The work item of the path. One transferred out of the project is 404.
- * Not recorded: that for its read and edit (measured by hand on Commercial v4.2.1, 2026-12-29); the same on every other
- * route that comes here is taken from those two, and nobody measured it.
+ * The work item of the path, for the lists of its comments and links. A project it was transferred out of is 403, unless
+ * it had read the item by id before: then the lists answer 200 with what was not taken along.
+ * Not recorded: both (measured by hand on Commercial v4.2.1, 2026-12-29). A live Plane kept answering 200 for about
+ * five minutes counted from that read and then 403; the fake has no such limit.
+ */
+export function listedThrough(context: Context): ItemRow {
+	const item = itemThrough(context);
+	const { project } = context.params;
+	if (item.project !== project && !context.server.readBefore(item.id, project))
+		throw new Refused(403);
+	return item;
+}
+
+/**
+ * The work item of the path. Through a project it was transferred out of it is 403, or 404 when that project had read
+ * it by id before (see `listedThrough`).
+ * Not recorded: that for its read (measured by hand on Commercial v4.2.1, 2026-12-29); the same on every other route
+ * that comes here is taken from the read, and nobody measured it (its edit was seen only as 404).
  * One the project does not have is 403, whether another project has it, it is deleted or none
  * does (recorded in 'an unknown, an archived and a deleted work item are not shown by id'), and so are its comments
  * (recorded in 'an unknown work item has no list of comments') and an edit of it (recorded in 'the description of a work
@@ -115,7 +129,7 @@ export function itemThrough({ server, params }: Context): ItemRow {
  * which keeps an archived one).
  */
 export function itemOf(context: Context): ItemRow {
-	const item = itemThrough(context);
+	const item = listedThrough(context);
 	if (item.project !== context.params.project) throw new Refused(404);
 	return item;
 }

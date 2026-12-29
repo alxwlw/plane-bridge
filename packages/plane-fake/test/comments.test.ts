@@ -155,6 +155,8 @@ describe('comments and links', () => {
 		const { server, http, a, comments } = seeded();
 		server.addComment({ id: 'before', issue: a.id });
 		server.addLink({ id: 'link', issue: a.id, url: 'https://example.com/1' });
+		// Read before it leaves, so that the lists of the former project answer.
+		await http.request('GET', path`/projects/p/work-items/${a.id}/`);
 		server.transfer(a.id, 'q');
 		const [old, now] = [comments('p', a.id), comments('q', a.id)];
 		const posted = await http.request('POST', old, { body: { comment_html: '<p>late</p>' } });
@@ -178,6 +180,18 @@ describe('comments and links', () => {
 		server.items.delete(a.id);
 		expect(server.commentsOf(a.id).map((row) => row.project)).toEqual(['q', 'p']);
 		expect(server.linksOf(a.id).map((row) => row.id)).toEqual(['link']);
+	});
+
+	test('a comment posted through a former project is on the item after a transfer back to it', async () => {
+		const { server, http, a, comments } = seeded();
+		server.transfer(a.id, 'q');
+		const posted = await http.request('POST', comments('p', a.id), {
+			body: { comment_html: '<p>late</p>' },
+		});
+		expect(posted.status).toBe(201);
+		expect(server.commentsOf(a.id)).toEqual([]);
+		server.transfer(a.id, 'p');
+		expect(server.commentsOf(a.id).map((row) => row.comment_html)).toEqual(['<p>late</p>']);
 	});
 
 	test('a comment external_id is unique in the project the comment is posted through', async () => {

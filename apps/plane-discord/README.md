@@ -59,15 +59,18 @@ Phases 1 to 3 (this version; a bound thread and its work item are synced both wa
   A work item transferred to another project keeps its threads, and nothing is posted about the transfer; a forum post
   keeps the former key in its title. Plane's event about it records the new project at once (`thread.moved`). Should the
   event be lost, the next message finds the item: before a comment the bot reads it in the recorded project, and when
-  Plane does not show it there, looks for it in the other projects and records the one that shows it. An item no project
-  shows (an archived one, a request not yet accepted) keeps the recorded project, and its comment goes through it; where
-  that project is named in `hiddenLabels` and the labels cannot be read, the message is dropped. A transfer into a
+  Plane answers that read 403 or 404, looks for it in the other projects and records the one that shows it. A former
+  project of the item answers 403, or 404 for a few minutes after it had read the item. An item no project shows (an
+  archived one, a request not yet accepted) keeps the recorded project, and its comment goes through it; where that
+  project is named in `hiddenLabels` and the labels cannot be read, the message is dropped. So is the message of a
+  deleted item, and of one in a project the bot lost access to: Plane refuses the comment with 403. A transfer into a
   project this server does not see, or under a hidden label there, ends the exchange both ways; if the event of a
   transfer back is lost, `/plane-link KEY` binds the thread again.
   After a lost event a message is still lost while the bot cannot find the item: the app is not a member of the new
   project, the item was archived or is a request not yet accepted, or an earlier answer still counts (the list of
-  projects and a search that found nothing are each kept for ten minutes). Plane takes a comment through the former
-  project and does not show it on the item.
+  projects and a search that found nothing are each kept for ten minutes). A former project that answers 403 refuses
+  the bot's look at its comments, and the message is dropped. While it still answers 404 for the item, the comment goes
+  through it: Plane takes it and does not show it on the item.
 
 Hidden projects (`hiddenProjects`) are hidden completely: no channel topics, no DMs, no forwarded mentions;
 `Create Plane work item` is refused in their channels and never lists them, and their keys are answered like
@@ -88,10 +91,10 @@ and "Create Plane work item" answer as for a missing item, a message in its old 
 mention gets the neutral answer. The labels at the time an event is handled decide, not the ones the item was created
 with. The price is one more request to Plane for each event of a project named in `hiddenLabels` (the bot's own changes
 are skipped before the label is read). A message in a bound thread costs that read whatever the labels, and after a 404
-the listed projects are read one by one, at most once in ten minutes for an item none of them shows. When a request
+or a 403 the listed projects are read one by one, at most once in ten minutes for an item none of them shows. When a request
 fails, nothing is sent to Discord and no comment is written. The work is retried only after no answer, a 429 or a 5xx,
-three times (after 1, 5 and 30 seconds), and then dropped; any other failure drops it at once, save the 404 of a
-message's first read and the 403s and 404s of the search it starts. A mention for which Plane refuses that request with
+three times (after 1, 5 and 30 seconds), and then dropped; any other failure drops it at once, save the 403 or 404 of a
+message's first read, which starts a search for the item, and the 403s and 404s of that search. A mention for which Plane refuses that request with
 a 4xx other than 429 (a 403, a 404) still gets the neutral answer.
 
 ## Compatibility

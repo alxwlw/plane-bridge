@@ -43,18 +43,30 @@ describe('перенос задачи без события', () => {
 			{ tenant: 'initech', workItemId: ITEM, channelId: PARENT, threadId: THREAD },
 		);
 	const postedTo = (w: World) => w.plane.server.createdComments.map((c) => c.project);
+	/**
+	 * What the former project answers the first read with: 403, and 404 when it had read the item shortly before the
+	 * transfer (measured on a live Plane).
+	 */
+	const ANSWERS = [403, 404] as const;
 	/** A transfer the service heard nothing of. */
-	const transfer = (w: World, project: string, id = ITEM) => {
+	const transfer = (w: World, project: string, id = ITEM, answer: 403 | 404 = 403) => {
 		w.plane.server.addState({ id: `s-${project}`, project, name: 'Todo', group: 'unstarted' });
+		if (answer === 404) w.plane.server.noteRead(id);
 		w.plane.server.transfer(id, project);
 	};
 
-	test.each(['project', 'intake'] as const)(
-		'задача перенесена → комментарий в новом проекте, он записан за тредом (createIn %s)',
-		async (createIn) => {
+	test.each([
+		['project', 403],
+		['project', 404],
+		['intake', 403],
+		['intake', 404],
+	] as const)(
+		'задача перенесена → комментарий в новом проекте, он записан за тредом (createIn %s, %i)',
+		async (createIn, answer) => {
 			const w = setup();
 			w.tenant.createIn = createIn;
-			transfer(w, P_LAB);
+			transfer(w, P_LAB, ITEM, answer);
+			await expect(w.plane.getWorkItem(P_ENG, ITEM)).rejects.toMatchObject({ status: answer });
 			await w.sync(message());
 			expect(postedTo(w)).toEqual([P_LAB]);
 			expect(w.plane.server.commentsOf(ITEM)).toHaveLength(1);
@@ -63,48 +75,57 @@ describe('перенос задачи без события', () => {
 		},
 	);
 
-	test('перенесена → новый проект записан и за сообщением, из которого задача, и за её заявкой', async () => {
-		const w = setup();
-		w.store.putDiscordItem('initech', 'msg-1', P_ENG, ITEM);
-		w.store.intakeRequests.file(
-			{
-				tenant: 'initech',
-				workItemId: ITEM,
-				projectId: P_ENG,
-				channelId: PARENT,
-				messageId: 'msg-1',
-			},
-			1,
-		);
-		transfer(w, P_LAB);
-		await w.sync(message());
-		expect(await recorded(w)).toBe(P_LAB);
-		expect(w.store.getDiscordItem('initech', 'msg-1')?.projectId).toBe(P_LAB);
-		expect(w.store.intakeRequests.due('initech', 5).map((r) => r.projectId)).toEqual([P_LAB]);
-	});
+	test.each(ANSWERS)(
+		'перенесена (%i) → новый проект записан и за сообщением, из которого задача, и за её заявкой',
+		async (answer) => {
+			const w = setup();
+			w.store.putDiscordItem('initech', 'msg-1', P_ENG, ITEM);
+			w.store.intakeRequests.file(
+				{
+					tenant: 'initech',
+					workItemId: ITEM,
+					projectId: P_ENG,
+					channelId: PARENT,
+					messageId: 'msg-1',
+				},
+				1,
+			);
+			transfer(w, P_LAB, ITEM, answer);
+			await w.sync(message());
+			expect(await recorded(w)).toBe(P_LAB);
+			expect(w.store.getDiscordItem('initech', 'msg-1')?.projectId).toBe(P_LAB);
+			expect(w.store.intakeRequests.due('initech', 5).map((r) => r.projectId)).toEqual([P_LAB]);
+		},
+	);
 
-	test('перенесена в скрытый проект → комментария нет нигде, следующее сообщение Plane не спрашивает', async () => {
-		const w = setup();
-		transfer(w, P_HIDDEN);
-		await w.sync(message({ content: SECRET_TEXT }));
-		expect(postedTo(w)).toEqual([]);
-		expect(await recorded(w)).toBe(P_HIDDEN);
-		expect(w.logs).toEqual([moved, skipped]);
-		w.plane.calls.length = 0;
-		await w.sync(message({ content: SECRET_TEXT }));
-		expect(w.plane.calls).toEqual([]);
-		expect(postedTo(w)).toEqual([]);
-	});
+	test.each(ANSWERS)(
+		'перенесена в скрытый проект (%i) → комментария нет нигде, следующее сообщение Plane не спрашивает',
+		async (answer) => {
+			const w = setup();
+			transfer(w, P_HIDDEN, ITEM, answer);
+			await w.sync(message({ content: SECRET_TEXT }));
+			expect(postedTo(w)).toEqual([]);
+			expect(await recorded(w)).toBe(P_HIDDEN);
+			expect(w.logs).toEqual([moved, skipped]);
+			w.plane.calls.length = 0;
+			await w.sync(message({ content: SECRET_TEXT }));
+			expect(w.plane.calls).toEqual([]);
+			expect(postedTo(w)).toEqual([]);
+		},
+	);
 
-	test('перенесена под скрытую метку нового проекта → комментария нет нигде', async () => {
-		const w = setup();
-		w.tenant.hiddenLabels = [{ projectId: P_LAB, labelId: 'label-1' }];
-		transfer(w, P_LAB);
-		w.plane.server.items.get(ITEM)!.labels = ['label-1'];
-		await w.sync(message({ content: SECRET_TEXT }));
-		expect(postedTo(w)).toEqual([]);
-		expect(w.logs).toEqual([moved, skipped]);
-	});
+	test.each(ANSWERS)(
+		'перенесена под скрытую метку нового проекта (%i) → комментария нет нигде',
+		async (answer) => {
+			const w = setup();
+			w.tenant.hiddenLabels = [{ projectId: P_LAB, labelId: 'label-1' }];
+			transfer(w, P_LAB, ITEM, answer);
+			w.plane.server.items.get(ITEM)!.labels = ['label-1'];
+			await w.sync(message({ content: SECRET_TEXT }));
+			expect(postedTo(w)).toEqual([]);
+			expect(w.logs).toEqual([moved, skipped]);
+		},
+	);
 
 	test('в архиве (404, обход не находит) → комментарий через записанный проект', async () => {
 		const w = setup();
@@ -115,9 +136,9 @@ describe('перенос задачи без события', () => {
 		expect(w.logs).toEqual([done]);
 	});
 
-	test('404, а обход называет записанный проект → это не перенос', async () => {
+	test.each(ANSWERS)('%i, а обход называет записанный проект → это не перенос', async (answer) => {
 		const w = setup();
-		w.plane.failNext('getWorkItem', new PlaneApiError(404, 'GET', '/x/'));
+		w.plane.failNext('getWorkItem', new PlaneApiError(answer, 'GET', '/x/'));
 		await w.sync(message());
 		expect(postedTo(w)).toEqual([P_ENG]);
 		expect(w.logs).toEqual([done]);
@@ -164,13 +185,20 @@ describe('перенос задачи без события', () => {
 		},
 	);
 
-	test.each(['the record of the former project', 'a 403'] as const)(
-		'перенесена, а Intake прежнего проекта отвечает: %s → комментарий в новом проекте',
-		async (answer) => {
+	test.each([
+		['the record of the former project', 403],
+		['the record of the former project', 404],
+		['a 403', 403],
+		['a 403', 404],
+	] as const)(
+		'перенесена, а Intake прежнего проекта отвечает: %s → комментарий в новом проекте (%i)',
+		async (answer, former) => {
 			const w = setup();
 			w.tenant.createIn = 'intake';
-			const stale = await w.plane.getWorkItem(P_ENG, ITEM);
-			transfer(w, P_LAB);
+			// From a world of its own: a read in this one would make its former project answer 404.
+			const stale = await setup().plane.getWorkItem(P_ENG, ITEM);
+			transfer(w, P_LAB, ITEM, former);
+			await expect(w.plane.getWorkItem(P_ENG, ITEM)).rejects.toMatchObject({ status: former });
 			w.plane.getIntakeItem = async () => {
 				if (answer === 'a 403') throw new PlaneApiError(403, 'GET', '/intake-issues/');
 				return { status: 'accepted', duplicateOf: null, item: stale };
@@ -207,7 +235,46 @@ describe('перенос задачи без события', () => {
 		expect(w.logs).toEqual([]);
 	});
 
-	test.each([403, 500])(
+	const gone = {
+		'задача удалена': (w: World) => void w.plane.server.items.delete(ITEM),
+		'бот больше не в проекте': (w: World) => void w.plane.server.forbidden.add(P_ENG),
+		'перенесена в проект, где бота нет': (w: World) => {
+			transfer(w, P_LAB);
+			w.plane.server.forbidden.add(P_LAB);
+		},
+	};
+
+	test.each(
+		(Object.keys(gone) as (keyof typeof gone)[]).flatMap((what) => [
+			[what, 'без скрытых меток', []] as const,
+			[what, 'со скрытой меткой в проекте', [{ projectId: P_ENG, labelId: 'label-1' }]] as const,
+		]),
+	)(
+		'%s, %s → обход ничего не находит, 403 наружу, комментария нет; следующее сообщение без обхода',
+		async (what, _labels, hiddenLabels) => {
+			const w = setup();
+			w.tenant.hiddenLabels = [...hiddenLabels];
+			gone[what](w);
+			await expect(w.sync(message({ content: SECRET_TEXT }))).rejects.toMatchObject({
+				status: 403,
+			});
+			expect(w.plane.calls).toContain('listProjects');
+			expect(w.plane.calls).not.toContain('createComment');
+			w.plane.calls.length = 0;
+			await expect(w.sync(message({ content: SECRET_TEXT }))).rejects.toMatchObject({
+				status: 403,
+			});
+			expect(w.plane.calls).toEqual([
+				'getWorkItem',
+				hiddenLabels.length === 0 ? 'findCommentByExternalId' : 'getWorkItem',
+			]);
+			expect(postedTo(w)).toEqual([]);
+			expect(await recorded(w)).toBe(P_ENG);
+			expect(w.logs).toEqual([]);
+		},
+	);
+
+	test.each([401, 500])(
 		'чтение ответило %i → ошибка наружу, комментария и обхода нет',
 		async (status) => {
 			const w = setup();
@@ -219,9 +286,9 @@ describe('перенос задачи без события', () => {
 		},
 	);
 
-	test('404 не от Plane → ошибка наружу, обхода нет', async () => {
+	test.each(ANSWERS)('%i не от Plane → ошибка наружу, обхода нет', async (status) => {
 		const w = setup();
-		const foreign = Object.assign(new Error('not plane'), { status: 404 });
+		const foreign = Object.assign(new Error('not plane'), { status });
 		w.plane.failNext('getWorkItem', foreign);
 		await expect(w.sync(message())).rejects.toBe(foreign);
 		expect(postedTo(w)).toEqual([]);
@@ -276,18 +343,24 @@ describe('перенос задачи без события', () => {
 			expect(reads(w.plane)).toBe(10 + WALK);
 		});
 
-		test('пока срок не вышел, обхода нет; вышел → обход находит новый проект', async () => {
-			const w = await searched();
-			restore(w);
-			transfer(w, P_LAB);
-			w.advance(CACHE_TTL_MS - 1);
-			await w.sync(message({ id: '2' }));
-			expect(reads(w.plane)).toBe(1);
-			w.advance(1);
-			await w.sync(message({ id: '3' }));
-			expect(postedTo(w)).toEqual([P_ENG, P_ENG, P_LAB]);
-			expect(await recorded(w)).toBe(P_LAB);
-		});
+		test.each(ANSWERS)(
+			'пока срок не вышел, обхода нет (%i); вышел → обход находит новый проект',
+			async (answer) => {
+				const w = await searched();
+				restore(w);
+				transfer(w, P_LAB, ITEM, answer);
+				w.advance(CACHE_TTL_MS - 1);
+				const early = w.sync(message({ id: '2' }));
+				// A 403 former project lists no comments, so nothing goes through it; a 404 one still takes the comment.
+				if (answer === 403) await expect(early).rejects.toMatchObject({ status: 403 });
+				else await early;
+				expect(reads(w.plane)).toBe(1);
+				w.advance(1);
+				await w.sync(message({ id: '3' }));
+				expect(postedTo(w)).toEqual(answer === 403 ? [P_ENG, P_LAB] : [P_ENG, P_ENG, P_LAB]);
+				expect(await recorded(w)).toBe(P_LAB);
+			},
+		);
 
 		test('после срока снова ничего → следующий обход опять не раньше, чем через срок', async () => {
 			const w = await searched();

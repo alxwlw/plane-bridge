@@ -198,8 +198,8 @@ export function createRuntime(
 					await plane.getWorkItem(project.id, workItemId);
 				} catch (error) {
 					// The projects are those Plane listed to the bot, up to ten minutes ago (`CACHE_TTL_MS`), so a refusal is
-					// taken to speak of the item: Plane answers 403 for one the project never had, 404 for one transferred out
-					// of it.
+					// taken to speak of the item: Plane answers 403 for one the project never had or one transferred out of it,
+					// 404 for the latter when the project had read it shortly before.
 					if (error instanceof PlaneApiError && (error.status === 404 || error.status === 403))
 						continue;
 					throw error;

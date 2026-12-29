@@ -52,8 +52,9 @@ export function createThreadSync(deps: {
 	/**
 	 * The item to comment on, in the project that holds it now; null: hidden from this server. It is read first because
 	 * Plane answers 201 to a comment posted through a former project and does not list it on the item: after a transfer
-	 * whose event was lost the text would be lost too. Where it is now is asked by id alone: what Plane answers for the
-	 * Intake record of a transferred item is not measured.
+	 * whose event was lost the text would be lost too. A former project answers the read 403, or 404 for a few minutes
+	 * after it had read the item. Where the item is now is asked by id alone: the Intake record of a transferred one is
+	 * 404 through both projects (measured by hand on Commercial v4.2.1, 2026-12-29).
 	 */
 	async function target(
 		rt: TenantRuntime,
@@ -69,9 +70,10 @@ export function createThreadSync(deps: {
 			fruitless.delete(key);
 			return item;
 		} catch (error) {
-			if (!(error instanceof PlaneApiError) || error.status !== 404) throw error;
+			if (!(error instanceof PlaneApiError) || (error.status !== 403 && error.status !== 404))
+				throw error;
 		}
-		// Transferred, or archived: only a project that shows the item tells the two apart.
+		// Transferred, or archived, deleted, closed to the bot: only a project that shows the item tells them apart.
 		const found = await search(rt, workItemId, key);
 		if (found === null || found === recorded) return rt.item(project, workItemId);
 		const threads = store.moveItem(tenant, workItemId, found);
