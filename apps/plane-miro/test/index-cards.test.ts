@@ -4,8 +4,11 @@ import { createHmac } from 'node:crypto';
 import { describe, expect, test } from 'bun:test';
 
 import { handleTransferred } from '../src/index.ts';
+import { handleLinkCreated } from '../src/links.ts';
 import { fixture } from './fixtures.ts';
 import { BOARD, placed, seedItem, type World, world } from './world.ts';
+
+const BOARD2 = 'uXjVb2=';
 
 /**
  * A card of work item w1 put on the board while its project was visible, then the same database, Plane and board
@@ -116,6 +119,12 @@ async function converted(over: Parameters<typeof world>[0] = {}) {
 
 const titles = (w: World) => w.miro.cardsOn(BOARD).map((c) => c.card.title);
 const source = (w: World) => w.store.getSource('acme', BOARD, '101');
+/** What the panel gets when it opens the card. */
+async function panel(w: World, cardId: string, boardId = BOARD) {
+	const query = `board=${encodeURIComponent(boardId)}&item=${cardId}`;
+	const res = await w.call('GET', `/miro/api/card?${query}`);
+	return { status: res.status, key: ((await res.json()) as { key?: unknown }).key };
+}
 const problems = (w: World) => w.logs.filter((e) => e.level === 'error' || e.level === 'warn');
 
 describe('a transferred work item', () => {
@@ -268,7 +277,62 @@ describe('a transferred work item', () => {
 			results: [{ itemId: '101', ok: true, key: 'WEB-1', cardId }],
 		});
 		expect(w.plane.server.createdItems).toEqual([]);
-		const card = await w.call('GET', `/miro/api/card?board=${BOARD}&item=${cardId}`);
-		expect(await card.json()).toMatchObject({ key: 'WEB-1' });
+		expect(await panel(w, cardId)).toEqual({ status: 200, key: 'WEB-1' });
+	});
+
+	test('while its card is being put: the next "To Plane" records the new project, and the panel reads the card', async () => {
+		const w = withSecondProject();
+		seedItem(w.plane, 'w1');
+		const create = w.miro.createAppCard.bind(w.miro);
+		w.miro.createAppCard = async (boardId, card, place) => {
+			w.miro.createAppCard = create;
+			w.plane.server.transfer('w1', 'p2');
+			// no row yet: the event finds no card to move
+			await transferred(w, 'p2');
+			return create(boardId, card, place);
+		};
+		const bound = await w.call('POST', '/miro/api/bind', {
+			body: { boardId: BOARD, projectId: 'p1', author: 'Ann', itemId: '101', workItemId: 'w1' },
+		});
+		expect(await bound.json()).toEqual({
+			result: { itemId: '101', ok: false, error: 'plane_failed' },
+		});
+		const cardId = w.miro.cardsOn(BOARD)[0]?.id as string;
+		expect(w.store.cards.owner('acme', BOARD, cardId)?.projectId).toBe('p1');
+
+		const again = await w.call('POST', '/miro/api/convert', {
+			body: { boardId: BOARD, projectId: 'p1', author: 'Ann', itemIds: ['101'] },
+		});
+		expect(await again.json()).toEqual({
+			results: [{ itemId: '101', ok: true, key: 'WEB-1', cardId }],
+		});
+		expect(await panel(w, cardId)).toEqual({ status: 200, key: 'WEB-1' });
+	});
+
+	test('its event lost, a link to one board added in the new project: the panel reads the cards on every board', async () => {
+		const { w, cardId } = await converted();
+		w.miro.addBoard(BOARD2, 'Second');
+		const second = await placed(w, 'w1', BOARD2);
+		w.plane.server.transfer('w1', 'p2');
+		expect(await panel(w, cardId)).toMatchObject({ status: 404 });
+
+		await handleLinkCreated(
+			w.rt,
+			w.store,
+			{
+				kind: 'link.created',
+				tenant: 'acme',
+				eventKey: 'issue.link:w1:l1',
+				actorId: 'u1',
+				projectId: 'p2',
+				workItemId: 'w1',
+				url: `https://miro.com/app/board/${BOARD}/`,
+			},
+			w.log,
+		);
+
+		expect(w.miro.cardsOn(BOARD)).toHaveLength(1);
+		expect(await panel(w, cardId)).toEqual({ status: 200, key: 'WEB-1' });
+		expect(await panel(w, second, BOARD2)).toEqual({ status: 200, key: 'WEB-1' });
 	});
 });
