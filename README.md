@@ -106,7 +106,7 @@ Each app's Install checklist has the exact order, values and final check:
 
 The apps have no third-party runtime dependencies, except `plane-mcp`: the MCP SDK and `zod`, bundled into its image.
 
-A pnpm + moon monorepo on the [`@alxwlw/stack`](https://github.com/alxwlw/stack) toolchain canon.
+A pnpm + moon monorepo on the [`@alxwlw/canon`](https://github.com/alxwlw/canon) toolchain canon.
 
 ```bash
 pnpm install
